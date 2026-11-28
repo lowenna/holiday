@@ -49,6 +49,9 @@
     .info-v { color: #fff; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; }
     .mem-bar-bg { width: 100%; height: 10px; background: #2c2c2e; border-radius: 5px; overflow: hidden; margin: 6px 0 12px 0; }
     .mem-bar-fill { height: 100%; background: #00acc1; width: 0%; transition: width 0.3s; }
+    .info-actions { display: flex; gap: 10px; margin-top: 16px; align-items: stretch; }
+    .info-actions button { margin-top: 0; flex: 1; }
+    .info-actions .chk { flex: 1; justify-content: center; }
   </style>
 </head>
 <body>
@@ -122,12 +125,16 @@
     <div class="card">
       <h2>Device Info</h2>
       <div id="infoContent" style="font-size:14px;color:#aaa;">Tap to load diagnostics...</div>
-      <button type="button" id="refreshInfoBtn" style="margin-top:16px;background:#37474f;">Refresh Info</button>
+      <div class="info-actions">
+        <button type="button" id="refreshInfoBtn" style="background:#37474f;">Refresh</button>
+        <label class="chk"><input type="checkbox" id="autoRefreshChk">Auto (5s)</label>
+      </div>
     </div>
   </div>
   <script>
     const CURRENT_VER = ")rawliteral" + String(FW_VERSION) + R"rawliteral(";
     let cloudBinUrl = "";
+    let autoRefreshTimer = null;
 
     function fmtBytes(b) {
       if (!b || b <= 0) return "0 B";
@@ -135,9 +142,11 @@
       return (b / 1024).toFixed(1) + " KB";
     }
 
-    function loadSysInfo() {
+    function loadSysInfo(silent) {
       const box = document.getElementById('infoContent');
-      box.innerHTML = '<div style="text-align:center;padding:16px;color:#aaa;">Loading ESP32 diagnostics...</div>';
+      if (!silent) {
+        box.innerHTML = '<div style="text-align:center;padding:16px;color:#aaa;">Loading ESP32 diagnostics...</div>';
+      }
       fetch('/sysinfo')
         .then(function(r) { return r.json(); })
         .then(function(d) {
@@ -151,6 +160,14 @@
           const rstTxt = resetReasons[d.resetReason] || ('Code ' + d.resetReason);
 
           box.innerHTML =
+            '<h3>App &amp; Weather Sync</h3>' +
+            '<div class="info-row"><span class="info-k">Screen State</span><span class="info-v">' + d.screenMode + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Time Sync</span><span class="info-v">' + d.timeSync + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Coordinates</span><span class="info-v">' + d.coords + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Resort Offset</span><span class="info-v">' + d.destTz + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Weather Sync</span><span class="info-v">' + d.wxAge + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Marine Feed</span><span class="info-v">' + (d.marine ? 'Active' : 'Unavailable') + '</span></div>' +
+
             '<h3>Memory (Heap RAM)</h3>' +
             '<div class="info-row"><span class="info-k">Heap Used</span><span class="info-v">' + fmtBytes(d.heapUsed) + ' / ' + fmtBytes(d.heapTotal) + ' (' + usedPct + '%)</span></div>' +
             '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + usedPct + '%;background:' + barCol + ';"></div></div>' +
@@ -161,11 +178,14 @@
 
             '<h3>Hardware &amp; Flash</h3>' +
             '<div class="info-row"><span class="info-k">Firmware</span><span class="info-v">v' + d.fw + '</span></div>' +
+            '<div class="info-row"><span class="info-k">ESP-IDF SDK</span><span class="info-v">' + d.sdk + '</span></div>' +
             '<div class="info-row"><span class="info-k">Uptime</span><span class="info-v">' + d.uptime + '</span></div>' +
             '<div class="info-row"><span class="info-k">Chip</span><span class="info-v">' + d.chipModel + '</span></div>' +
             '<div class="info-row"><span class="info-k">CPU Clock</span><span class="info-v">' + d.cpuMhz + ' MHz</span></div>' +
+            '<div class="info-row"><span class="info-k">Chip Temp</span><span class="info-v">' + d.chipTemp + ' &deg;C</span></div>' +
             '<div class="info-row"><span class="info-k">Flash Size</span><span class="info-v">' + fmtBytes(d.flashSize) + ' @ ' + d.flashMhz + ' MHz</span></div>' +
             '<div class="info-row"><span class="info-k">Sketch / Free OTA</span><span class="info-v">' + fmtBytes(d.sketchSize) + ' / ' + fmtBytes(d.freeSketch) + '</span></div>' +
+            '<div class="info-row"><span class="info-k">NVS Free Entries</span><span class="info-v">' + d.nvsFree + '</span></div>' +
             '<div class="info-row"><span class="info-k">Last Reset</span><span class="info-v">' + rstTxt + '</span></div>' +
 
             '<h3>Network</h3>' +
@@ -179,7 +199,9 @@
             '<div class="info-row"><span class="info-k">MAC Address</span><span class="info-v">' + d.mac + '</span></div>';
         })
         .catch(function() {
-          box.innerHTML = '<div style="color:#ff8a80;text-align:center;padding:12px;">Failed to fetch device info.</div>';
+          if (!silent) {
+            box.innerHTML = '<div style="color:#ff8a80;text-align:center;padding:12px;">Failed to fetch device info.</div>';
+          }
         });
     }
     document.querySelectorAll('.tab-btn').forEach(function(btn) {
@@ -190,12 +212,28 @@
         const target = btn.getAttribute('data-tab');
         document.getElementById(target).classList.add('active');
         if (target === 'infoTab') {
-          loadSysInfo();
+          loadSysInfo(false);
+        } else if (autoRefreshTimer) {
+          clearInterval(autoRefreshTimer);
+          autoRefreshTimer = null;
+          document.getElementById('autoRefreshChk').checked = false;
         }
       });
     });
 
-    document.getElementById('refreshInfoBtn').addEventListener('click', loadSysInfo);
+    document.getElementById('refreshInfoBtn').addEventListener('click', function() {
+      loadSysInfo(false);
+    });
+
+    document.getElementById('autoRefreshChk').addEventListener('change', function() {
+      if (this.checked) {
+        loadSysInfo(true);
+        autoRefreshTimer = setInterval(function() { loadSysInfo(true); }, 5000);
+      } else if (autoRefreshTimer) {
+        clearInterval(autoRefreshTimer);
+        autoRefreshTimer = null;
+      }
+    });
 
     document.getElementById('sendNoteBtn').addEventListener('click', function() {
       const inp = document.getElementById('noteText');

@@ -72,6 +72,9 @@ extern unsigned long forecastPillShownMs;                         // weather.cpp
 extern constexpr unsigned long FORECAST_PILL_MS = 2500UL;         // weather.cpp
 extern void hideForecastPill();                                   // weather.cpp
 extern unsigned long weatherPopupOpenedMs;                        // weather.cpp
+extern float cachedLat;                                           // weather.cpp
+extern float cachedLon;                                           // weather.cpp
+extern bool hasMarineData;                                        // weather.cpp
 extern String weatherTempStr;                                     // weather.cpp
 extern String weatherCondStr;                                     // weather.cpp
 extern bool hasCachedCoords;                                      // weather.cpp
@@ -179,6 +182,7 @@ String pendingCloudOtaUrl = "";
 String incomingScreenNote = "";
 String activeScreenNote = "";
 bool isNotePopupOpen = false;
+bool gUsedHttpTimeFallback = false;
 
 time_t rawhol = 0;
 
@@ -296,6 +300,20 @@ void handleOTAUpload()
   }
 }
 
+constexpr uint8_t BL_PWM_CHANNEL = 6;          // Channel 6 (Timer 3) avoids collision with tone() on Channel 0
+constexpr uint8_t BL_BRIGHT_DAY = 0;           // Active-LOW: 0 = 100% full brightness
+constexpr uint8_t BL_BRIGHT_NIGHT = 170;       // Active-LOW: 195 = ~24% dim mode, ~25 less per 10% more brightness
+constexpr unsigned long BL_BOOST_MS = 15000UL; // Hold full brightness for 15s after touch
+constexpr unsigned long BL_FADE_MS = 30000UL;  // Fade gradually over 30 seconds
+
+uint8_t currentBacklightLevel = BL_BRIGHT_DAY;
+bool inDimClockMode = false;
+long getEffectiveDestOffsetSec()
+{
+  return destUtcOffsetSec + (gIslandPlusOne ? 3600L : 0L);
+}
+
+
 bool setupOTA()
 {
   bool mdnsOk = MDNS.begin(otaHostname);
@@ -323,7 +341,7 @@ bool setupOTA()
 
     otaServer.send(200, "text/html", html); });
 
-  // Return live ESP32 hardware, memory & network diagnostics as JSON
+  // Return live ESP32 hardware, memory, network & app diagnostics as JSON
   otaServer.on("/sysinfo", HTTP_GET, []()
                {
     unsigned long upSec = millis() / 1000UL;
@@ -348,12 +366,59 @@ bool setupOTA()
     uint32_t freeSketch = ESP.getFreeSketchSpace();
     uint32_t flashSize = ESP.getFlashChipSize();
 
+    prefs.begin("hol", true);
+    size_t nvsFree = prefs.freeEntries();
+    prefs.end();
+
+    float chipTempC = temperatureRead();
+    int brightnessPct = (int)roundf(((255.0f - (float)currentBacklightLevel) / 255.0f) * 100.0f);
+
+    String screenMode = "Active (" + String(brightnessPct) + "%)";
+    if (inScreenSaver)
+      screenMode = "Crab Screensaver";
+    else if (inDimClockMode)
+      screenMode = "Dim Clock Only";
+
+    String coordsStr = "Not geocoded";
+    if (hasCachedCoords)
+    {
+      char cBuf[32];
+      snprintf(cBuf, sizeof(cBuf), "%.4f, %.4f", cachedLat, cachedLon);
+      coordsStr = String(cBuf);
+    }
+
+    String tzOffsetStr = "Unknown";
+    if (hasDestUtcOffset)
+    {
+      long effSec = getEffectiveDestOffsetSec();
+      char sign = (effSec >= 0) ? '+' : '-';
+      long absSec = labs(effSec);
+      char tzBuf[24];
+      snprintf(tzBuf, sizeof(tzBuf), "UTC%c%ld:%02ld%s", sign, absSec / 3600L, (absSec % 3600L) / 60L,
+               gIslandPlusOne ? " (+1h)" : "");
+      tzOffsetStr = String(tzBuf);
+    }
+
+    String wxAgeStr = "Disabled";
+    if (gWeatherEnabled)
+    {
+      if (lastWeatherFetchMs == 0)
+        wxAgeStr = "Pending";
+      else
+      {
+        unsigned long wxMinsAgo = (millis() - lastWeatherFetchMs) / 60000UL;
+        wxAgeStr = (wxMinsAgo == 0) ? "Just now" : (String(wxMinsAgo) + "m ago");
+      }
+    }
+
     String json = "{";
     json += "\"fw\":\"" + String(FW_VERSION) + "\",";
+    json += "\"sdk\":\"" + String(ESP.getSdkVersion()) + "\",";
     json += "\"hostname\":\"" + String(otaHostname) + ".local\",";
     json += "\"uptime\":\"" + String(upBuf) + "\",";
     json += "\"chipModel\":\"" + String(ESP.getChipModel()) + " (Rev " + String(ESP.getChipRevision()) + ")\",";
     json += "\"cpuMhz\":" + String(ESP.getCpuFreqMHz()) + ",";
+    json += "\"chipTemp\":" + String(chipTempC, 1) + ",";
     json += "\"heapTotal\":" + String(heapTotal) + ",";
     json += "\"heapUsed\":" + String(heapUsed) + ",";
     json += "\"heapFree\":" + String(heapFree) + ",";
@@ -365,6 +430,7 @@ bool setupOTA()
     json += "\"flashMhz\":" + String(ESP.getFlashChipSpeed() / 1000000UL) + ",";
     json += "\"sketchSize\":" + String(sketchSize) + ",";
     json += "\"freeSketch\":" + String(freeSketch) + ",";
+    json += "\"nvsFree\":" + String(nvsFree) + ",";
     json += "\"ssid\":\"" + WiFi.SSID() + "\",";
     json += "\"rssi\":" + String(WiFi.RSSI()) + ",";
     json += "\"channel\":" + String(WiFi.channel()) + ",";
@@ -373,7 +439,13 @@ bool setupOTA()
     json += "\"gateway\":\"" + WiFi.gatewayIP().toString() + "\",";
     json += "\"dns\":\"" + WiFi.dnsIP().toString() + "\",";
     json += "\"mac\":\"" + WiFi.macAddress() + "\",";
-    json += "\"resetReason\":" + String((int)esp_reset_reason());
+    json += "\"resetReason\":" + String((int)esp_reset_reason()) + ",";
+    json += "\"timeSync\":\"" + String(gUsedHttpTimeFallback ? "HTTPS Date Header" : "UDP NTP") + "\",";
+    json += "\"screenMode\":\"" + screenMode + "\",";
+    json += "\"coords\":\"" + coordsStr + "\",";
+    json += "\"destTz\":\"" + tzOffsetStr + "\",";
+    json += "\"wxAge\":\"" + wxAgeStr + "\",";
+    json += "\"marine\":" + String(hasMarineData ? "true" : "false");
     json += "}";
 
     otaServer.send(200, "application/json", json); });
@@ -608,10 +680,6 @@ const char *otaIndexHtml = R"rawliteral(
 </html>
 )rawliteral";
 
-long getEffectiveDestOffsetSec()
-{
-  return destUtcOffsetSec + (gIslandPlusOne ? 3600L : 0L);
-}
 
 // ============================================================================
 // Touch, Audio & Display Helpers
@@ -1612,7 +1680,6 @@ void drawWhere(bool isArrived = false)
 }
 
 constexpr unsigned long BL_CLOCK_ONLY_DELAY_MS = 300000UL; // 5 mins now - 30s after max dim, hide everything except the clock
-bool inDimClockMode = false;
 
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawlocal)
 {
@@ -2237,14 +2304,8 @@ constexpr uint8_t TFT_BL_PIN = 15; // AZ-Touch MOD default backlight GPIO
 constexpr uint8_t TFT_BL_PIN = TFT_BL;
 #endif
 
-constexpr uint8_t BL_PWM_CHANNEL = 6;          // Channel 6 (Timer 3) avoids collision with tone() on Channel 0
-constexpr uint8_t BL_BRIGHT_DAY = 0;           // Active-LOW: 0 = 100% full brightness
-constexpr uint8_t BL_BRIGHT_NIGHT = 170;       // Active-LOW: 195 = ~24% dim mode, ~25 less per 10% more brightness
-constexpr unsigned long BL_BOOST_MS = 15000UL; // Hold full brightness for 15s after touch
-constexpr unsigned long BL_FADE_MS = 30000UL;  // Fade gradually over 30 seconds
 
 unsigned long lastBacklightBoostMs = 0;
-uint8_t currentBacklightLevel = BL_BRIGHT_DAY;
 
 void initBacklightPWM()
 {
@@ -2899,7 +2960,6 @@ void setup()
   {
     Serial.println("Preferences valid & no touch held; skipping 10s boot config screen.");
   }
-
   // 6. Save updated holiday details if changed OR if portal was submitted before timing out
   if (shouldSaveConfig || (portalRan && !portalTimedOut))
   {
@@ -2968,6 +3028,8 @@ void setup()
     }
     delay(20);
   }
+
+  gUsedHttpTimeFallback = usedHttpFallback;
 
   String timeReadyStr = (usedHttpFallback ? "HTTPS: " : "Synced: ") +
                         String(timeinfo.tm_hour < 10 ? "0" : "") + String(timeinfo.tm_hour) + ":" +
