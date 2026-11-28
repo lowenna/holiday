@@ -238,12 +238,22 @@ void handleOTAUpload()
     Serial.printf("OTA Update Start: %s\n", upload.filename.c_str());
     otaInProgress = false; // Force drawOtaProgressScreen to draw the header & card
     lastOtaPct = -1;
-    otaExpectedSize = otaServer.hasHeader("Content-Length")
-                          ? (size_t)otaServer.header("Content-Length").toInt()
-                          : 0;
+
+    if (otaServer.hasArg("size"))
+    {
+      otaExpectedSize = (size_t)otaServer.arg("size").toInt();
+    }
+    else if (otaServer.hasHeader("Content-Length"))
+    {
+      otaExpectedSize = (size_t)otaServer.header("Content-Length").toInt();
+    }
+    else
+    {
+      otaExpectedSize = 0;
+    }
 
     drawOtaProgressScreen("Uploading firmware...", 0);
-    if (!Update.begin(UPDATE_SIZE_UNKNOWN))
+    if (!Update.begin(otaExpectedSize > 0 ? otaExpectedSize : UPDATE_SIZE_UNKNOWN))
     {
       Update.printError(Serial);
     }
@@ -294,6 +304,9 @@ bool setupOTA()
     MDNS.addService("http", "tcp", 80);
   }
 
+  const char *headerKeys[] = {"Content-Length"};
+  otaServer.collectHeaders(headerKeys, 1);
+
   // Main Web Dashboard: Holiday Settings + Message Board + Firmware OTA
   otaServer.on("/", HTTP_GET, []()
                {
@@ -309,6 +322,7 @@ bool setupOTA()
     #include "otawebpage.h"
 
     otaServer.send(200, "text/html", html); });
+
   // Trigger an immediate Birthday Celebration test on the display
   otaServer.on("/testbday", HTTP_POST, []()
                {

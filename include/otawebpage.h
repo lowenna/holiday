@@ -204,8 +204,9 @@
         statusEl.textContent = 'Please select an update file (.bin) first.';
         return;
       }
+      const file = fwInput.files.item(0);
       const formData = new FormData();
-      formData.append('update', fwInput.files.item(0));
+      formData.append('update', file);
 
       progWrap.style.display = 'block';
       progBar.style.width = '0%';
@@ -213,7 +214,7 @@
       document.getElementById('uploadBtn').disabled = true;
 
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/update', true);
+      xhr.open('POST', '/update?size=' + file.size, true);
       xhr.upload.onprogress = function(ev) {
         if (ev.lengthComputable) {
           const pct = Math.round((ev.loaded / ev.total) * 100);
