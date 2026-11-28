@@ -872,21 +872,34 @@ void closeBirthdayCelebration(bool isArrived)
   drawWhere(isArrived);
   drawWeatherBadge();
 }
-
 void displayCurrentTimeSprite(time_t rawLocal)
 {
+  // 1. Decode the top 24px slice of the Maldives sky
   fillSpriteWithMaldivesSlice(topTimeSprite, 0, TOP_BAR_H);
 
-  const int16_t midY = TOP_BAR_H / 2;
-  drawWifiSignalBars(4, midY - 7);
+  // 2. Blend a whisper-light translucent tint across y = 0..23 (alpha = 25)
+  for (int16_t y = 0; y < TOP_BAR_H; y++)
+  {
+    for (int16_t x = 0; x < SCREEN_W; x++)
+    {
+      uint16_t bgPix = topTimeSprite.readPixel(x, y);
+      topTimeSprite.drawPixel(x, y, tft.alphaBlend(25, TFT_NAVY, bgPix));
+    }
+  }
+  topTimeSprite.drawFastHLine(0, TOP_BAR_H - 1, SCREEN_W,
+                              tft.alphaBlend(45, TFT_DARKCYAN, topTimeSprite.readPixel(SCREEN_W / 2, TOP_BAR_H - 1)));
 
+  const int16_t midY = TOP_BAR_H / 2;
+  drawWifiSignalBars(5, midY - 7);
+
+  // Crisp built-in Font 2 matching the pills and UI headers
   topTimeSprite.setFreeFont(nullptr);
   topTimeSprite.setTextFont(2);
   topTimeSprite.setTextSize(1);
   topTimeSprite.setTextDatum(ML_DATUM);
 
-  int x = 25;
-  const int maxTextX = SCREEN_W - 24; // Keep clear of the settings gear icon
+  int x = 27;
+  const int maxTextX = SCREEN_W - 26;
 
   // On your birthday, alternate "HAPPY BIRTHDAY!" every 4 seconds with the status line
   if (isBirthdayToday(rawLocal) && ((rawLocal / 4) % 2 == 1))
@@ -916,7 +929,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
       }
     }
 
-    // 2. Followed by the 1-line weather summary (or Wi-Fi SSID if weather is off/pending)
+    // 2. Followed by clean "29°C Mainly Sunny" weather summary
     if (gWeatherEnabled && weatherTempStr.length() > 0 && x < maxTextX)
     {
       topTimeSprite.setTextColor(TFT_NAVY);
@@ -928,19 +941,25 @@ void displayCurrentTimeSprite(time_t rawLocal)
       topTimeSprite.drawCircle(x + tempW + 3, midY - 3, 2, TFT_NAVY);
       topTimeSprite.drawCircle(x + tempW + 2, midY - 4, 2, TFT_WHITE);
 
-      int condX = x + tempW + 6;
-      String condDisp = weatherCondStr;
-      while (condDisp.length() > 0 && (condX + topTimeSprite.textWidth(condDisp, 2)) > maxTextX)
+      String condClean = weatherCondStr;
+      if (condClean.startsWith("C "))
       {
-        condDisp.remove(condDisp.length() - 1);
+        condClean = condClean.substring(2);
+      }
+      String fullSuffix = "C " + condClean;
+
+      int condX = x + tempW + 6;
+      while (fullSuffix.length() > 0 && (condX + topTimeSprite.textWidth(fullSuffix, 2)) > maxTextX)
+      {
+        fullSuffix.remove(fullSuffix.length() - 1);
       }
 
-      if (condDisp.length() > 0)
+      if (fullSuffix.length() > 0)
       {
         topTimeSprite.setTextColor(TFT_NAVY);
-        topTimeSprite.drawString(condDisp, condX + 1, midY + 1, 2);
+        topTimeSprite.drawString(fullSuffix, condX + 1, midY + 1, 2);
         topTimeSprite.setTextColor(TFT_WHITE);
-        topTimeSprite.drawString(condDisp, condX, midY, 2);
+        topTimeSprite.drawString(fullSuffix, condX, midY, 2);
       }
     }
     else if (x < maxTextX)
@@ -959,8 +978,8 @@ void displayCurrentTimeSprite(time_t rawLocal)
 
   topTimeSprite.setTextDatum(TL_DATUM);
 
-  // Settings gear icon on the far right
-  drawSettingsGearIcon(topTimeSprite, SCREEN_W - 11, midY, TFT_WHITE);
+  // Upgraded settings gear icon on the far right
+  drawSettingsGearIcon(topTimeSprite, SCREEN_W - 13, midY, TFT_WHITE);
 
   topTimeSprite.pushSprite(0, 0);
 }
@@ -1558,6 +1577,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     activeMode = 1;
   }
 
+  char sep = showColon ? ':' : ' ';
   if (activeMode == 1 || activeMode == 2)
   {
     struct tm dispTm;
@@ -1566,53 +1586,24 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
       // Destination local time
       time_t destEpoch = rawlocal + getEffectiveDestOffsetSec();
       gmtime_r(&destEpoch, &dispTm);
-      countdownFgSprite.setTextColor(TFT_DARKCYAN);
     }
     else
     {
       // UK local time (or fallback if destination UTC offset is unavailable)
       localtime_r(&rawlocal, &dispTm);
-      countdownFgSprite.setTextColor(TFT_DARKCYAN);
     }
 
-    char sep = showColon ? ':' : ' ';
-    if (inDimClockMode)
-    {
-      std::array<char, 16> buf{};
-      snprintf(buf.data(), buf.size(), "%02d%c%02d%c%02d", dispTm.tm_hour, sep, dispTm.tm_min, sep, dispTm.tm_sec);
-      countdownFgSprite.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
-    }
-    else
-    {
-      countdownFgSprite.setCursor(54, 0);
-      countdownFgSprite.printf("%02d%c", dispTm.tm_hour, sep);
-      countdownFgSprite.setCursor(132, 0);
-      countdownFgSprite.printf("%02d%c", dispTm.tm_min, sep);
-      countdownFgSprite.setCursor(210, 0);
-      countdownFgSprite.printf("%02d", dispTm.tm_sec);
-    }
+    countdownFgSprite.setTextColor(TFT_DARKCYAN);
+    std::array<char, 16> buf{};
+    snprintf(buf.data(), buf.size(), "%02d%c%02d%c%02d", dispTm.tm_hour, sep, dispTm.tm_min, sep, dispTm.tm_sec);
+    countdownFgSprite.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
   }
   else
   {
     countdownFgSprite.setTextColor(TFT_DARKCYAN);
-    char sep = showColon ? ':' : ' ';
-    if (inDimClockMode)
-    {
-      std::array<char, 20> buf{};
-      snprintf(buf.data(), buf.size(), "%02d.%02d%c%02d%c%02d", days, hours, sep, mins, sep, secs);
-      countdownFgSprite.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
-    }
-    else
-    {
-      countdownFgSprite.setCursor(15, 0);
-      countdownFgSprite.printf("%02d.", days);
-      countdownFgSprite.setCursor(95, 0);
-      countdownFgSprite.printf("%02d%c", hours, sep);
-      countdownFgSprite.setCursor(170, 0);
-      countdownFgSprite.printf("%02d%c", mins, sep);
-      countdownFgSprite.setCursor(245, 0);
-      countdownFgSprite.printf("%02d", secs);
-    }
+    std::array<char, 20> buf{};
+    snprintf(buf.data(), buf.size(), "%02d.%02d%c%02d%c%02d", days, hours, sep, mins, sep, secs);
+    countdownFgSprite.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
   }
 
   // In normal mode, alpha-blend the digits over the pre-decoded Maldives water slice
@@ -2121,7 +2112,6 @@ void writePreferences(String hour, String mins, String day,
   delay(2000);
   ESP.restart();
 }
-
 void drawWifiSignalBars(int x, int y)
 {
   int32_t rssi = WiFi.RSSI();
@@ -2157,8 +2147,15 @@ void drawWifiSignalBars(int x, int y)
     int barH = 3 + (i * 3);
     int barX = x + (i * 4);
     int barY = y + (13 - barH);
-    uint16_t col = (i < bars) ? activeCol : TFT_DARKGREY;
-    topTimeSprite.fillRect(barX, barY, 3, barH, col);
+    if (i < bars)
+    {
+      topTimeSprite.fillRect(barX, barY, 3, barH, activeCol);
+    }
+    else
+    {
+      uint16_t bgPix = topTimeSprite.readPixel(barX + 1, barY + (barH / 2));
+      topTimeSprite.fillRect(barX, barY, 3, barH, tft.alphaBlend(110, TFT_LIGHTGREY, bgPix));
+    }
   }
 }
 
