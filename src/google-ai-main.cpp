@@ -22,7 +22,7 @@
 #include <vector>
 #include <esp_chip_info.h>
 #include <esp_ota_ops.h>
-#include <esp_freertos_hooks.h>
+//#include <esp_freertos_hooks.h>
 
 
 
@@ -332,22 +332,36 @@ int16_t gLastTouchX = -1;
 int16_t gLastTouchY = -1;
 int16_t gLastTouchZ = 0;
 
-bool IRAM_ATTR idleHookCore0()
+void idleTaskCore0(void *pvParameters)
 {
-  gIdleCountCore0++;
-  return true;
+  (void)pvParameters;
+  for (;;)
+  {
+    gIdleCountCore0++;
+    if ((gIdleCountCore0 & 0x3FFF) == 0)
+    {
+      vTaskDelay(1);
+    }
+  }
 }
 
-bool IRAM_ATTR idleHookCore1()
+void idleTaskCore1(void *pvParameters)
 {
-  gIdleCountCore1++;
-  return true;
+  (void)pvParameters;
+  for (;;)
+  {
+    gIdleCountCore1++;
+    if ((gIdleCountCore1 & 0x3FFF) == 0)
+    {
+      vTaskDelay(1);
+    }
+  }
 }
 
 void initCpuTelemetry()
 {
-  esp_register_freertos_idle_hook_for_cpu(idleHookCore0, 0);
-  esp_register_freertos_idle_hook_for_cpu(idleHookCore1, 1);
+  xTaskCreatePinnedToCore(idleTaskCore0, "idleMon0", 1024, nullptr, tskIDLE_PRIORITY, nullptr, 0);
+  xTaskCreatePinnedToCore(idleTaskCore1, "idleMon1", 1024, nullptr, tskIDLE_PRIORITY, nullptr, 1);
 }
 
 void updateTelemetry()
@@ -355,9 +369,8 @@ void updateTelemetry()
   static unsigned long lastSampleMs = 0;
   static uint32_t lastIdle0 = 0;
   static uint32_t lastIdle1 = 0;
-  // At 240 MHz, an unloaded ESP32 idle hook increments ~120,000-160,000 times/sec
-  static uint32_t maxIdleRate0 = 120000;
-  static uint32_t maxIdleRate1 = 120000;
+  static uint32_t maxIdleRate0 = 1000;
+  static uint32_t maxIdleRate1 = 1000;
 
   unsigned long now = millis();
   if (lastSampleMs == 0)
@@ -395,7 +408,6 @@ void updateTelemetry()
   lastIdle1 = curIdle1;
   lastSampleMs = now;
 }
-
 
 
 uint8_t &gCpuLoad0Pct = gCpu0LoadPct;

@@ -51,7 +51,7 @@
     .mem-bar-fill { height: 100%; background: #00acc1; width: 0%; transition: width 0.3s; }
     .spark-box { background: #141416; border: 1px solid #2c2c2e; border-radius: 8px; padding: 8px 10px; margin: 8px 0 12px 0; }
     .spark-hdr { display: flex; justify-content: space-between; font-size: 12px; color: #aaa; margin-bottom: 4px; }
-    .spark-svg { width: 100%; height: 42px; display: block; }
+    .spark-svg { width: 100%; height: 44px; display: block; }
     .info-actions { display: flex; gap: 10px; margin-top: 16px; align-items: stretch; }
     .info-actions button { margin-top: 0; flex: 1; }
     .info-actions .chk { flex: 1; justify-content: center; }
@@ -151,19 +151,25 @@
       return (b / 1024).toFixed(1) + " KB";
     }
 
-    function makeSpark(arr, minV, maxV, col) {
+    function makeSpark(arr, minV, maxV, col, arr2, col2) {
       if (!arr || arr.length === 0) return "";
       const pts = arr.length === 1 ? [arr[0], arr[0]] : arr;
-      const w = 300, h = 42;
+      const w = 300, h = 44;
       const span = Math.max(1, maxV - minV);
-      const coords = pts.map(function(v, i) {
-        const x = ((i / (pts.length - 1)) * w).toFixed(1);
-        const norm = Math.max(0, Math.min(1, (v - minV) / span));
-        const y = (h - 3 - norm * (h - 6)).toFixed(1);
-        return x + "," + y;
-      }).join(" ");
-      return '<svg class="spark-svg" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
-             '<polyline fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' + coords + '"/></svg>';
+      function toPts(a) {
+        const p = a.length === 1 ? [a[0], a[0]] : a;
+        return p.map(function(v, i) {
+          const x = ((i / (p.length - 1)) * w).toFixed(1);
+          const norm = Math.max(0, Math.min(1, (v - minV) / span));
+          const y = (h - 4 - norm * (h - 8)).toFixed(1);
+          return x + "," + y;
+        }).join(" ");
+      }
+      let lines = '<polyline fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' + toPts(pts) + '"/>';
+      if (arr2 && arr2.length > 0) {
+        lines += '<polyline fill="none" stroke="' + col2 + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' + toPts(arr2) + '"/>';
+      }
+      return '<svg class="spark-svg" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + lines + '</svg>';
     }
 
     function loadSysInfo(silent) {
@@ -176,8 +182,14 @@
         .then(function(d) {
           pushHist(hist.cpu0, d.cpu0);
           pushHist(hist.cpu1, d.cpu1);
-          pushHist(hist.heap, Math.round(d.heapFree / 1024));
+          pushHist(hist.heap, +(d.heapFree / 1024).toFixed(1));
           pushHist(hist.rssi, d.rssi);
+
+          const cpuMax = Math.max(25, ...hist.cpu0, ...hist.cpu1);
+          const heapMin = Math.min(...hist.heap) - 2;
+          const heapMax = Math.max(...hist.heap) + 2;
+          const rssiMin = Math.min(-80, ...hist.rssi) - 3;
+          const rssiMax = Math.max(-45, ...hist.rssi) + 3;
 
           const usedPct = d.heapTotal > 0 ? Math.round((d.heapUsed / d.heapTotal) * 100) : 0;
           const barCol = usedPct > 85 ? '#ff5252' : (usedPct > 70 ? '#ffd54f' : '#00acc1');
@@ -191,7 +203,7 @@
             '<h3>Dual-Core CPU &amp; Loop Timing</h3>' +
             '<div class="spark-box"><div class="spark-hdr"><span>Core 0 (Wi-Fi/TCP): <b style="color:#4dd0e1">' + d.cpu0 + '%</b></span>' +
             '<span>Core 1 (UI/Loop): <b style="color:#69f0ae">' + d.cpu1 + '%</b></span></div>' +
-            makeSpark(hist.cpu1, 0, 100, '#69f0ae') + '</div>' +
+            makeSpark(hist.cpu0, 0, cpuMax, '#4dd0e1', hist.cpu1, '#69f0ae') + '</div>' +
             '<div class="info-row"><span class="info-k">Loop Speed</span><span class="info-v">' + d.loopHz + ' Hz (Max ' + d.maxLoopMs + ' ms)</span></div>' +
             '<div class="info-row"><span class="info-k">Screen &amp; PWM</span><span class="info-v">' + d.screenMode + '</span></div>' +
             '<div class="info-row"><span class="info-k">Last Touch (X,Y,Z)</span><span class="info-v">' + d.lastTouch + ' (' + d.taps + ' taps)</span></div>' +
@@ -200,7 +212,7 @@
             '<div class="info-row"><span class="info-k">Heap Used</span><span class="info-v">' + fmtBytes(d.heapUsed) + ' / ' + fmtBytes(d.heapTotal) + ' (' + usedPct + '%)</span></div>' +
             '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + usedPct + '%;background:' + barCol + ';"></div></div>' +
             '<div class="spark-box"><div class="spark-hdr"><span>Free Heap Trend</span><b style="color:#4dd0e1">' + fmtBytes(d.heapFree) + '</b></div>' +
-            makeSpark(hist.heap, 0, Math.round(d.heapTotal / 1024), '#4dd0e1') + '</div>' +
+            makeSpark(hist.heap, heapMin, heapMax, '#4dd0e1') + '</div>' +
             '<div class="info-row"><span class="info-k">Largest Free Block</span><span class="info-v">' + fmtBytes(d.heapMaxAlloc) + '</span></div>' +
             '<div class="info-row"><span class="info-k">Min Free Ever</span><span class="info-v">' + fmtBytes(d.heapMinFree) + '</span></div>' +
 
@@ -217,7 +229,7 @@
 
             '<h3>Network &amp; Weather Sync</h3>' +
             '<div class="spark-box"><div class="spark-hdr"><span>Wi-Fi Signal (' + d.ssid + ')</span><b style="color:#ffd54f">' + d.rssi + ' dBm (Ch ' + d.channel + ')</b></div>' +
-            makeSpark(hist.rssi, -95, -35, '#ffd54f') + '</div>' +
+            makeSpark(hist.rssi, rssiMin, rssiMax, '#ffd54f') + '</div>' +
             '<div class="info-row"><span class="info-k">Hostname / IP</span><span class="info-v">' + d.hostname + ' (' + d.ip + ')</span></div>' +
             '<div class="info-row"><span class="info-k">Gateway / DNS</span><span class="info-v">' + d.gateway + ' / ' + d.dns + '</span></div>' +
             '<div class="info-row"><span class="info-k">MAC Address</span><span class="info-v">' + d.mac + '</span></div>' +
@@ -231,6 +243,17 @@
           }
         });
     }
+
+    function syncAutoRefresh() {
+      if (autoRefreshTimer) {
+        clearInterval(autoRefreshTimer);
+        autoRefreshTimer = null;
+      }
+      if (document.getElementById('autoRefreshChk').checked && document.getElementById('infoTab').classList.contains('active')) {
+        autoRefreshTimer = setInterval(function() { loadSysInfo(true); }, 5000);
+      }
+    }
+
     document.querySelectorAll('.tab-btn').forEach(function(btn) {
       btn.addEventListener('click', function() {
         document.querySelectorAll('.tab-btn').forEach(function(b) { b.classList.remove('active'); });
@@ -240,26 +263,16 @@
         document.getElementById(target).classList.add('active');
         if (target === 'infoTab') {
           loadSysInfo(false);
-        } else if (autoRefreshTimer) {
-          clearInterval(autoRefreshTimer);
-          autoRefreshTimer = null;
-          document.getElementById('autoRefreshChk').checked = false;
         }
+        syncAutoRefresh();
       });
     });
 
     document.getElementById('refreshInfoBtn').addEventListener('click', function() { loadSysInfo(false); });
-
     document.getElementById('autoRefreshChk').addEventListener('change', function() {
-      if (this.checked) {
-        loadSysInfo(true);
-        autoRefreshTimer = setInterval(function() { loadSysInfo(true); }, 5000);
-      } else if (autoRefreshTimer) {
-        clearInterval(autoRefreshTimer);
-        autoRefreshTimer = null;
-      }
+      if (this.checked) loadSysInfo(true);
+      syncAutoRefresh();
     });
-
     document.getElementById('sendNoteBtn').addEventListener('click', function() {
       const inp = document.getElementById('noteText');
       const nStatus = document.getElementById('noteStatus');
