@@ -20,6 +20,10 @@
 #include "ota_updater.h"
 #include <qrcode.h>
 #include <vector>
+#include <esp_chip_info.h>
+#include <esp_ota_ops.h>
+#include <esp_freertos_hooks.h>
+
 
 
 /*
@@ -313,6 +317,103 @@ long getEffectiveDestOffsetSec()
   return destUtcOffsetSec + (gIslandPlusOne ? 3600L : 0L);
 }
 
+// ============================================================================
+// Live Hardware & Dual-Core CPU Telemetry
+// ============================================================================
+volatile uint32_t gIdleCountCore0 = 0;
+volatile uint32_t gIdleCountCore1 = 0;
+uint8_t gCpu0LoadPct = 0;
+uint8_t gCpu1LoadPct = 0;
+uint32_t gLoopCount = 0;
+uint32_t gLoopHz = 0;
+uint32_t gMaxLoopMs = 0;
+uint32_t gTotalTaps = 0;
+int16_t gLastTouchX = -1;
+int16_t gLastTouchY = -1;
+int16_t gLastTouchZ = 0;
+
+bool IRAM_ATTR idleHookCore0()
+{
+  gIdleCountCore0++;
+  return true;
+}
+
+bool IRAM_ATTR idleHookCore1()
+{
+  gIdleCountCore1++;
+  return true;
+}
+
+void initCpuTelemetry()
+{
+  esp_register_freertos_idle_hook_for_cpu(idleHookCore0, 0);
+  esp_register_freertos_idle_hook_for_cpu(idleHookCore1, 1);
+}
+
+void updateTelemetry()
+{
+  static unsigned long lastSampleMs = 0;
+  static uint32_t lastIdle0 = 0;
+  static uint32_t lastIdle1 = 0;
+  // At 240 MHz, an unloaded ESP32 idle hook increments ~120,000-160,000 times/sec
+  static uint32_t maxIdleRate0 = 120000;
+  static uint32_t maxIdleRate1 = 120000;
+
+  unsigned long now = millis();
+  if (lastSampleMs == 0)
+  {
+    lastSampleMs = now;
+    lastIdle0 = gIdleCountCore0;
+    lastIdle1 = gIdleCountCore1;
+    return;
+  }
+
+  unsigned long dt = now - lastSampleMs;
+  if (dt < 500UL)
+    return;
+
+  uint32_t curIdle0 = gIdleCountCore0;
+  uint32_t curIdle1 = gIdleCountCore1;
+
+  uint32_t rate0 = (uint32_t)(((curIdle0 - lastIdle0) * 1000ULL) / dt);
+  uint32_t rate1 = (uint32_t)(((curIdle1 - lastIdle1) * 1000ULL) / dt);
+
+  if (rate0 > maxIdleRate0)
+    maxIdleRate0 = rate0;
+  if (rate1 > maxIdleRate1)
+    maxIdleRate1 = rate1;
+
+  int load0 = 100 - (int)((rate0 * 100UL) / maxIdleRate0);
+  int load1 = 100 - (int)((rate1 * 100UL) / maxIdleRate1);
+  gCpu0LoadPct = (uint8_t)constrain(load0, 0, 100);
+  gCpu1LoadPct = (uint8_t)constrain(load1, 0, 100);
+
+  gLoopHz = (uint32_t)((gLoopCount * 1000ULL) / dt);
+  gLoopCount = 0;
+
+  lastIdle0 = curIdle0;
+  lastIdle1 = curIdle1;
+  lastSampleMs = now;
+}
+
+
+
+uint8_t &gCpuLoad0Pct = gCpu0LoadPct;
+uint8_t &gCpuLoad1Pct = gCpu1LoadPct;
+uint32_t &gLoopsPerSec = gLoopHz;
+uint32_t &gPeakLoopMs = gMaxLoopMs;
+uint32_t &gTotalTouchTaps = gTotalTaps;
+
+void updateCpuAndLoopStats(uint32_t localLoops, uint32_t localPeakMs)
+{
+  gLoopCount += localLoops;
+  if (localPeakMs > gMaxLoopMs)
+  {
+    gMaxLoopMs = localPeakMs;
+  }
+  updateTelemetry();
+}
+
 
 bool setupOTA()
 {
@@ -371,13 +472,32 @@ bool setupOTA()
     prefs.end();
 
     float chipTempC = temperatureRead();
-    int brightnessPct = (int)roundf(((255.0f - (float)currentBacklightLevel) / 255.0f) * 100.0f);
+    if (isnan(chipTempC) || isinf(chipTempC))
+      chipTempC = 0.0f;
 
+    int brightnessPct = (int)roundf(((255.0f - (float)currentBacklightLevel) / 255.0f) * 100.0f);
     String screenMode = "Active (" + String(brightnessPct) + "%)";
     if (inScreenSaver)
       screenMode = "Crab Screensaver";
     else if (inDimClockMode)
       screenMode = "Dim Clock Only";
+
+    String lastTouchStr = (gLastTouchX >= 0)
+                              ? (String(gLastTouchX) + "," + String(gLastTouchY) + "," + String(gLastTouchZ))
+                              : "None";
+
+    esp_chip_info_t chipInfo;
+    esp_chip_info(&chipInfo);
+    String featStr = String(chipInfo.cores) + "C";
+    if (chipInfo.features & CHIP_FEATURE_WIFI_BGN) featStr += "/WiFi";
+    if (chipInfo.features & CHIP_FEATURE_BT) featStr += "/BT";
+    if (chipInfo.features & CHIP_FEATURE_BLE) featStr += "/BLE";
+
+    const esp_partition_t *runningPart = esp_ota_get_running_partition();
+    const char *otaPartLabel = runningPart ? runningPart->label : "unknown";
+
+    FlashMode_t fMode = ESP.getFlashChipMode();
+    const char *flashModeStr = (fMode == FM_QIO) ? "QIO" : (fMode == FM_QOUT) ? "QOUT" : (fMode == FM_DIO) ? "DIO" : "DOUT";
 
     String coordsStr = "Not geocoded";
     if (hasCachedCoords)
@@ -412,20 +532,29 @@ bool setupOTA()
     }
 
     String json = "{";
+    json += "\"cpu0\":" + String(gCpu0LoadPct) + ",";
+    json += "\"cpu1\":" + String(gCpu1LoadPct) + ",";
+    json += "\"loopHz\":" + String(gLoopHz) + ",";
+    json += "\"maxLoopMs\":" + String(gMaxLoopMs) + ",";
+    json += "\"screenMode\":\"" + screenMode + "\",";
+    json += "\"lastTouch\":\"" + lastTouchStr + "\",";
+    json += "\"taps\":" + String(gTotalTaps) + ",";
     json += "\"fw\":\"" + String(FW_VERSION) + "\",";
     json += "\"sdk\":\"" + String(ESP.getSdkVersion()) + "\",";
     json += "\"hostname\":\"" + String(otaHostname) + ".local\",";
     json += "\"uptime\":\"" + String(upBuf) + "\",";
     json += "\"chipModel\":\"" + String(ESP.getChipModel()) + " (Rev " + String(ESP.getChipRevision()) + ")\",";
+    json += "\"features\":\"" + featStr + "\",";
     json += "\"cpuMhz\":" + String(ESP.getCpuFreqMHz()) + ",";
+    json += "\"xtalMhz\":" + String(getXtalFrequencyMhz()) + ",";
     json += "\"chipTemp\":" + String(chipTempC, 1) + ",";
+    json += "\"otaPart\":\"" + String(otaPartLabel) + "\",";
+    json += "\"flashMode\":\"" + String(flashModeStr) + "\",";
     json += "\"heapTotal\":" + String(heapTotal) + ",";
     json += "\"heapUsed\":" + String(heapUsed) + ",";
     json += "\"heapFree\":" + String(heapFree) + ",";
     json += "\"heapMinFree\":" + String(heapMinFree) + ",";
     json += "\"heapMaxAlloc\":" + String(heapMaxAlloc) + ",";
-    json += "\"psramSize\":" + String(ESP.getPsramSize()) + ",";
-    json += "\"freePsram\":" + String(ESP.getFreePsram()) + ",";
     json += "\"flashSize\":" + String(flashSize) + ",";
     json += "\"flashMhz\":" + String(ESP.getFlashChipSpeed() / 1000000UL) + ",";
     json += "\"sketchSize\":" + String(sketchSize) + ",";
@@ -435,13 +564,11 @@ bool setupOTA()
     json += "\"rssi\":" + String(WiFi.RSSI()) + ",";
     json += "\"channel\":" + String(WiFi.channel()) + ",";
     json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
-    json += "\"subnet\":\"" + WiFi.subnetMask().toString() + "\",";
     json += "\"gateway\":\"" + WiFi.gatewayIP().toString() + "\",";
     json += "\"dns\":\"" + WiFi.dnsIP().toString() + "\",";
     json += "\"mac\":\"" + WiFi.macAddress() + "\",";
     json += "\"resetReason\":" + String((int)esp_reset_reason()) + ",";
     json += "\"timeSync\":\"" + String(gUsedHttpTimeFallback ? "HTTPS Date Header" : "UDP NTP") + "\",";
-    json += "\"screenMode\":\"" + screenMode + "\",";
     json += "\"coords\":\"" + coordsStr + "\",";
     json += "\"destTz\":\"" + tzOffsetStr + "\",";
     json += "\"wxAge\":\"" + wxAgeStr + "\",";
@@ -449,7 +576,6 @@ bool setupOTA()
     json += "}";
 
     otaServer.send(200, "application/json", json); });
-
   // Trigger an immediate Birthday Celebration test on the display
   otaServer.on("/testbday", HTTP_POST, []()
                {
@@ -505,6 +631,7 @@ bool setupOTA()
     {
       otaServer.send(400, "text/plain", "Missing url");
     } });
+
   // Handle Browser Settings Form Submission
   otaServer.on("/save", HTTP_POST, []()
                {
@@ -697,6 +824,10 @@ bool getTouchPixel(uint16_t &x, uint16_t &y)
 
   x = (uint16_t)constrain(px, 0L, (long)(SCREEN_W - 1));
   y = (uint16_t)constrain(py, 0L, (long)(SCREEN_H - 1));
+
+  gLastTouchX = (int16_t)x;
+  gLastTouchY = (int16_t)y;
+  gLastTouchZ = p.z;
   return true;
 }
 
@@ -1365,6 +1496,7 @@ void showWebUpdateInfoScreen(bool mdnsOk)
   }
 }
 
+
 void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
                           int16_t row1Y, int16_t row2Y, int16_t row3Y,
                           int16_t setupX, int16_t updateX, int16_t helpX, int16_t startX,
@@ -1399,6 +1531,152 @@ void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
   drawModernButton(updateX, btnY, btnW, btnH, "Web", UI_CARD, UI_ACCENT, TFT_WHITE);
   drawModernButton(helpX, btnY, btnW, btnH, "Help", UI_CARD, UI_ACCENT, TFT_WHITE);
   drawModernButton(startX, btnY, startW, btnH, "Start (10s)", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
+}
+
+void drawMiniSparkCard(int16_t x, int16_t y, int16_t w, int16_t h,
+                       const char *title, const String &valStr, uint16_t lineCol,
+                       const uint8_t *hist, int count, int headIdx, int capacity)
+{
+  tft.fillRoundRect(x, y, w, h, 7, UI_CARD);
+  tft.drawRoundRect(x, y, w, h, 7, UI_BORDER);
+
+  tft.setFreeFont(nullptr);
+  tft.setTextFont(1);
+  tft.setTextSize(1);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
+  tft.drawString(title, x + 7, y + 5, 1);
+
+  tft.setTextDatum(TR_DATUM);
+  tft.setTextColor(lineCol, UI_CARD);
+  tft.drawString(valStr, x + w - 7, y + 5, 1);
+  tft.setTextDatum(TL_DATUM);
+
+  // Plot area inside card
+  const int16_t gx = x + 6;
+  const int16_t gy = y + 18;
+  const int16_t gw = w - 12;
+  const int16_t gh = h - 23;
+
+  // Subtle midline guide
+  tft.drawFastHLine(gx, gy + (gh / 2), gw, UI_CARD_ALT);
+
+  if (count < 2)
+    return;
+
+  int startIdx = (headIdx - count + capacity) % capacity;
+  for (int i = 1; i < count; i++)
+  {
+    int idx0 = (startIdx + i - 1) % capacity;
+    int idx1 = (startIdx + i) % capacity;
+
+    int x0 = gx + ((i - 1) * (gw - 1)) / (capacity - 1);
+    int x1 = gx + (i * (gw - 1)) / (capacity - 1);
+    int y0 = gy + gh - 1 - ((int)hist[idx0] * (gh - 2)) / 100;
+    int y1 = gy + gh - 1 - ((int)hist[idx1] * (gh - 2)) / 100;
+
+    tft.drawLine(x0, y0, x1, y1, lineCol);
+    if (i == count - 1)
+    {
+      tft.fillCircle(x1, y1, 2, TFT_WHITE);
+    }
+  }
+}
+void showSystemMonitorScreen()
+{
+  drawModernHeader("System Monitor");
+
+  const esp_partition_t *runPart = esp_ota_get_running_partition();
+  String slotBadge = (runPart ? String(runPart->label) : String("app0")) + " | " + String(temperatureRead(), 0) + "C";
+  tft.setFreeFont(nullptr);
+  tft.setTextFont(2);
+  tft.setTextSize(1);
+  tft.setTextDatum(MR_DATUM);
+  tft.setTextColor(UI_ACCENT, UI_CARD);
+  tft.drawString(slotBadge, SCREEN_W - 10, 14, 2);
+  tft.setTextDatum(TL_DATUM);
+
+  // Shared Bottom Action Bar (y = 197..231)
+  tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(UI_TEXT_MUTED, UI_BG);
+  tft.drawString("Live 1s ESP32 Telemetry", 12, 214, 2);
+  tft.setTextDatum(TL_DATUM);
+
+  const int16_t backX = 224;
+  const int16_t backY = 197;
+  const int16_t backW = 86;
+  const int16_t backH = 34;
+  drawModernButton(backX, backY, backW, backH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
+
+  constexpr int CAP = 36;
+  uint8_t hCpu0[CAP] = {};
+  uint8_t hCpu1[CAP] = {};
+  uint8_t hHeap[CAP] = {};
+  uint8_t hRssi[CAP] = {};
+  int count = 0;
+  int head = 0;
+
+  unsigned long lastTickMs = 0;
+  uint32_t localLoops = 0;
+  float localPeakMs = 0.0f;
+  bool wasTouching = true;
+  uint16_t tx, ty;
+
+  while (true)
+  {
+    unsigned long loopStartUs = micros();
+    otaServer.handleClient();
+
+    bool touching = getTouchPixel(tx, ty);
+    if (touching && !wasTouching)
+    {
+      if (tx >= backX && tx <= (backX + backW) && ty >= backY && ty <= (backY + backH))
+      {
+        tone(AZTOUCH_BEEPER, 880, 60);
+        break;
+      }
+    }
+    wasTouching = touching;
+
+    unsigned long now = millis();
+    if (lastTickMs == 0 || (now - lastTickMs >= 1000UL))
+    {
+      if (lastTickMs != 0)
+      {
+        updateCpuAndLoopStats(localLoops, localPeakMs);
+      }
+      lastTickMs = now;
+      localLoops = 0;
+      localPeakMs = 0.0f;
+
+      uint32_t heapFree = ESP.getFreeHeap();
+      uint32_t heapTot = max(1U, ESP.getHeapSize());
+      int heapPct = constrain((int)((heapFree * 100UL) / heapTot), 0, 100);
+
+      int rssi = WiFi.RSSI();
+      int rssiPct = constrain(map(rssi, -95, -45, 0, 100), 0, 100);
+
+      hCpu0[head] = (uint8_t)gCpuLoad0Pct;
+      hCpu1[head] = (uint8_t)gCpuLoad1Pct;
+      hHeap[head] = (uint8_t)heapPct;
+      hRssi[head] = (uint8_t)rssiPct;
+      head = (head + 1) % CAP;
+      if (count < CAP)
+        count++;
+
+      drawMiniSparkCard(10, 35, 146, 70, "CORE 0 (WiFi)", String(gCpuLoad0Pct) + "%", UI_ACCENT, hCpu0, count, head, CAP);
+      drawMiniSparkCard(164, 35, 146, 70, "CORE 1 (App)", String(gCpuLoad1Pct) + "%", TFT_GOLD, hCpu1, count, head, CAP);
+      drawMiniSparkCard(10, 111, 146, 70, "FREE HEAP", String(heapFree / 1024) + " KB", UI_SUCCESS, hHeap, count, head, CAP);
+      drawMiniSparkCard(164, 111, 146, 70, "WI-FI RSSI", String(rssi) + " dBm", TFT_MAGENTA, hRssi, count, head, CAP);
+    }
+
+    delay(15);
+    localLoops++;
+    float elapsedMs = (float)(micros() - loopStartUs) / 1000.0f;
+    if (elapsedMs > localPeakMs)
+      localPeakMs = elapsedMs;
+  }
 }
 
 bool areWeConfiguring(bool mdnsOk)
@@ -1444,8 +1722,19 @@ bool areWeConfiguring(bool mdnsOk)
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching)
     {
+      // Hidden Easter Egg: Tapping the firmware version in top-right opens System Monitor
+      if (tx >= 210 && ty <= 28)
+      {
+        tone(AZTOUCH_BEEPER, 1319, 60);
+        showSystemMonitorScreen();
+        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, row3Y,
+                             setupX, updateX, helpX, startX, btnY, btnW, startW, btnH);
+        startAt = millis();
+        lastSecsLeft = -1;
+        wasTouching = true;
+      }
       // Row 1 Left: Screensaver
-      if (tx >= col1X && tx <= (col1X + tileW) && ty >= row1Y && ty <= (row1Y + tileH))
+      else if (tx >= col1X && tx <= (col1X + tileW) && ty >= row1Y && ty <= (row1Y + tileH))
       {
         gScreensaverEnabled = !gScreensaverEnabled;
         prefs.begin("hol", false);
@@ -2816,6 +3105,7 @@ void setup()
   tft.setSwapBytes(true);
 
   initHostname();
+  initCpuTelemetry();
   WiFi.mode(WIFI_STA);
   String savedSsid = getSavedWifiSSID();
   drawBootWelcomeScreen(savedSsid);
@@ -3073,6 +3363,10 @@ void loop()
   static time_t lastRenderedSec = 0;
   static bool blinkState = false;
 
+  unsigned long loopStartMs = millis();
+  gLoopCount++;
+  updateTelemetry();
+
   otaServer.handleClient();
   if (otaInProgress)
     return;
@@ -3097,6 +3391,7 @@ void loop()
 
   if (freshTap)
   {
+    gTotalTaps++;
     lastInteractionMillis = millis();
     lastBacklightBoostMs = millis();
   }
@@ -3241,7 +3536,6 @@ void loop()
       lastRenderedSec = 0;
     }
   }
-
   // Smoothly update PWM backlight & clock-only dim mode every loop tick (~40 Hz)
   updateAutoBacklight(isArrived);
 
@@ -3447,5 +3741,12 @@ void loop()
       displayCurrentTimeSprite(rawlocal);
     }
   }
+
+  uint32_t elapsedMs = millis() - loopStartMs;
+  if (elapsedMs > gMaxLoopMs)
+  {
+    gMaxLoopMs = elapsedMs;
+  }
+
   delay(25);
 }

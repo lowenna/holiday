@@ -14,7 +14,7 @@
     .tab-panel.active { display: block; }
     .card { background: #1c1c1e; max-width: 420px; margin: 0 auto 18px auto; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
     h2 { color: #4dd0e1; margin: 0 0 14px 0; font-size: 20px; }
-    h3 { color: #4dd0e1; margin: 16px 0 8px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px; }
+    h3 { color: #4dd0e1; margin: 18px 0 8px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.6px; }
     label.field { display: block; text-align: left; font-size: 13px; color: #aaa; margin: 12px 0 4px 0; }
     input[type=text], input[type=date], input[type=time] {
       width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px;
@@ -43,12 +43,15 @@
     #progWrap { display: none; margin-top: 14px; background: #2c2c2e; border-radius: 8px; overflow: hidden; height: 22px; }
     #progBar { width: 0%; height: 100%; background: #00acc1; transition: width 0.2s; }
     #otaStatus, #bdayStatus, #ssaverStatus, #noteStatus { font-size: 13px; color: #aaa; margin-top: 8px; text-align: center; }
-    .info-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #2c2c2e; font-size: 14px; }
+    .info-row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #2c2c2e; font-size: 13px; }
     .info-row:last-child { border-bottom: none; }
     .info-k { color: #aaa; }
     .info-v { color: #fff; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; }
-    .mem-bar-bg { width: 100%; height: 10px; background: #2c2c2e; border-radius: 5px; overflow: hidden; margin: 6px 0 12px 0; }
+    .mem-bar-bg { width: 100%; height: 9px; background: #2c2c2e; border-radius: 5px; overflow: hidden; margin: 5px 0 10px 0; }
     .mem-bar-fill { height: 100%; background: #00acc1; width: 0%; transition: width 0.3s; }
+    .spark-box { background: #141416; border: 1px solid #2c2c2e; border-radius: 8px; padding: 8px 10px; margin: 8px 0 12px 0; }
+    .spark-hdr { display: flex; justify-content: space-between; font-size: 12px; color: #aaa; margin-bottom: 4px; }
+    .spark-svg { width: 100%; height: 42px; display: block; }
     .info-actions { display: flex; gap: 10px; margin-top: 16px; align-items: stretch; }
     .info-actions button { margin-top: 0; flex: 1; }
     .info-actions .chk { flex: 1; justify-content: center; }
@@ -127,7 +130,7 @@
       <div id="infoContent" style="font-size:14px;color:#aaa;">Tap to load diagnostics...</div>
       <div class="info-actions">
         <button type="button" id="refreshInfoBtn" style="background:#37474f;">Refresh</button>
-        <label class="chk"><input type="checkbox" id="autoRefreshChk">Auto (5s)</label>
+        <label class="chk"><input type="checkbox" id="autoRefreshChk" checked>Auto (5s)</label>
       </div>
     </div>
   </div>
@@ -135,11 +138,32 @@
     const CURRENT_VER = ")rawliteral" + String(FW_VERSION) + R"rawliteral(";
     let cloudBinUrl = "";
     let autoRefreshTimer = null;
+    const hist = { cpu0: [], cpu1: [], heap: [], rssi: [] };
+
+    function pushHist(arr, val) {
+      arr.push(val);
+      if (arr.length > 30) arr.shift();
+    }
 
     function fmtBytes(b) {
       if (!b || b <= 0) return "0 B";
       if (b >= 1048576) return (b / 1048576).toFixed(2) + " MB";
       return (b / 1024).toFixed(1) + " KB";
+    }
+
+    function makeSpark(arr, minV, maxV, col) {
+      if (!arr || arr.length === 0) return "";
+      const pts = arr.length === 1 ? [arr[0], arr[0]] : arr;
+      const w = 300, h = 42;
+      const span = Math.max(1, maxV - minV);
+      const coords = pts.map(function(v, i) {
+        const x = ((i / (pts.length - 1)) * w).toFixed(1);
+        const norm = Math.max(0, Math.min(1, (v - minV) / span));
+        const y = (h - 3 - norm * (h - 6)).toFixed(1);
+        return x + "," + y;
+      }).join(" ");
+      return '<svg class="spark-svg" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+             '<polyline fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' + coords + '"/></svg>';
     }
 
     function loadSysInfo(silent) {
@@ -150,6 +174,11 @@
       fetch('/sysinfo')
         .then(function(r) { return r.json(); })
         .then(function(d) {
+          pushHist(hist.cpu0, d.cpu0);
+          pushHist(hist.cpu1, d.cpu1);
+          pushHist(hist.heap, Math.round(d.heapFree / 1024));
+          pushHist(hist.rssi, d.rssi);
+
           const usedPct = d.heapTotal > 0 ? Math.round((d.heapUsed / d.heapTotal) * 100) : 0;
           const barCol = usedPct > 85 ? '#ff5252' : (usedPct > 70 ? '#ffd54f' : '#00acc1');
           const resetReasons = [
@@ -158,45 +187,43 @@
             'Deep Sleep', 'Brownout', 'SDIO'
           ];
           const rstTxt = resetReasons[d.resetReason] || ('Code ' + d.resetReason);
-
           box.innerHTML =
-            '<h3>App &amp; Weather Sync</h3>' +
-            '<div class="info-row"><span class="info-k">Screen State</span><span class="info-v">' + d.screenMode + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Time Sync</span><span class="info-v">' + d.timeSync + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Coordinates</span><span class="info-v">' + d.coords + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Resort Offset</span><span class="info-v">' + d.destTz + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Weather Sync</span><span class="info-v">' + d.wxAge + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Marine Feed</span><span class="info-v">' + (d.marine ? 'Active' : 'Unavailable') + '</span></div>' +
+            '<h3>Dual-Core CPU &amp; Loop Timing</h3>' +
+            '<div class="spark-box"><div class="spark-hdr"><span>Core 0 (Wi-Fi/TCP): <b style="color:#4dd0e1">' + d.cpu0 + '%</b></span>' +
+            '<span>Core 1 (UI/Loop): <b style="color:#69f0ae">' + d.cpu1 + '%</b></span></div>' +
+            makeSpark(hist.cpu1, 0, 100, '#69f0ae') + '</div>' +
+            '<div class="info-row"><span class="info-k">Loop Speed</span><span class="info-v">' + d.loopHz + ' Hz (Max ' + d.maxLoopMs + ' ms)</span></div>' +
+            '<div class="info-row"><span class="info-k">Screen &amp; PWM</span><span class="info-v">' + d.screenMode + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Last Touch (X,Y,Z)</span><span class="info-v">' + d.lastTouch + ' (' + d.taps + ' taps)</span></div>' +
 
             '<h3>Memory (Heap RAM)</h3>' +
             '<div class="info-row"><span class="info-k">Heap Used</span><span class="info-v">' + fmtBytes(d.heapUsed) + ' / ' + fmtBytes(d.heapTotal) + ' (' + usedPct + '%)</span></div>' +
             '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + usedPct + '%;background:' + barCol + ';"></div></div>' +
-            '<div class="info-row"><span class="info-k">Free Heap</span><span class="info-v">' + fmtBytes(d.heapFree) + '</span></div>' +
+            '<div class="spark-box"><div class="spark-hdr"><span>Free Heap Trend</span><b style="color:#4dd0e1">' + fmtBytes(d.heapFree) + '</b></div>' +
+            makeSpark(hist.heap, 0, Math.round(d.heapTotal / 1024), '#4dd0e1') + '</div>' +
             '<div class="info-row"><span class="info-k">Largest Free Block</span><span class="info-v">' + fmtBytes(d.heapMaxAlloc) + '</span></div>' +
             '<div class="info-row"><span class="info-k">Min Free Ever</span><span class="info-v">' + fmtBytes(d.heapMinFree) + '</span></div>' +
-            (d.psramSize > 0 ? '<div class="info-row"><span class="info-k">PSRAM Free</span><span class="info-v">' + fmtBytes(d.freePsram) + ' / ' + fmtBytes(d.psramSize) + '</span></div>' : '') +
 
-            '<h3>Hardware &amp; Flash</h3>' +
-            '<div class="info-row"><span class="info-k">Firmware</span><span class="info-v">v' + d.fw + '</span></div>' +
-            '<div class="info-row"><span class="info-k">ESP-IDF SDK</span><span class="info-v">' + d.sdk + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Uptime</span><span class="info-v">' + d.uptime + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Chip</span><span class="info-v">' + d.chipModel + '</span></div>' +
-            '<div class="info-row"><span class="info-k">CPU Clock</span><span class="info-v">' + d.cpuMhz + ' MHz</span></div>' +
+            '<h3>Silicon, Flash &amp; Partitions</h3>' +
+            '<div class="info-row"><span class="info-k">Chip &amp; Features</span><span class="info-v">' + d.chipModel + ' [' + d.features + ']</span></div>' +
+            '<div class="info-row"><span class="info-k">CPU / XTAL</span><span class="info-v">' + d.cpuMhz + ' MHz / ' + d.xtalMhz + ' MHz</span></div>' +
             '<div class="info-row"><span class="info-k">Chip Temp</span><span class="info-v">' + d.chipTemp + ' &deg;C</span></div>' +
-            '<div class="info-row"><span class="info-k">Flash Size</span><span class="info-v">' + fmtBytes(d.flashSize) + ' @ ' + d.flashMhz + ' MHz</span></div>' +
+            '<div class="info-row"><span class="info-k">Firmware / SDK</span><span class="info-v">v' + d.fw + ' (' + d.sdk + ')</span></div>' +
+            '<div class="info-row"><span class="info-k">Active OTA Slot</span><span class="info-v">' + d.otaPart + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Flash Chip</span><span class="info-v">' + fmtBytes(d.flashSize) + ' @ ' + d.flashMhz + ' MHz (' + d.flashMode + ')</span></div>' +
             '<div class="info-row"><span class="info-k">Sketch / Free OTA</span><span class="info-v">' + fmtBytes(d.sketchSize) + ' / ' + fmtBytes(d.freeSketch) + '</span></div>' +
-            '<div class="info-row"><span class="info-k">NVS Free Entries</span><span class="info-v">' + d.nvsFree + '</span></div>' +
+            '<div class="info-row"><span class="info-k">NVS Free / Uptime</span><span class="info-v">' + d.nvsFree + ' entries / ' + d.uptime + '</span></div>' +
             '<div class="info-row"><span class="info-k">Last Reset</span><span class="info-v">' + rstTxt + '</span></div>' +
 
-            '<h3>Network</h3>' +
-            '<div class="info-row"><span class="info-k">Hostname</span><span class="info-v">' + d.hostname + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Wi-Fi SSID</span><span class="info-v">' + d.ssid + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Signal (RSSI)</span><span class="info-v">' + d.rssi + ' dBm (Ch ' + d.channel + ')</span></div>' +
-            '<div class="info-row"><span class="info-k">IP Address</span><span class="info-v">' + d.ip + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Subnet Mask</span><span class="info-v">' + d.subnet + '</span></div>' +
-            '<div class="info-row"><span class="info-k">Gateway</span><span class="info-v">' + d.gateway + '</span></div>' +
-            '<div class="info-row"><span class="info-k">DNS Server</span><span class="info-v">' + d.dns + '</span></div>' +
-            '<div class="info-row"><span class="info-k">MAC Address</span><span class="info-v">' + d.mac + '</span></div>';
+            '<h3>Network &amp; Weather Sync</h3>' +
+            '<div class="spark-box"><div class="spark-hdr"><span>Wi-Fi Signal (' + d.ssid + ')</span><b style="color:#ffd54f">' + d.rssi + ' dBm (Ch ' + d.channel + ')</b></div>' +
+            makeSpark(hist.rssi, -95, -35, '#ffd54f') + '</div>' +
+            '<div class="info-row"><span class="info-k">Hostname / IP</span><span class="info-v">' + d.hostname + ' (' + d.ip + ')</span></div>' +
+            '<div class="info-row"><span class="info-k">Gateway / DNS</span><span class="info-v">' + d.gateway + ' / ' + d.dns + '</span></div>' +
+            '<div class="info-row"><span class="info-k">MAC Address</span><span class="info-v">' + d.mac + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Time Sync</span><span class="info-v">' + d.timeSync + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Resort Coords</span><span class="info-v">' + d.coords + ' (' + d.destTz + ')</span></div>' +
+            '<div class="info-row"><span class="info-k">Weather / Marine</span><span class="info-v">' + d.wxAge + ' / ' + (d.marine ? 'Active' : 'Off') + '</span></div>';
         })
         .catch(function() {
           if (!silent) {
@@ -221,9 +248,7 @@
       });
     });
 
-    document.getElementById('refreshInfoBtn').addEventListener('click', function() {
-      loadSysInfo(false);
-    });
+    document.getElementById('refreshInfoBtn').addEventListener('click', function() { loadSysInfo(false); });
 
     document.getElementById('autoRefreshChk').addEventListener('change', function() {
       if (this.checked) {
@@ -239,134 +264,62 @@
       const inp = document.getElementById('noteText');
       const nStatus = document.getElementById('noteStatus');
       const msg = inp.value.trim();
-      if (!msg) {
-        nStatus.style.color = '#ff8a80';
-        nStatus.textContent = 'Type a short message first.';
-        return;
-      }
-      nStatus.style.color = '#aaa';
-      nStatus.textContent = 'Sending to display...';
+      if (!msg) { nStatus.style.color = '#ff8a80'; nStatus.textContent = 'Type a short message first.'; return; }
+      nStatus.style.color = '#aaa'; nStatus.textContent = 'Sending to display...';
       fetch('/sendnote?msg=' + encodeURIComponent(msg), { method: 'POST' })
         .then(function(r) { return r.text(); })
-        .then(function(txt) {
-          nStatus.style.color = '#69f0ae';
-          nStatus.textContent = txt;
-          inp.value = '';
-        })
-        .catch(function() {
-          nStatus.style.color = '#ff8a80';
-          nStatus.textContent = 'Could not send note.';
-        });
+        .then(function(txt) { nStatus.style.color = '#69f0ae'; nStatus.textContent = txt; inp.value = ''; })
+        .catch(function() { nStatus.style.color = '#ff8a80'; nStatus.textContent = 'Could not send note.'; });
     });
 
     document.getElementById('checkGhBtn').addEventListener('click', function() {
       const ghStatus = document.getElementById('ghStatus');
       const installBtn = document.getElementById('installGhBtn');
-      ghStatus.style.color = '#aaa';
-      ghStatus.textContent = 'Checking GitHub...';
-      installBtn.style.display = 'none';
-
+      ghStatus.style.color = '#aaa'; ghStatus.textContent = 'Checking GitHub...'; installBtn.style.display = 'none';
       fetch('/checkota')
-        .then(function(r) {
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.json();
-        })
+        .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function(data) {
           if (data.version && data.version > CURRENT_VER) {
-            cloudBinUrl = data.url;
-            ghStatus.style.color = '#69f0ae';
+            cloudBinUrl = data.url; ghStatus.style.color = '#69f0ae';
             ghStatus.textContent = 'New version available: v' + data.version;
-            installBtn.textContent = 'Install v' + data.version + ' Now';
-            installBtn.style.display = 'block';
+            installBtn.textContent = 'Install v' + data.version + ' Now'; installBtn.style.display = 'block';
           } else {
             ghStatus.style.color = '#4dd0e1';
             ghStatus.textContent = 'You are on the latest version (v' + CURRENT_VER + ').';
           }
         })
-        .catch(function(err) {
-          ghStatus.style.color = '#ff8a80';
-          ghStatus.textContent = 'Could not reach GitHub (' + err.message + ')';
-        });
+        .catch(function(err) { ghStatus.style.color = '#ff8a80'; ghStatus.textContent = 'Could not reach GitHub (' + err.message + ')'; });
     });
+
     document.getElementById('installGhBtn').addEventListener('click', function() {
       if (!cloudBinUrl) return;
-      const ghStatus = document.getElementById('ghStatus');
-      this.disabled = true;
-      ghStatus.style.color = '#ffd54f';
-      ghStatus.textContent = 'Starting cloud update on device...';
-
+      const ghStatus = document.getElementById('ghStatus'); this.disabled = true;
+      ghStatus.style.color = '#ffd54f'; ghStatus.textContent = 'Starting cloud update on device...';
       fetch('/cloudota?url=' + encodeURIComponent(cloudBinUrl), { method: 'POST' })
-        .then(function() {
-          ghStatus.textContent = 'Downloading & flashing on screen... Reloading in 15s.';
-          setTimeout(function() { location.reload(); }, 15000);
-        })
-        .catch(function() {
-          ghStatus.textContent = 'Update triggered! Reloading in 15s...';
-          setTimeout(function() { location.reload(); }, 15000);
-        });
+        .then(function() { ghStatus.textContent = 'Downloading & flashing on screen... Reloading in 15s.'; setTimeout(function() { location.reload(); }, 15000); })
+        .catch(function() { ghStatus.textContent = 'Update triggered! Reloading in 15s...'; setTimeout(function() { location.reload(); }, 15000); });
     });
 
     document.getElementById('testBdayBtn').addEventListener('click', function() {
-      const bStatus = document.getElementById('bdayStatus');
-      bStatus.textContent = 'Showing birthday preview on screen...';
-      fetch('/testbday', { method: 'POST' })
-        .then(function(r) { return r.text(); })
-        .then(function(txt) { bStatus.textContent = txt; })
-        .catch(function() { bStatus.textContent = 'Triggered!'; });
+      const bStatus = document.getElementById('bdayStatus'); bStatus.textContent = 'Showing birthday preview on screen...';
+      fetch('/testbday', { method: 'POST' }).then(function(r) { return r.text(); }).then(function(txt) { bStatus.textContent = txt; }).catch(function() { bStatus.textContent = 'Triggered!'; });
     });
 
     document.getElementById('testSsaverBtn').addEventListener('click', function() {
-      const sStatus = document.getElementById('ssaverStatus');
-      sStatus.textContent = 'Starting hermit crab screensaver...';
-      fetch('/testssaver', { method: 'POST' })
-        .then(function(r) { return r.text(); })
-        .then(function(txt) { sStatus.textContent = txt; })
-        .catch(function() { sStatus.textContent = 'Triggered!'; });
+      const sStatus = document.getElementById('ssaverStatus'); sStatus.textContent = 'Starting hermit crab screensaver...';
+      fetch('/testssaver', { method: 'POST' }).then(function(r) { return r.text(); }).then(function(txt) { sStatus.textContent = txt; }).catch(function() { sStatus.textContent = 'Triggered!'; });
     });
 
-    const fwInput = document.getElementById('fwFile');
-    const statusEl = document.getElementById('otaStatus');
-    const progWrap = document.getElementById('progWrap');
-    const progBar = document.getElementById('progBar');
-
+    const fwInput = document.getElementById('fwFile'), statusEl = document.getElementById('otaStatus'), progWrap = document.getElementById('progWrap'), progBar = document.getElementById('progBar');
     document.getElementById('otaForm').addEventListener('submit', function(e) {
       e.preventDefault();
-      if (!fwInput.files || fwInput.files.length === 0) {
-        statusEl.textContent = 'Please select an update file (.bin) first.';
-        return;
-      }
-      const file = fwInput.files.item(0);
-      const formData = new FormData();
-      formData.append('update', file);
-
-      progWrap.style.display = 'block';
-      progBar.style.width = '0%';
-      statusEl.textContent = 'Uploading update...';
-      document.getElementById('uploadBtn').disabled = true;
-
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/update?size=' + file.size, true);
-      xhr.upload.onprogress = function(ev) {
-        if (ev.lengthComputable) {
-          const pct = Math.round((ev.loaded / ev.total) * 100);
-          progBar.style.width = pct + '%';
-          statusEl.textContent = 'Uploading: ' + pct + '%';
-        }
-      };
-      xhr.onload = function() {
-        if (xhr.status === 200) {
-          progBar.style.width = '100%';
-          statusEl.textContent = 'Update complete! Restarting device...';
-          setTimeout(function() { location.reload(); }, 6000);
-        } else {
-          statusEl.textContent = 'Update failed (' + xhr.status + ')';
-          document.getElementById('uploadBtn').disabled = false;
-        }
-      };
-      xhr.onerror = function() {
-        statusEl.textContent = 'Upload complete or connection reset. Reloading...';
-        setTimeout(function() { location.reload(); }, 6000);
-      };
+      if (!fwInput.files || fwInput.files.length === 0) { statusEl.textContent = 'Please select an update file (.bin) first.'; return; }
+      const file = fwInput.files.item(0), formData = new FormData(); formData.append('update', file);
+      progWrap.style.display = 'block'; progBar.style.width = '0%'; statusEl.textContent = 'Uploading update...'; document.getElementById('uploadBtn').disabled = true;
+      const xhr = new XMLHttpRequest(); xhr.open('POST', '/update?size=' + file.size, true);
+      xhr.upload.onprogress = function(ev) { if (ev.lengthComputable) { const pct = Math.round((ev.loaded / ev.total) * 100); progBar.style.width = pct + '%'; statusEl.textContent = 'Uploading: ' + pct + '%'; } };
+      xhr.onload = function() { if (xhr.status === 200) { progBar.style.width = '100%'; statusEl.textContent = 'Update complete! Restarting device...'; setTimeout(function() { location.reload(); }, 6000); } else { statusEl.textContent = 'Update failed (' + xhr.status + ')'; document.getElementById('uploadBtn').disabled = false; } };
+      xhr.onerror = function() { statusEl.textContent = 'Upload complete or connection reset. Reloading...'; setTimeout(function() { location.reload(); }, 6000); };
       xhr.send(formData);
     });
   </script>
