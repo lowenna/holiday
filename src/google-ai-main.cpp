@@ -670,21 +670,22 @@ void drawSettingsGearIcon(TFT_eSprite &spr, int cx, int cy, uint16_t col)
 {
   uint16_t centerBg = spr.readPixel(cx, cy);
 
-  // 1. Draw 8 thick rectangular teeth around the perimeter
+  // 1. Draw 8 crisp radial teeth around the outer perimeter
   for (int i = 0; i < 8; i++)
   {
     float rad = (i * 45.0f) * 0.0174533f;
-    int tx = cx + (int)roundf(cosf(rad) * 5.2f);
-    int ty = cy + (int)roundf(sinf(rad) * 5.2f);
-    spr.fillRect(tx - 1, ty - 1, 3, 3, col);
+    int tx = cx + (int)roundf(cosf(rad) * 7.2f);
+    int ty = cy + (int)roundf(sinf(rad) * 7.2f);
+    spr.fillRoundRect(tx - 1, ty - 1, 3, 3, 1, col);
   }
 
-  // 2. Main gear wheel body & inner rim highlight
-  spr.fillCircle(cx, cy, 5, col);
-  spr.drawCircle(cx, cy, 4, TFT_DARKGREY);
+  // 2. Main gear wheel body & metallic inner bevel
+  spr.fillCircle(cx, cy, 6, col);
+  spr.drawCircle(cx, cy, 5, 0x4208);
 
-  // 3. Hollow centre axle hole blended with the sky behind it
+  // 3. Hollow centre axle hole showing the translucent sky behind it
   spr.fillCircle(cx, cy, 2, centerBg);
+  spr.drawCircle(cx, cy, 3, 0x7BEF);
 }
 
 struct tm getActiveLocalTm(time_t rawLocal)
