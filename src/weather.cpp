@@ -5,6 +5,7 @@
 #include <array>
 
 extern TFT_eSPI tft;
+extern TFT_eSprite countdownFgSprite;
 extern char gWhere[];
 extern bool gWeatherEnabled;
 extern bool gIslandPlusOne;
@@ -18,8 +19,12 @@ int16_t WHERE_Y = 36;
 int16_t WHERE_H = 26;
 
 static constexpr int16_t WX_SCREEN_W = 320;
-static constexpr int16_t HOURLY_Y = 92;
+static constexpr int16_t HOURLY_Y = 86;
 static constexpr int16_t HOURLY_H = 61;
+
+bool isForecastPillVisible = false;
+unsigned long forecastPillShownMs = 0;
+constexpr unsigned long FORECAST_PILL_MS = 2500UL;
 
 String weatherTempStr = "";
 String weatherCondStr = "";
@@ -686,6 +691,130 @@ void closeWeatherDetailPopup(bool isArrived)
     drawHourlyForecastBar();
 }
 
+void restoreForecastPillBackground()
+{
+    const int16_t stripY = HOURLY_Y + 51; // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripH = 22;            // Covers y = 137..158 (well above COUNTDOWN_Y = 169)
+
+    // Reuse pre-allocated 320x48 countdownFgSprite so background restore never allocates heap
+    fillSpriteWithMaldivesSlice(countdownFgSprite, stripY, stripH);
+    countdownFgSprite.pushSprite(0, stripY, 0, 0, WX_SCREEN_W, stripH);
+
+    // Re-draw the forecast bar so the page indicator dots reappear cleanly
+    drawHourlyForecastBar();
+}
+
+void hideForecastPill()
+{
+    if (!isForecastPillVisible)
+        return;
+
+    isForecastPillVisible = false;
+    restoreForecastPillBackground();
+}
+
+void showForecastPill()
+{
+    String label;
+    uint16_t borderCol = TFT_DARKCYAN;
+    uint16_t dotCol    = TFT_CYAN;
+
+    if (forecastViewMode == 0)
+    {
+        label = "Next 8 Hours";
+        borderCol = TFT_DARKCYAN;
+        dotCol = TFT_CYAN;
+    }
+    else if (forecastViewMode == 1)
+    {
+        label = "+8 to 16 Hours";
+        borderCol = TFT_BLUE;
+        dotCol = TFT_SKYBLUE;
+    }
+    else if (forecastViewMode == 2)
+    {
+        label = "+16 to 24 Hours";
+        borderCol = TFT_PURPLE;
+        dotCol = TFT_MAGENTA;
+    }
+    else if (forecastViewMode == 3)
+    {
+        label = "Days 1-8";
+        borderCol = TFT_GOLD;
+        dotCol = TFT_YELLOW;
+    }
+    else
+    {
+        label = "Days 9-16";
+        borderCol = TFT_DARKGREEN;
+        dotCol = TFT_GREEN;
+    }
+
+    const int16_t stripY = HOURLY_Y + 51; // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripH = 22;            // y = 137..158
+    const int16_t pillY  = 1;             // screen y = 138..157 (overlays the page dots at y = 142)
+    const int16_t pillH  = 20;
+
+    // 1. Decode exact Maldives water slice behind the pill (covering the dots cleanly)
+    TFT_eSprite bgSpr(&tft);
+    bgSpr.setColorDepth(16);
+    if (bgSpr.createSprite(WX_SCREEN_W, stripH) == nullptr)
+        return;
+
+    fillSpriteWithMaldivesSlice(bgSpr, stripY, stripH);
+
+    // 2. Draw pill shape, border, accent dot & label onto 8-bit foreground mask
+    TFT_eSprite fgSpr(&tft);
+    fgSpr.setColorDepth(8);
+    if (fgSpr.createSprite(WX_SCREEN_W, stripH) == nullptr)
+    {
+        bgSpr.deleteSprite();
+        return;
+    }
+    fgSpr.fillSprite(TFT_BLACK);
+    fgSpr.setFreeFont(nullptr);
+    fgSpr.setTextFont(2);
+    fgSpr.setTextSize(1);
+
+    int16_t textW = fgSpr.textWidth(label, 2);
+    int16_t pillW = textW + 26;
+    int16_t pillX = (WX_SCREEN_W - pillW) / 2;
+
+    fgSpr.fillRoundRect(pillX, pillY, pillW, pillH, pillH / 2, TFT_NAVY);
+    fgSpr.drawRoundRect(pillX, pillY, pillW, pillH, pillH / 2, borderCol);
+    fgSpr.fillCircle(pillX + 10, pillY + (pillH / 2), 3, dotCol);
+
+    fgSpr.setTextDatum(ML_DATUM);
+    fgSpr.setTextColor(TFT_WHITE, TFT_NAVY);
+    fgSpr.drawString(label, pillX + 18, pillY + (pillH / 2), 2);
+    fgSpr.setTextDatum(TL_DATUM);
+
+    // 3. Alpha-blend with matching lighter translucency (95)
+    const uint8_t cardBgAlpha = 95;
+    const uint8_t detailAlpha = 225;
+
+    for (int16_t y = 0; y < stripH; y++)
+    {
+        for (int16_t x = 0; x < WX_SCREEN_W; x++)
+        {
+            uint16_t fgPix = fgSpr.readPixel(x, y);
+            if (fgPix != TFT_BLACK)
+            {
+                uint16_t bgPix = bgSpr.readPixel(x, y);
+                uint8_t alpha = (fgPix <= 0x001F) ? cardBgAlpha : detailAlpha;
+                bgSpr.drawPixel(x, y, tft.alphaBlend(alpha, fgPix, bgPix));
+            }
+        }
+    }
+
+    fgSpr.deleteSprite();
+    bgSpr.pushSprite(0, stripY);
+    bgSpr.deleteSprite();
+
+    isForecastPillVisible = true;
+    forecastPillShownMs = millis();
+}
+
 bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
 {
     if (!gWeatherEnabled || (hourlyForecastCount == 0 && dailyForecastCount == 0))
@@ -708,7 +837,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
     }
 
     // 2. Tapping the top current weather summary opens Page 1 of the detail popup
-    if (weatherTempStr.length() > 0 && ty <= 32 && tx >= 20 && tx <= 250)
+    if (weatherTempStr.length() > 0 && ty <= 26 && tx >= 20 && tx <= 250)
     {
         isWeatherPopupOpen = true;
         weatherPopupPage = 0;
@@ -717,7 +846,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
         return true;
     }
 
-    // 3. Tapping the 8-slot forecast bar cycles through the 5 forecast pages
+    // 3. Tapping the 8-slot forecast bar cycles through the 5 forecast pages & shows pill
     if (tx >= 8 && tx <= 312 && ty >= HOURLY_Y && ty <= (HOURLY_Y + HOURLY_H))
     {
         for (int step = 0; step < 5; step++)
@@ -737,6 +866,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
         }
 
         drawHourlyForecastBar();
+        showForecastPill();
         return true;
     }
     return false;

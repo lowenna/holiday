@@ -67,6 +67,10 @@ extern void fetchDestinationWeather();                            // weather.cpp
 extern bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty); // weather.cpp
 extern void closeWeatherDetailPopup(bool isArrived);              // weather.cpp
 extern bool isWeatherPopupOpen;                                   // weather.cpp
+extern bool isForecastPillVisible;                                // weather.cpp
+extern unsigned long forecastPillShownMs;                         // weather.cpp
+extern constexpr unsigned long FORECAST_PILL_MS = 2500UL;         // weather.cpp
+extern void hideForecastPill();                                   // weather.cpp
 extern unsigned long weatherPopupOpenedMs;                        // weather.cpp
 extern String weatherTempStr;                                     // weather.cpp
 extern String weatherCondStr;                                     // weather.cpp
@@ -1084,7 +1088,7 @@ void showTouchHelpScreen()
       {"Settings Gear", "Open Wi-Fi & Display options", UI_SUCCESS},
       {"Forecast Bar", "Cycle 24h & 16-day views", UI_ACCENT},
       {"Countdown", "Cycle Left / Resort / UK time", TFT_CYAN},
-      {"Weather Bar", "Open Marine & Sky details", TFT_GOLD},
+      {"Top Weather", "Open Marine & Sky details", TFT_GOLD},
       {"Crab Screen", "Tap crab to hide, sky to wake", UI_DANGER}};
 
   tft.setFreeFont(nullptr);
@@ -1140,7 +1144,6 @@ void showTouchHelpScreen()
     delay(25);
   }
 }
-
 
 void showWebUpdateInfoScreen(bool mdnsOk)
 {
@@ -2528,17 +2531,11 @@ void restoreClockModePillBackground()
   }
   else
   {
-    // Restore the bottom 22px slice of the Maldives background (y = 218..239)
+    // Reuse pre-allocated 320x48 countdownFgSprite to restore y = 218..239 with zero heap allocation
     const int16_t stripY = 218;
     const int16_t stripH = SCREEN_H - stripY;
-    TFT_eSprite stripSpr(&tft);
-    stripSpr.setColorDepth(16);
-    if (stripSpr.createSprite(SCREEN_W, stripH) != nullptr)
-    {
-      fillSpriteWithMaldivesSlice(stripSpr, stripY, stripH);
-      stripSpr.pushSprite(0, stripY);
-      stripSpr.deleteSprite();
-    }
+    fillSpriteWithMaldivesSlice(countdownFgSprite, stripY, stripH);
+    countdownFgSprite.pushSprite(0, stripY, 0, 0, SCREEN_W, stripH);
   }
 }
 
@@ -2553,6 +2550,12 @@ void hideClockModePill()
 
 void showClockModePill(bool isArrived)
 {
+  // Ensure the weather forecast pill isn't left on screen at the same time
+  if (isForecastPillVisible)
+  {
+    hideForecastPill();
+  }
+
   int activeMode = countdownClockMode;
   if (isArrived && activeMode == 0)
   {
@@ -2984,11 +2987,25 @@ void loop()
     }
   }
 
+  // Auto-hide the weather forecast pill after 2.5 seconds
+  if (isForecastPillVisible && (millis() - forecastPillShownMs >= 2500UL))
+  {
+    if (!inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen && !isNotePopupOpen)
+    {
+      hideForecastPill();
+    }
+    else
+    {
+      isForecastPillVisible = false;
+    }
+  }
+
   // Handle web dashboard "Test Birthday Celebration" button
   if (triggerTestBirthday)
   {
     triggerTestBirthday = false;
     isClockModePillVisible = false;
+    isForecastPillVisible = false;
     lastInteractionMillis = millis();
     lastBacklightBoostMs = millis();
     if (inScreenSaver)
@@ -3009,6 +3026,7 @@ void loop()
   {
     triggerTestScreensaver = false;
     isClockModePillVisible = false;
+    isForecastPillVisible = false;
     isWeatherPopupOpen = false;
     isBirthdayPopupOpen = false;
     isNotePopupOpen = false;
@@ -3034,6 +3052,7 @@ void loop()
     activeScreenNote = incomingScreenNote;
     incomingScreenNote = "";
     isClockModePillVisible = false;
+    isForecastPillVisible = false;
     lastInteractionMillis = millis();
     lastBacklightBoostMs = millis();
 
@@ -3079,6 +3098,7 @@ void loop()
       prefs.end();
 
       isClockModePillVisible = false;
+      isForecastPillVisible = false;
       lastInteractionMillis = millis();
       lastBacklightBoostMs = millis();
       if (inScreenSaver)
@@ -3122,6 +3142,7 @@ void loop()
       else if (handleScreenSaverTap())
       {
         isClockModePillVisible = false;
+        isForecastPillVisible = false;
         tone(AZTOUCH_BEEPER, 1047, 50);
         wakeFromScreenSaver(isArrived);
         lastRenderedSec = 0;
@@ -3147,6 +3168,7 @@ void loop()
   if (inDimClockMode && freshTap)
   {
     isClockModePillVisible = false;
+    isForecastPillVisible = false;
     wakeFromDimClockMode(isArrived);
     lastRenderedSec = 0;
     freshTap = false;
@@ -3187,6 +3209,7 @@ void loop()
     if (tx >= 255)
     {
       isClockModePillVisible = false;
+      isForecastPillVisible = false;
       tone(AZTOUCH_BEEPER, 880, 60);
       openInAppSetup();
       lastRenderedSec = 0;
@@ -3195,6 +3218,7 @@ void loop()
     else if (isBirthdayToday(rawlocal))
     {
       isClockModePillVisible = false;
+      isForecastPillVisible = false;
       triggerBirthdayCelebration(true);
       lastRenderedSec = 0;
       freshTap = false;
@@ -3204,6 +3228,7 @@ void loop()
   if (gScreensaverEnabled && !inScreenSaver && !isNotePopupOpen && (millis() - lastInteractionMillis >= SCREENSAVER_TIMEOUT_MS))
   {
     isClockModePillVisible = false;
+    isForecastPillVisible = false;
     isWeatherPopupOpen = false;
     isBirthdayPopupOpen = false;
     inDimClockMode = false;
@@ -3216,7 +3241,14 @@ void loop()
 
   if (freshTap && !inScreenSaver && !inDimClockMode && !isBirthdayPopupOpen && !isNotePopupOpen && handleWeatherForecastTouch(tx, ty))
   {
-    isClockModePillVisible = false;
+    if (isWeatherPopupOpen)
+    {
+      isClockModePillVisible = false;
+    }
+    else
+    {
+      hideClockModePill();
+    }
     tone(AZTOUCH_BEEPER, 880, 45);
     lastRenderedSec = 0;
     freshTap = false;
@@ -3244,6 +3276,7 @@ void loop()
       {
         holidayCelebrated = true;
         isClockModePillVisible = false;
+        isForecastPillVisible = false;
         isWeatherPopupOpen = false;
         isBirthdayPopupOpen = false;
         isNotePopupOpen = false;
