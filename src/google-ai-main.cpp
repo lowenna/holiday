@@ -307,7 +307,7 @@ bool setupOTA()
   const char *headerKeys[] = {"Content-Length"};
   otaServer.collectHeaders(headerKeys, 1);
 
-  // Main Web Dashboard: Holiday Settings + Message Board + Firmware OTA
+  // Main Web Dashboard: Holiday Settings + Message Board + Firmware OTA + Device Info
   otaServer.on("/", HTTP_GET, []()
                {
     std::array<char, 16> dateBuf{};
@@ -322,6 +322,61 @@ bool setupOTA()
     #include "otawebpage.h"
 
     otaServer.send(200, "text/html", html); });
+
+  // Return live ESP32 hardware, memory & network diagnostics as JSON
+  otaServer.on("/sysinfo", HTTP_GET, []()
+               {
+    unsigned long upSec = millis() / 1000UL;
+    unsigned long upDays = upSec / 86400UL;
+    unsigned long upHrs = (upSec % 86400UL) / 3600UL;
+    unsigned long upMins = (upSec % 3600UL) / 60UL;
+    unsigned long upRemSec = upSec % 60UL;
+
+    char upBuf[32];
+    if (upDays > 0)
+      snprintf(upBuf, sizeof(upBuf), "%lud %02luh %02lum %02lus", upDays, upHrs, upMins, upRemSec);
+    else
+      snprintf(upBuf, sizeof(upBuf), "%02luh %02lum %02lus", upHrs, upMins, upRemSec);
+
+    uint32_t heapTotal = ESP.getHeapSize();
+    uint32_t heapFree = ESP.getFreeHeap();
+    uint32_t heapUsed = (heapTotal >= heapFree) ? (heapTotal - heapFree) : 0;
+    uint32_t heapMinFree = ESP.getMinFreeHeap();
+    uint32_t heapMaxAlloc = ESP.getMaxAllocHeap();
+
+    uint32_t sketchSize = ESP.getSketchSize();
+    uint32_t freeSketch = ESP.getFreeSketchSpace();
+    uint32_t flashSize = ESP.getFlashChipSize();
+
+    String json = "{";
+    json += "\"fw\":\"" + String(FW_VERSION) + "\",";
+    json += "\"hostname\":\"" + String(otaHostname) + ".local\",";
+    json += "\"uptime\":\"" + String(upBuf) + "\",";
+    json += "\"chipModel\":\"" + String(ESP.getChipModel()) + " (Rev " + String(ESP.getChipRevision()) + ")\",";
+    json += "\"cpuMhz\":" + String(ESP.getCpuFreqMHz()) + ",";
+    json += "\"heapTotal\":" + String(heapTotal) + ",";
+    json += "\"heapUsed\":" + String(heapUsed) + ",";
+    json += "\"heapFree\":" + String(heapFree) + ",";
+    json += "\"heapMinFree\":" + String(heapMinFree) + ",";
+    json += "\"heapMaxAlloc\":" + String(heapMaxAlloc) + ",";
+    json += "\"psramSize\":" + String(ESP.getPsramSize()) + ",";
+    json += "\"freePsram\":" + String(ESP.getFreePsram()) + ",";
+    json += "\"flashSize\":" + String(flashSize) + ",";
+    json += "\"flashMhz\":" + String(ESP.getFlashChipSpeed() / 1000000UL) + ",";
+    json += "\"sketchSize\":" + String(sketchSize) + ",";
+    json += "\"freeSketch\":" + String(freeSketch) + ",";
+    json += "\"ssid\":\"" + WiFi.SSID() + "\",";
+    json += "\"rssi\":" + String(WiFi.RSSI()) + ",";
+    json += "\"channel\":" + String(WiFi.channel()) + ",";
+    json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
+    json += "\"subnet\":\"" + WiFi.subnetMask().toString() + "\",";
+    json += "\"gateway\":\"" + WiFi.gatewayIP().toString() + "\",";
+    json += "\"dns\":\"" + WiFi.dnsIP().toString() + "\",";
+    json += "\"mac\":\"" + WiFi.macAddress() + "\",";
+    json += "\"resetReason\":" + String((int)esp_reset_reason());
+    json += "}";
+
+    otaServer.send(200, "application/json", json); });
 
   // Trigger an immediate Birthday Celebration test on the display
   otaServer.on("/testbday", HTTP_POST, []()
@@ -378,7 +433,6 @@ bool setupOTA()
     {
       otaServer.send(400, "text/plain", "Missing url");
     } });
-
   // Handle Browser Settings Form Submission
   otaServer.on("/save", HTTP_POST, []()
                {
@@ -460,7 +514,6 @@ bool setupOTA()
   Serial.printf("Setup at: http://%s.local (IP: %s)\n", otaHostname, WiFi.localIP().toString().c_str());
   return mdnsOk;
 }
-
 
 
 void drawOtaProgressScreen(const char *statusText, int percent)

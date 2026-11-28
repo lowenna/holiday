@@ -6,8 +6,15 @@
   <title>Holiday Countdown</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #111; color: #eee; margin: 0; padding: 16px; }
+    .tabs { display: flex; max-width: 420px; margin: 0 auto 16px auto; background: #1c1c1e; padding: 4px; border-radius: 10px; border: 1px solid #2c2c2e; }
+    .tab-btn { flex: 1; margin: 0; padding: 10px; background: transparent; color: #aaa; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .tab-btn.active { background: #00acc1; color: #fff; }
+    .tab-btn:hover:not(.active) { background: #2c2c2e; color: #fff; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
     .card { background: #1c1c1e; max-width: 420px; margin: 0 auto 18px auto; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
     h2 { color: #4dd0e1; margin: 0 0 14px 0; font-size: 20px; }
+    h3 { color: #4dd0e1; margin: 16px 0 8px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px; }
     label.field { display: block; text-align: left; font-size: 13px; color: #aaa; margin: 12px 0 4px 0; }
     input[type=text], input[type=date], input[type=time] {
       width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px;
@@ -36,72 +43,159 @@
     #progWrap { display: none; margin-top: 14px; background: #2c2c2e; border-radius: 8px; overflow: hidden; height: 22px; }
     #progBar { width: 0%; height: 100%; background: #00acc1; transition: width 0.2s; }
     #otaStatus, #bdayStatus, #ssaverStatus, #noteStatus { font-size: 13px; color: #aaa; margin-top: 8px; text-align: center; }
+    .info-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #2c2c2e; font-size: 14px; }
+    .info-row:last-child { border-bottom: none; }
+    .info-k { color: #aaa; }
+    .info-v { color: #fff; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; }
+    .mem-bar-bg { width: 100%; height: 10px; background: #2c2c2e; border-radius: 5px; overflow: hidden; margin: 6px 0 12px 0; }
+    .mem-bar-fill { height: 100%; background: #00acc1; width: 0%; transition: width 0.3s; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h2>Holiday Settings</h2>
-    <form method="POST" action="/save">
-      <label class="field">Destination</label>
-      <input type="text" name="where" maxlength="20" value=")rawliteral" + String(gWhere) + R"rawliteral(" required>
-
-      <label class="field">Departure Date</label>
-      <input type="date" name="date" value=")rawliteral" + String(dateBuf.data()) + R"rawliteral(" required>
-
-      <label class="field">Departure Time (UK)</label>
-      <input type="time" name="time" value=")rawliteral" + String(timeBuf.data()) + R"rawliteral(" required>
-
-      <label class="field">Birthday (Day &amp; Month)</label>
-      <input type="date" name="bday" value=")rawliteral" + String(bdayBuf.data()) + R"rawliteral(">
-
-      <div class="grid">
-        <label class="chk"><input type="checkbox" name="ssaver" value="1" )rawliteral" + String(gScreensaverEnabled ? "checked" : "") + R"rawliteral(>Screensaver</label>
-        <label class="chk"><input type="checkbox" name="dim" value="1" )rawliteral" + String(gDimmerEnabled ? "checked" : "") + R"rawliteral(>Auto-Dim</label>
-        <label class="chk"><input type="checkbox" name="wxen" value="1" )rawliteral" + String(gWeatherEnabled ? "checked" : "") + R"rawliteral(>Weather</label>
-        <label class="chk"><input type="checkbox" name="isl1h" value="1" )rawliteral" + String(gIslandPlusOne ? "checked" : "") + R"rawliteral(>Resort Time +1h</label>
-        <label class="chk"><input type="checkbox" name="bdayen" value="1" )rawliteral" + String(gBirthdayEnabled ? "checked" : "") + R"rawliteral(>Birthday</label>
-        <label class="chk"><input type="checkbox" name="rainpct" value="1" )rawliteral" + String(gRainAsPercent ? "checked" : "") + R"rawliteral(>Rain Chance (%)</label>
-      </div>
-
-      <button type="submit">Save &amp; Restart</button>
-    </form>
-    <button type="button" class="test-btn" id="testBdayBtn">Preview Birthday Screen</button>
-    <div id="bdayStatus"></div>
-    <button type="button" class="test-btn" id="testSsaverBtn" style="background:#00695c;">Preview Screensaver</button>
-    <div id="ssaverStatus"></div>
+  <div class="tabs">
+    <button type="button" class="tab-btn active" data-tab="settingsTab">Settings</button>
+    <button type="button" class="tab-btn" data-tab="infoTab">Device Info</button>
   </div>
 
-  <div class="card">
-    <h2>Send Note to Display</h2>
-    <p style="font-size:13px;color:#aaa;margin:0 0 10px 0">Pop up a message on the screen right now:</p>
-    <input type="text" id="noteText" maxlength="90" placeholder="e.g. Don't forget passports!">
-    <button type="button" id="sendNoteBtn" style="margin-top:12px;">Send to Screen</button>
-    <div id="noteStatus"></div>
+  <div id="settingsTab" class="tab-panel active">
+    <div class="card">
+      <h2>Holiday Settings</h2>
+      <form method="POST" action="/save">
+        <label class="field">Destination</label>
+        <input type="text" name="where" maxlength="20" value=")rawliteral" + String(gWhere) + R"rawliteral(" required>
+
+        <label class="field">Departure Date</label>
+        <input type="date" name="date" value=")rawliteral" + String(dateBuf.data()) + R"rawliteral(" required>
+
+        <label class="field">Departure Time (UK)</label>
+        <input type="time" name="time" value=")rawliteral" + String(timeBuf.data()) + R"rawliteral(" required>
+
+        <label class="field">Birthday (Day &amp; Month)</label>
+        <input type="date" name="bday" value=")rawliteral" + String(bdayBuf.data()) + R"rawliteral(">
+
+        <div class="grid">
+          <label class="chk"><input type="checkbox" name="ssaver" value="1" )rawliteral" + String(gScreensaverEnabled ? "checked" : "") + R"rawliteral(>Screensaver</label>
+          <label class="chk"><input type="checkbox" name="dim" value="1" )rawliteral" + String(gDimmerEnabled ? "checked" : "") + R"rawliteral(>Auto-Dim</label>
+          <label class="chk"><input type="checkbox" name="wxen" value="1" )rawliteral" + String(gWeatherEnabled ? "checked" : "") + R"rawliteral(>Weather</label>
+          <label class="chk"><input type="checkbox" name="isl1h" value="1" )rawliteral" + String(gIslandPlusOne ? "checked" : "") + R"rawliteral(>Resort Time +1h</label>
+          <label class="chk"><input type="checkbox" name="bdayen" value="1" )rawliteral" + String(gBirthdayEnabled ? "checked" : "") + R"rawliteral(>Birthday</label>
+          <label class="chk"><input type="checkbox" name="rainpct" value="1" )rawliteral" + String(gRainAsPercent ? "checked" : "") + R"rawliteral(>Rain Chance (%)</label>
+        </div>
+
+        <button type="submit">Save &amp; Restart</button>
+      </form>
+      <button type="button" class="test-btn" id="testBdayBtn">Preview Birthday Screen</button>
+      <div id="bdayStatus"></div>
+      <button type="button" class="test-btn" id="testSsaverBtn" style="background:#00695c;">Preview Screensaver</button>
+      <div id="ssaverStatus"></div>
+    </div>
+    <div class="card">
+      <h2>Send Note to Display</h2>
+      <p style="font-size:13px;color:#aaa;margin:0 0 10px 0">Pop up a message on the screen right now:</p>
+      <input type="text" id="noteText" maxlength="90" placeholder="e.g. Don't forget passports!">
+      <button type="button" id="sendNoteBtn" style="margin-top:12px;">Send to Screen</button>
+      <div id="noteStatus"></div>
+    </div>
+
+    <div class="card">
+      <h2>Software Update</h2>
+      <p style="font-size:13px;color:#aaa;margin:0 0 6px 0">Device: <b>)rawliteral" + String(otaHostname) + R"rawliteral(.local</b></p>
+      <p style="font-size:13px;color:#4dd0e1;margin:0 0 14px 0">Installed: <b>v)rawliteral" + String(FW_VERSION) + R"rawliteral(</b></p>
+
+      <button type="button" id="checkGhBtn" style="margin-top:0;background:#00695c;">Check GitHub for Update</button>
+      <div id="ghStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
+      <button type="button" id="installGhBtn" style="display:none;background:#2e7d32;margin-top:10px;">Install Cloud Update</button>
+
+      <hr style="border:0;border-top:1px solid #333;margin:18px 0;">
+
+      <form id="otaForm">
+        <label class="field" style="margin-top:0">Or upload manual .bin file:</label>
+        <input type="file" id="fwFile" name="update" accept=".bin">
+        <button type="submit" class="ota-btn" id="uploadBtn">Install Local File</button>
+      </form>
+      <div id="progWrap"><div id="progBar"></div></div>
+      <div id="otaStatus"></div>
+    </div>
   </div>
 
-  <div class="card">
-    <h2>Software Update</h2>
-    <p style="font-size:13px;color:#aaa;margin:0 0 6px 0">Device: <b>)rawliteral" + String(otaHostname) + R"rawliteral(.local</b></p>
-    <p style="font-size:13px;color:#4dd0e1;margin:0 0 14px 0">Installed: <b>v)rawliteral" + String(FW_VERSION) + R"rawliteral(</b></p>
-
-    <button type="button" id="checkGhBtn" style="margin-top:0;background:#00695c;">Check GitHub for Update</button>
-    <div id="ghStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
-    <button type="button" id="installGhBtn" style="display:none;background:#2e7d32;margin-top:10px;">Install Cloud Update</button>
-
-    <hr style="border:0;border-top:1px solid #333;margin:18px 0;">
-
-    <form id="otaForm">
-      <label class="field" style="margin-top:0">Or upload manual .bin file:</label>
-      <input type="file" id="fwFile" name="update" accept=".bin">
-      <button type="submit" class="ota-btn" id="uploadBtn">Install Local File</button>
-    </form>
-    <div id="progWrap"><div id="progBar"></div></div>
-    <div id="otaStatus"></div>
+  <div id="infoTab" class="tab-panel">
+    <div class="card">
+      <h2>Device Info</h2>
+      <div id="infoContent" style="font-size:14px;color:#aaa;">Tap to load diagnostics...</div>
+      <button type="button" id="refreshInfoBtn" style="margin-top:16px;background:#37474f;">Refresh Info</button>
+    </div>
   </div>
-
   <script>
     const CURRENT_VER = ")rawliteral" + String(FW_VERSION) + R"rawliteral(";
     let cloudBinUrl = "";
+
+    function fmtBytes(b) {
+      if (!b || b <= 0) return "0 B";
+      if (b >= 1048576) return (b / 1048576).toFixed(2) + " MB";
+      return (b / 1024).toFixed(1) + " KB";
+    }
+
+    function loadSysInfo() {
+      const box = document.getElementById('infoContent');
+      box.innerHTML = '<div style="text-align:center;padding:16px;color:#aaa;">Loading ESP32 diagnostics...</div>';
+      fetch('/sysinfo')
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          const usedPct = d.heapTotal > 0 ? Math.round((d.heapUsed / d.heapTotal) * 100) : 0;
+          const barCol = usedPct > 85 ? '#ff5252' : (usedPct > 70 ? '#ffd54f' : '#00acc1');
+          const resetReasons = [
+            'Unknown', 'Power On', 'External Pin', 'Software Reset',
+            'Panic / Exception', 'Interrupt WDT', 'Task WDT', 'Other WDT',
+            'Deep Sleep', 'Brownout', 'SDIO'
+          ];
+          const rstTxt = resetReasons[d.resetReason] || ('Code ' + d.resetReason);
+
+          box.innerHTML =
+            '<h3>Memory (Heap RAM)</h3>' +
+            '<div class="info-row"><span class="info-k">Heap Used</span><span class="info-v">' + fmtBytes(d.heapUsed) + ' / ' + fmtBytes(d.heapTotal) + ' (' + usedPct + '%)</span></div>' +
+            '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + usedPct + '%;background:' + barCol + ';"></div></div>' +
+            '<div class="info-row"><span class="info-k">Free Heap</span><span class="info-v">' + fmtBytes(d.heapFree) + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Largest Free Block</span><span class="info-v">' + fmtBytes(d.heapMaxAlloc) + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Min Free Ever</span><span class="info-v">' + fmtBytes(d.heapMinFree) + '</span></div>' +
+            (d.psramSize > 0 ? '<div class="info-row"><span class="info-k">PSRAM Free</span><span class="info-v">' + fmtBytes(d.freePsram) + ' / ' + fmtBytes(d.psramSize) + '</span></div>' : '') +
+
+            '<h3>Hardware &amp; Flash</h3>' +
+            '<div class="info-row"><span class="info-k">Firmware</span><span class="info-v">v' + d.fw + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Uptime</span><span class="info-v">' + d.uptime + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Chip</span><span class="info-v">' + d.chipModel + '</span></div>' +
+            '<div class="info-row"><span class="info-k">CPU Clock</span><span class="info-v">' + d.cpuMhz + ' MHz</span></div>' +
+            '<div class="info-row"><span class="info-k">Flash Size</span><span class="info-v">' + fmtBytes(d.flashSize) + ' @ ' + d.flashMhz + ' MHz</span></div>' +
+            '<div class="info-row"><span class="info-k">Sketch / Free OTA</span><span class="info-v">' + fmtBytes(d.sketchSize) + ' / ' + fmtBytes(d.freeSketch) + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Last Reset</span><span class="info-v">' + rstTxt + '</span></div>' +
+
+            '<h3>Network</h3>' +
+            '<div class="info-row"><span class="info-k">Hostname</span><span class="info-v">' + d.hostname + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Wi-Fi SSID</span><span class="info-v">' + d.ssid + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Signal (RSSI)</span><span class="info-v">' + d.rssi + ' dBm (Ch ' + d.channel + ')</span></div>' +
+            '<div class="info-row"><span class="info-k">IP Address</span><span class="info-v">' + d.ip + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Subnet Mask</span><span class="info-v">' + d.subnet + '</span></div>' +
+            '<div class="info-row"><span class="info-k">Gateway</span><span class="info-v">' + d.gateway + '</span></div>' +
+            '<div class="info-row"><span class="info-k">DNS Server</span><span class="info-v">' + d.dns + '</span></div>' +
+            '<div class="info-row"><span class="info-k">MAC Address</span><span class="info-v">' + d.mac + '</span></div>';
+        })
+        .catch(function() {
+          box.innerHTML = '<div style="color:#ff8a80;text-align:center;padding:12px;">Failed to fetch device info.</div>';
+        });
+    }
+    document.querySelectorAll('.tab-btn').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        document.querySelectorAll('.tab-btn').forEach(function(b) { b.classList.remove('active'); });
+        document.querySelectorAll('.tab-panel').forEach(function(p) { p.classList.remove('active'); });
+        btn.classList.add('active');
+        const target = btn.getAttribute('data-tab');
+        document.getElementById(target).classList.add('active');
+        if (target === 'infoTab') {
+          loadSysInfo();
+        }
+      });
+    });
+
+    document.getElementById('refreshInfoBtn').addEventListener('click', loadSysInfo);
 
     document.getElementById('sendNoteBtn').addEventListener('click', function() {
       const inp = document.getElementById('noteText');
@@ -156,7 +250,6 @@
           ghStatus.textContent = 'Could not reach GitHub (' + err.message + ')';
         });
     });
-
     document.getElementById('installGhBtn').addEventListener('click', function() {
       if (!cloudBinUrl) return;
       const ghStatus = document.getElementById('ghStatus');
