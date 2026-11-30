@@ -4,7 +4,7 @@
 #include <WebServer.h>
 #include <Update.h>
 #include <ESPmDNS.h>
-#include <ArduinoOTA.h>
+//#include <ArduinoOTA.h>
 #include <time.h>
 #include <SPI.h>
 #include <TFT_eSPI.h>
@@ -158,7 +158,6 @@ TFT_eSprite countdownBgSprite(&tft);
 TFT_eSprite countdownFgSprite(&tft);
 
 Preferences prefs;
-bool shouldSaveConfig = false;
 bool holidayCelebrated = false;
 bool touchWasDown = false;
 
@@ -787,37 +786,6 @@ void drawOtaProgressScreen(const char *statusText, int percent)
   tft.setTextPadding(0);
   tft.setTextDatum(TL_DATUM);
 }
-
-// ============================================================================
-// Web & ArduinoOTA Setup (Matches F1-Info-display style)
-// ============================================================================
-const char *otaIndexHtml = R"rawliteral(
-<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Holiday Countdown OTA</title>
-  <style>
-    body { font-family: sans-serif; background: #111; color: #eee; text-align: center; padding: 30px; }
-    .card { background: #1e1e1e; max-width: 400px; margin: auto; padding: 24px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
-    h2 { color: #4dd0e1; margin-top: 0; }
-    input[type=file] { margin: 18px 0; color: #ccc; }
-    button { background: #00acc1; color: #fff; border: none; padding: 12px 24px; font-size: 16px; border-radius: 6px; cursor: pointer; }
-    button:hover { background: #00838f; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h2>Holiday Countdown OTA</h2>
-    <p>Select compiled firmware (<b>.bin</b>) to flash wirelessly:</p>
-    <form method="POST" action="/update" enctype="multipart/form-data">
-      <input type="file" name="update" accept=".bin" required><br>
-      <button type="submit">Upload &amp; Flash</button>
-    </form>
-  </div>
-</body>
-</html>
-)rawliteral";
 
 
 // ============================================================================
@@ -2052,15 +2020,6 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   countdownFgSprite.pushSprite(0, targetY);
 }
 
-// ============================================================================
-// Configuration & Preferences
-// ============================================================================
-void saveConfigCallback()
-{
-  Serial.println("WiFiManager config changed; flagging for NVS save.");
-  shouldSaveConfig = true;
-}
-
 
 // ============================================================================
 // Hostname, Preferences & Boot Status Display
@@ -2755,7 +2714,6 @@ void closeScreenNotePopup(bool isArrived)
   drawWhere(isArrived);
   drawWeatherBadge();
 }
-
 void openInAppSetup()
 {
   tone(AZTOUCH_BEEPER, 880, 60);
@@ -2763,30 +2721,16 @@ void openInAppSetup()
   bool wasWeatherEnabled = gWeatherEnabled;
   bool wasIslandPlusOne = gIslandPlusOne;
 
-  // Check if mDNS is active
   while (areWeConfiguring(gMdnsOk))
   {
     otaServer.stop();
 
-    WiFiManagerParameter custom_hol_hour("hour", "Hour (0-23)", gHour, 2);
-    WiFiManagerParameter custom_hol_mins("mins", "Mins (0-59)", gMins, 2);
-    WiFiManagerParameter custom_hol_day("day", "Day (1-31)", gDay, 2);
-    WiFiManagerParameter custom_hol_month("month", "Month (1-12)", gMonth, 2);
-    WiFiManagerParameter custom_hol_year("year", "Year (YYYY)", gYear, 4);
-    WiFiManagerParameter custom_hol_where("where", "Destination", gWhere, 20);
-
     WiFiManager wifiManager;
-    wifiManager.setSaveConfigCallback(saveConfigCallback);
-    wifiManager.setSaveParamsCallback(saveConfigCallback);
+    wifiManager.setDebugOutput(false);
+    std::vector<const char *> wmMenu = {"wifi", "exit"};
+    wifiManager.setMenu(wmMenu);
     wifiManager.setBreakAfterConfig(true);
     wifiManager.setConfigPortalTimeout(600);
-
-    wifiManager.addParameter(&custom_hol_hour);
-    wifiManager.addParameter(&custom_hol_mins);
-    wifiManager.addParameter(&custom_hol_day);
-    wifiManager.addParameter(&custom_hol_month);
-    wifiManager.addParameter(&custom_hol_year);
-    wifiManager.addParameter(&custom_hol_where);
 
     String apName = String(otaHostname);
     drawSetupPortalScreen(apName, false);
@@ -2795,7 +2739,7 @@ void openInAppSetup()
     wifiManager.startConfigPortal(apName.c_str());
 
     bool portalCancelled = false;
-    bool portalTimedOut = runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
+    runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
 
     wifiManager.setConfigPortalBlocking(true);
     otaServer.begin();
@@ -2803,17 +2747,6 @@ void openInAppSetup()
     if (portalCancelled)
     {
       continue; // Go back to the toggle buttons screen
-    }
-
-    if (shouldSaveConfig || !portalTimedOut)
-    {
-      writePreferences(
-          custom_hol_hour.getValue(),
-          custom_hol_mins.getValue(),
-          custom_hol_day.getValue(),
-          custom_hol_month.getValue(),
-          custom_hol_year.getValue(),
-          custom_hol_where.getValue());
     }
     break;
   }
@@ -2836,7 +2769,6 @@ void openInAppSetup()
 
   lastInteractionMillis = millis();
 }
-
 
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)
 time_t utcTmToEpoch(const struct tm &t)
@@ -3129,30 +3061,17 @@ void setup()
   touch.begin();
   touch.setRotation(1);
 
-  // 3. Load & validate saved holiday preferences
+  // 3. Load & validate saved holiday preferences (falls back to defaults if unset)
   readPreferences();
 
-  WiFiManagerParameter custom_hol_hour("hour", "Hour (0-23)", gHour, 2);
-  WiFiManagerParameter custom_hol_mins("mins", "Mins (0-59)", gMins, 2);
-  WiFiManagerParameter custom_hol_day("day", "Day (1-31)", gDay, 2);
-  WiFiManagerParameter custom_hol_month("month", "Month (1-12)", gMonth, 2);
-  WiFiManagerParameter custom_hol_year("year", "Year (YYYY)", gYear, 4);
-  WiFiManagerParameter custom_hol_where("where", "Destination", gWhere, 20);
-
   WiFiManager wifiManager;
+  wifiManager.setDebugOutput(false);
+  std::vector<const char *> wmMenu = {"wifi", "exit"};
+  wifiManager.setMenu(wmMenu);
   wifiManager.setAPCallback(configModeCallback);
-  wifiManager.setSaveConfigCallback(saveConfigCallback);
-  wifiManager.setSaveParamsCallback(saveConfigCallback);
   wifiManager.setBreakAfterConfig(true);   // Exit portal immediately after Save is clicked
   wifiManager.setConfigPortalTimeout(600); // 10 minutes (600 seconds)
   wifiManager.setConfigPortalBlocking(false);
-
-  wifiManager.addParameter(&custom_hol_hour);
-  wifiManager.addParameter(&custom_hol_mins);
-  wifiManager.addParameter(&custom_hol_day);
-  wifiManager.addParameter(&custom_hol_month);
-  wifiManager.addParameter(&custom_hol_year);
-  wifiManager.addParameter(&custom_hol_where);
 
   // 4. Connect to saved Wi-Fi with live animated progressive dots (12s timeout)
   bool wifiConnected = false;
@@ -3211,27 +3130,20 @@ void setup()
   // Immediately turn Wi-Fi icon & text GREEN upon connection
   updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
 
-  // 5. Start OTA; only show the 10s Settings screen if unconfigured or user holds the screen
+  // 5. Start OTA; only show the 10s Settings screen if user holds the screen at boot
   gMdnsOk = setupOTA();
   bool mdnsOk = gMdnsOk;
-
-  bool portalRan = false;
-  bool portalTimedOut = false;
 
   uint16_t bootTx, bootTy;
   bool userHeldScreen = getTouchPixel(bootTx, bootTy);
 
   checkAndPromptFirmwareUpdate();
-  if (userHeldScreen || gPrefStatus != PREF_VALID)
+  if (userHeldScreen)
   {
-    if (userHeldScreen)
-    {
-      tone(AZTOUCH_BEEPER, 880, 60);
-    }
+    tone(AZTOUCH_BEEPER, 880, 60);
 
     while (areWeConfiguring(mdnsOk))
     {
-      portalRan = true;
       otaServer.stop();
 
       String apName = String(otaHostname);
@@ -3241,14 +3153,13 @@ void setup()
       wifiManager.startConfigPortal(apName.c_str());
 
       bool portalCancelled = false;
-      portalTimedOut = runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
+      runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
 
       wifiManager.setConfigPortalBlocking(true);
       otaServer.begin();
 
       if (portalCancelled)
       {
-        portalRan = false;
         continue;
       }
       break;
@@ -3260,21 +3171,10 @@ void setup()
   }
   else
   {
-    Serial.println("Preferences valid & no touch held; skipping 10s boot config screen.");
-  }
-  // 6. Save updated holiday details if changed OR if portal was submitted before timing out
-  if (shouldSaveConfig || (portalRan && !portalTimedOut))
-  {
-    writePreferences(
-        custom_hol_hour.getValue(),
-        custom_hol_mins.getValue(),
-        custom_hol_day.getValue(),
-        custom_hol_month.getValue(),
-        custom_hol_year.getValue(),
-        custom_hol_where.getValue());
+    Serial.println("No touch held at boot; skipping 10s boot config screen.");
   }
 
-  // 7. Sync NTP time on the boot screen, falling back to HTTPS Date header if NTP is blocked
+  // 6. Sync NTP time on the boot screen, falling back to HTTPS Date header if NTP is blocked
   configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "://google.com");
 
   struct tm timeinfo;
@@ -3342,7 +3242,7 @@ void setup()
 
   tft.fillScreen(TFT_BLACK);
 
-  // 8. Calculate target holiday timestamp
+  // 7. Calculate target holiday timestamp
   struct tm holtimeinfo = {};
   holtimeinfo.tm_hour = atoi(gHour);
   holtimeinfo.tm_min = atoi(gMins);
@@ -3357,7 +3257,7 @@ void setup()
     showScreenError("DATE ERROR", "Could not parse holiday target date.\nPlease re-run setup.", true, 4000);
   }
 
-  // 9. Render static UI elements & persistent sprites immediately
+  // 8. Render static UI elements & persistent sprites immediately
   initSprites();
   displaySSIDAndWhen();
   drawStaticBackgroundImage();

@@ -918,7 +918,11 @@ void fetchDestinationWeather()
             int code = http.GET();
             if (code == HTTP_CODE_OK)
             {
-                String geoPayload = http.getString();
+                int len = http.getSize();
+                String geoPayload;
+                geoPayload.reserve(len > 0 ? (len + 1) : 512);
+                geoPayload = http.getString();
+
                 if (extractJsonNumber(geoPayload, "latitude", cachedLat) &&
                     extractJsonNumber(geoPayload, "longitude", cachedLon))
                 {
@@ -936,19 +940,25 @@ void fetchDestinationWeather()
         return;
     }
 
+    const char *hourlyRainField = gRainAsPercent ? "precipitation_probability" : "precipitation";
+    const char *dailyRainField  = gRainAsPercent ? "precipitation_probability_max" : "precipitation_sum";
+
     String wxUrl = String("http://") + "api." + "open-meteo.com" +
                    "/v1/forecast?latitude=" + String(cachedLat, 4) +
                    "&longitude=" + String(cachedLon, 4) +
                    "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,weather_code,is_day" +
-                   "&hourly=temperature_2m,weathercode,is_day,precipitation_probability,precipitation&forecast_hours=25" +
-                   "&daily=weathercode,temperature_2m_max,precipitation_sum,precipitation_probability_max,uv_index_max,sunrise,sunset&forecast_days=16&timezone=auto";
+                   "&hourly=temperature_2m,weathercode,is_day," + String(hourlyRainField) + "&forecast_hours=25" +
+                   "&daily=weathercode,temperature_2m_max," + String(dailyRainField) + ",uv_index_max,sunrise,sunset&forecast_days=16&timezone=auto";
 
     if (http.begin(client, wxUrl))
     {
         int code = http.GET();
         if (code == HTTP_CODE_OK)
         {
-            String wxPayload = http.getString();
+            int len = http.getSize();
+            String wxPayload;
+            wxPayload.reserve(len > 0 ? (len + 1) : 6144);
+            wxPayload = http.getString();
 
             float utcOff = 0.0f;
             if (extractJsonNumber(wxPayload, "utc_offset_seconds", utcOff))
@@ -996,8 +1006,7 @@ void fetchDestinationWeather()
                 if (extractJsonNumber(curSection, "surface_pressure", press))
                     weatherPressureHpa = (int)roundf(press);
             }
-
-            // 2. Parse next 24 hours (including precipitation probability & mm)
+            // 2. Parse next 24 hours (including active rain unit field)
             String hrKey = String(char(34)) + "hourly" + String(char(34)) + ":{";
             int hrIdx = wxPayload.indexOf(hrKey);
             if (hrIdx >= 0)
@@ -1007,15 +1016,13 @@ void fetchDestinationWeather()
                 std::array<float, 25> temps = {};
                 std::array<float, 25> codes = {};
                 std::array<float, 25> days = {};
-                std::array<float, 25> probs = {};
-                std::array<float, 25> precips = {};
+                std::array<float, 25> rainVals = {};
 
                 int nH = extractJsonHourArray(hrSection, "time", hours.data(), 25);
                 int nT = extractJsonNumberArray(hrSection, "temperature_2m", temps.data(), 25);
                 int nC = extractJsonNumberArray(hrSection, "weathercode", codes.data(), 25);
                 int nD = extractJsonNumberArray(hrSection, "is_day", days.data(), 25);
-                int nP = extractJsonNumberArray(hrSection, "precipitation_probability", probs.data(), 25);
-                int nM = extractJsonNumberArray(hrSection, "precipitation", precips.data(), 25);
+                int nR = extractJsonNumberArray(hrSection, hourlyRainField, rainVals.data(), 25);
 
                 int available = min(min(nH, nT), min(nC, nD));
                 int startOffset = (available >= 25) ? 1 : 0;
@@ -1031,8 +1038,8 @@ void fetchDestinationWeather()
                         hourlyForecast.at(i).tempC = (int)roundf(temps.at(src));
                         hourlyForecast.at(i).wmoCode = (int)roundf(codes.at(src));
                         hourlyForecast.at(i).isDay = ((int)roundf(days.at(src)) == 1);
-                        hourlyForecast.at(i).precipProb = (src < nP) ? (int)roundf(probs.at(src)) : 0;
-                        hourlyForecast.at(i).precipMm = (src < nM) ? precips.at(src) : 0.0f;
+                        hourlyForecast.at(i).precipProb = (gRainAsPercent && src < nR) ? (int)roundf(rainVals.at(src)) : 0;
+                        hourlyForecast.at(i).precipMm = (!gRainAsPercent && src < nR) ? rainVals.at(src) : 0.0f;
                         hourlyForecast.at(i).valid = true;
                         hourlyForecastCount++;
                     }
@@ -1052,15 +1059,13 @@ void fetchDestinationWeather()
                 std::array<String, 16> dayNames;
                 std::array<float, 16> dCodes = {};
                 std::array<float, 16> dTemps = {};
-                std::array<float, 16> dPrecip = {};
-                std::array<float, 16> dProb = {};
+                std::array<float, 16> dRainVals = {};
                 std::array<float, 16> dUv = {};
 
                 int nN = extractJsonDayNameArray(dySection, "time", dayNames.data(), 16);
                 int nC = extractJsonNumberArray(dySection, "weathercode", dCodes.data(), 16);
                 int nT = extractJsonNumberArray(dySection, "temperature_2m_max", dTemps.data(), 16);
-                int nP = extractJsonNumberArray(dySection, "precipitation_sum", dPrecip.data(), 16);
-                int nPr = extractJsonNumberArray(dySection, "precipitation_probability_max", dProb.data(), 16);
+                int nR = extractJsonNumberArray(dySection, dailyRainField, dRainVals.data(), 16);
                 int nU = extractJsonNumberArray(dySection, "uv_index_max", dUv.data(), 16);
 
                 if (nU > 0)
@@ -1080,8 +1085,8 @@ void fetchDestinationWeather()
                         dailyForecast.at(i).tempC = (int)roundf(dTemps.at(i));
                         dailyForecast.at(i).wmoCode = (int)roundf(dCodes.at(i));
                         dailyForecast.at(i).isDay = true;
-                        dailyForecast.at(i).precipMm = (i < nP) ? dPrecip.at(i) : 0.0f;
-                        dailyForecast.at(i).precipProb = (i < nPr) ? (int)roundf(dProb.at(i)) : 0;
+                        dailyForecast.at(i).precipMm = (!gRainAsPercent && i < nR) ? dRainVals.at(i) : 0.0f;
+                        dailyForecast.at(i).precipProb = (gRainAsPercent && i < nR) ? (int)roundf(dRainVals.at(i)) : 0;
                         dailyForecast.at(i).valid = true;
                         dailyForecastCount++;
                     }
@@ -1112,23 +1117,27 @@ void fetchDestinationWeather()
     {
         if (http.GET() == HTTP_CODE_OK)
         {
-String mPayload = http.getString();
-String curKey = String(char(34)) + "current" + String(char(34)) + ":{";
-int curIdx = mPayload.indexOf(curKey);
-if (curIdx >= 0)
-{
-String curSec = mPayload.substring(curIdx);
-float seaT = 0.0f, waveH = 0.0f;
-if (extractJsonNumber(curSec, "sea_surface_temperature", seaT) &&
-extractJsonNumber(curSec, "wave_height", waveH))
-{
-weatherSeaTempC = seaT;
-weatherWaveHeightM = waveH;
-hasMarineData = true;
-Serial.printf("[WX] Marine: Sea %.1f C, Waves %.1f m\n", weatherSeaTempC, weatherWaveHeightM);
-}
-}
-}
-http.end();
-}
+            int len = http.getSize();
+            String mPayload;
+            mPayload.reserve(len > 0 ? (len + 1) : 512);
+            mPayload = http.getString();
+
+            String curKey = String(char(34)) + "current" + String(char(34)) + ":{";
+            int curIdx = mPayload.indexOf(curKey);
+            if (curIdx >= 0)
+            {
+                String curSec = mPayload.substring(curIdx);
+                float seaT = 0.0f, waveH = 0.0f;
+                if (extractJsonNumber(curSec, "sea_surface_temperature", seaT) &&
+                    extractJsonNumber(curSec, "wave_height", waveH))
+                {
+                    weatherSeaTempC = seaT;
+                    weatherWaveHeightM = waveH;
+                    hasMarineData = true;
+                    Serial.printf("[WX] Marine: Sea %.1f C, Waves %.1f m\n", weatherSeaTempC, weatherWaveHeightM);
+                }
+            }
+        }
+        http.end();
+    }
 }
