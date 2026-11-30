@@ -22,7 +22,7 @@
 #include <vector>
 #include <esp_chip_info.h>
 #include <esp_ota_ops.h>
-//#include <esp_freertos_hooks.h>
+#include "otawebpage.h"
 
 
 
@@ -154,7 +154,7 @@ TFT_eSPI tft = TFT_eSPI();
 
 // Persistent sprites to avoid heap fragmentation and repeated JPG decoding
 TFT_eSprite topTimeSprite(&tft);
-TFT_eSprite countdownBgSprite(&tft);
+//TFT_eSprite countdownBgSprite(&tft);
 TFT_eSprite countdownFgSprite(&tft);
 
 Preferences prefs;
@@ -437,23 +437,11 @@ bool setupOTA()
   const char *headerKeys[] = {"Content-Length"};
   otaServer.collectHeaders(headerKeys, 1);
 
-  // Main Web Dashboard: Holiday Settings + Message Board + Firmware OTA + Device Info
+  // Serve the entire Web Dashboard straight from Flash (PROGMEM) with zero heap spike
   otaServer.on("/", HTTP_GET, []()
-               {
-    std::array<char, 16> dateBuf{};
-    snprintf(dateBuf.data(), dateBuf.size(), "%04d-%02d-%02d", atoi(gYear), atoi(gMonth), atoi(gDay));
+               { otaServer.send_P(200, "text/html", OTA_PAGE_HTML); });
 
-    std::array<char, 16> timeBuf{};
-    snprintf(timeBuf.data(), timeBuf.size(), "%02d:%02d", atoi(gHour), atoi(gMins));
-
-    std::array<char, 16> bdayBuf{};
-    snprintf(bdayBuf.data(), bdayBuf.size(), "%04d-%02d-%02d", atoi(gYear), gBdayMonth, gBdayDay);
-
-    #include "otawebpage.h"
-
-    otaServer.send(200, "text/html", html); });
-
-  // Return live ESP32 hardware, memory, network & app diagnostics as JSON
+  // Return live ESP32 hardware, memory, network, app diagnostics & current settings as JSON
   otaServer.on("/sysinfo", HTTP_GET, []()
                {
     unsigned long upSec = millis() / 1000UL;
@@ -542,7 +530,18 @@ bool setupOTA()
       }
     }
 
-    String json = "{";
+    char dateBuf[16], timeBuf[16], bdayBuf[16];
+    snprintf(dateBuf, sizeof(dateBuf), "%04d-%02d-%02d", atoi(gYear), atoi(gMonth), atoi(gDay));
+    snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", atoi(gHour), atoi(gMins));
+    snprintf(bdayBuf, sizeof(bdayBuf), "%04d-%02d-%02d", atoi(gYear), gBdayMonth, gBdayDay);
+
+    String safeWhere = String(gWhere);
+    safeWhere.replace("\\", "\\\\");
+    safeWhere.replace("\"", "\\\"");
+
+    String json;
+    json.reserve(1400);
+    json = "{";
     json += "\"cpu0\":" + String(gCpu0LoadPct) + ",";
     json += "\"cpu1\":" + String(gCpu1LoadPct) + ",";
     json += "\"loopHz\":" + String(gLoopHz) + ",";
@@ -583,7 +582,17 @@ bool setupOTA()
     json += "\"coords\":\"" + coordsStr + "\",";
     json += "\"destTz\":\"" + tzOffsetStr + "\",";
     json += "\"wxAge\":\"" + wxAgeStr + "\",";
-    json += "\"marine\":" + String(hasMarineData ? "true" : "false");
+    json += "\"marine\":" + String(hasMarineData ? "true" : "false") + ",";
+    json += "\"where\":\"" + safeWhere + "\",";
+    json += "\"date\":\"" + String(dateBuf) + "\",";
+    json += "\"time\":\"" + String(timeBuf) + "\",";
+    json += "\"bday\":\"" + String(bdayBuf) + "\",";
+    json += "\"ssaver\":" + String(gScreensaverEnabled ? "true" : "false") + ",";
+    json += "\"dim\":" + String(gDimmerEnabled ? "true" : "false") + ",";
+    json += "\"wxen\":" + String(gWeatherEnabled ? "true" : "false") + ",";
+    json += "\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") + ",";
+    json += "\"bdayen\":" + String(gBirthdayEnabled ? "true" : "false") + ",";
+    json += "\"rainpct\":" + String(gRainAsPercent ? "true" : "false");
     json += "}";
 
     otaServer.send(200, "application/json", json); });
@@ -669,7 +678,6 @@ bool setupOTA()
       return;
     }
 
-    // Save toggle switches & birthday date to NVS first
     gScreensaverEnabled = otaServer.hasArg("ssaver");
     gDimmerEnabled = otaServer.hasArg("dim");
     gWeatherEnabled = otaServer.hasArg("wxen");
@@ -697,16 +705,14 @@ bool setupOTA()
     prefs.putBool("rainpct", gRainAsPercent);
     prefs.putInt("bdaym", gBdayMonth);
     prefs.putInt("bdayd", gBdayDay);
-    prefs.putInt("bdayyr", -1); // Reset yearly trigger flag on settings save
+    prefs.putInt("bdayyr", -1);
     prefs.end();
 
-    // Send confirmation response to browser before ESP restarts
     String resp = "<html><body style='font-family:sans-serif;background:#111;color:#4dd0e1;text-align:center;padding:40px'>"
                   "<h2>Settings Saved!</h2><p style='color:#eee'>Rebooting device now...</p></body></html>";
     otaServer.send(200, "text/html", resp);
     delay(400);
 
-    // Save holiday date/time/destination, show confirmation on TFT, and reboot
     writePreferences(hour, mins, day, month, year, where); });
 
   otaServer.on("/update", HTTP_POST, []()
@@ -724,7 +730,6 @@ bool setupOTA()
   Serial.printf("Setup at: http://%s.local (IP: %s)\n", otaHostname, WiFi.localIP().toString().c_str());
   return mdnsOk;
 }
-
 
 void drawOtaProgressScreen(const char *statusText, int percent)
 {
@@ -838,13 +843,6 @@ bool tftOutputMainBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bit
   return true;
 }
 
-bool tftOutputCountdownBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
-{
-  if (y >= COUNTDOWN_H)
-    return false;
-  countdownBgSprite.pushImage(x, y, w, h, bitmap);
-  return true;
-}
 // Formats a time_t as "Sat 5th Dec 10AM" or "Sat 5th Dec 10:05AM"
 // Formats a time_t as "Sat 5th Dec 10AM" (or "Sat 5th Dec 10:05:32AM" when includeSeconds = true)
 // Formats a time_t as "Sat 5th Dec 10AM" (when includeSeconds = false)
@@ -1221,13 +1219,6 @@ void initSprites()
   topTimeSprite.setColorDepth(16);
   topTimeSprite.createSprite(SCREEN_W, TOP_BAR_H);
   topTimeSprite.setSwapBytes(true);
-
-  countdownBgSprite.setColorDepth(16);
-  countdownBgSprite.createSprite(SCREEN_W, COUNTDOWN_H);
-  countdownBgSprite.setSwapBytes(true);
-  countdownBgSprite.fillSprite(TFT_BLACK);
-  TJpgDec.setCallback(tftOutputCountdownBg);
-  TJpgDec.drawJpg(0, BG_IMAGE_Y - COUNTDOWN_Y, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
 
   countdownFgSprite.setColorDepth(16);
   countdownFgSprite.createSprite(SCREEN_W, COUNTDOWN_H);
@@ -1847,17 +1838,6 @@ void drawStaticBackgroundImage()
   TJpgDec.drawJpg(0, BG_IMAGE_Y, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
 }
 
-// Decoder callback for redrawing the 320x38 background slice behind the destination text
-// Global pointer so the JPEG decoder callback can draw the background slice straight into our sprite
-static TFT_eSprite *gWhereBgSpritePtr = nullptr;
-
-bool tftOutputWhereBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
-{
-  if (y >= 42 || gWhereBgSpritePtr == nullptr)
-    return false;
-  gWhereBgSpritePtr->pushImage(x, y, w, h, bitmap);
-  return true;
-}
 
 static TFT_eSprite *gSliceSpritePtr = nullptr;
 static int16_t gSliceMaxH = 0;
@@ -1881,85 +1861,81 @@ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t slic
   gSliceSpritePtr = nullptr;
 }
 
+
 void drawWhere(bool isArrived = false)
 {
   const int16_t bannerH = 42;
   const uint8_t textAlpha = 190;
   const uint8_t shadowAlpha = 110;
 
-  // 1. Decode the exact Maldives photo slice into a single temporary background sprite
-  TFT_eSprite bg(&tft);
-  bg.setColorDepth(16);
-  if (bg.createSprite(SCREEN_W, bannerH) == nullptr)
+  // 1. Reuse permanent 16-bit countdownFgSprite (320x48) for the background slice
+  fillSpriteWithMaldivesSlice(countdownFgSprite, WHERE_Y, bannerH);
+
+  // 2. Render text + shadow onto a compact 8-bit mask (saves ~13.4 KB transient heap)
+  TFT_eSprite mask(&tft);
+  mask.setColorDepth(8);
+  if (mask.createSprite(SCREEN_W, bannerH) == nullptr)
   {
-    Serial.println("[ERR] drawWhere bg sprite alloc failed");
+    countdownFgSprite.pushSprite(0, WHERE_Y, 0, 0, SCREEN_W, bannerH);
     return;
   }
-  bg.setSwapBytes(true);
-  bg.fillSprite(TFT_BLACK);
+  mask.fillSprite(TFT_BLACK);
 
-  gWhereBgSpritePtr = &bg;
-  TJpgDec.setCallback(tftOutputWhereBg);
-  TJpgDec.drawJpg(0, BG_IMAGE_Y - WHERE_Y, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
-  gWhereBgSpritePtr = nullptr;
-
-  // 2. Reuse pre-allocated countdownFgSprite (320x48) for text rendering to avoid heap fragmentation
-  countdownFgSprite.fillSprite(TFT_BLACK);
+  // Use distinct 8-bit colors so the blend loop can tell shadow from main text
+  const uint8_t MASK_SHADOW = 0x03; // Dark blue in 8-bit RGB332
+  const uint8_t MASK_MAIN   = 0xFF; // Pure white in 8-bit RGB332
 
   String displayText = isArrived ? (String(gWhere) + "!") : String(gWhere);
-  countdownFgSprite.setTextDatum(MC_DATUM);
+  mask.setTextDatum(MC_DATUM);
 
+#ifdef SMOOTH_FONT
+  mask.loadFont(NotoSansBold36);
+  mask.setTextColor(MASK_SHADOW, TFT_BLACK, false);
+  mask.drawString(displayText, (SCREEN_W / 2) + 2, 22);
+  mask.setTextColor(MASK_MAIN, TFT_BLACK, false);
+  mask.drawString(displayText, SCREEN_W / 2, 20);
+  mask.unloadFont();
+#else
+  mask.setFreeFont(isArrived ? &FreeSansBold12pt7b : &FreeSansBold18pt7b);
+  mask.setTextColor(MASK_SHADOW);
+  mask.drawString(displayText, (SCREEN_W / 2) + 2, 22);
+  mask.setTextColor(MASK_MAIN);
+  mask.drawString(displayText, SCREEN_W / 2, 20);
+#endif
+  mask.setTextDatum(TL_DATUM);
+
+  // 3. Alpha-blend text and shadow pixels over the 16-bit background slice
   uint16_t mainCol = isArrived ? TFT_GOLD : TFT_WHITE;
   uint16_t shadowCol = TFT_NAVY;
 
-#ifdef SMOOTH_FONT
-  countdownFgSprite.loadFont(NotoSansBold36);
-  countdownFgSprite.setTextColor(shadowCol, TFT_BLACK, false);
-  countdownFgSprite.drawString(displayText, (SCREEN_W / 2) + 2, 22);
-  countdownFgSprite.setTextColor(mainCol, TFT_BLACK, false);
-  countdownFgSprite.drawString(displayText, SCREEN_W / 2, 20);
-  countdownFgSprite.unloadFont();
-#else
-  countdownFgSprite.setFreeFont(isArrived ? &FreeSansBold12pt7b : &FreeSansBold18pt7b);
-  countdownFgSprite.setTextColor(shadowCol);
-  countdownFgSprite.drawString(displayText, (SCREEN_W / 2) + 2, 22);
-  countdownFgSprite.setTextColor(mainCol);
-  countdownFgSprite.drawString(displayText, SCREEN_W / 2, 20);
-#endif
-  countdownFgSprite.setTextDatum(TL_DATUM);
-
-  // 3. Alpha-blend non-black text/shadow pixels over the Maldives photo pixels
   for (int16_t y = 0; y < bannerH; y++)
   {
     for (int16_t x = 0; x < SCREEN_W; x++)
     {
-      uint16_t fgPix = countdownFgSprite.readPixel(x, y);
-      if (fgPix != TFT_BLACK)
+      uint8_t mPix = (uint8_t)mask.readPixel(x, y);
+      if (mPix != 0)
       {
-        uint16_t bgPix = bg.readPixel(x, y);
-        uint8_t alpha = (fgPix == shadowCol) ? shadowAlpha : textAlpha;
-        bg.drawPixel(x, y, tft.alphaBlend(alpha, fgPix, bgPix));
+        uint16_t bgPix = countdownFgSprite.readPixel(x, y);
+        bool isShadow = (mPix == MASK_SHADOW);
+        uint16_t fgCol = isShadow ? shadowCol : mainCol;
+        uint8_t alpha  = isShadow ? shadowAlpha : textAlpha;
+        countdownFgSprite.drawPixel(x, y, tft.alphaBlend(alpha, fgCol, bgPix));
       }
     }
   }
 
-  // 4. Push the blended result and free bg immediately
-  bg.pushSprite(0, WHERE_Y);
-  bg.deleteSprite();
+  mask.deleteSprite();
+
+  // 4. Push the top 42px of countdownFgSprite to the screen
+  countdownFgSprite.pushSprite(0, WHERE_Y, 0, 0, SCREEN_W, bannerH);
 }
 
 constexpr unsigned long BL_CLOCK_ONLY_DELAY_MS = 300000UL; // 5 mins now - 30s after max dim, hide everything except the clock
 
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawlocal)
 {
-  const uint8_t digitAlpha = 195; // 0 = invisible, 255 = solid (180-210 blends nicely with the water)
+  const uint8_t digitAlpha = 195;
 
-  // Always draw the 7-segment digits onto a clean black canvas first
-  countdownFgSprite.fillSprite(TFT_BLACK);
-  countdownFgSprite.setTextSize(1);
-  countdownFgSprite.setTextFont(7);
-
-  // If arrived, never show "time left" (mode 0); fall back to Destination Time (mode 1)
   int activeMode = countdownClockMode;
   if (isArrived && activeMode == 0)
   {
@@ -1967,57 +1943,66 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   }
 
   char sep = showColon ? ':' : ' ';
+  std::array<char, 20> buf{};
   if (activeMode == 1 || activeMode == 2)
   {
     struct tm dispTm;
     if (activeMode == 1 && hasDestUtcOffset)
     {
-      // Destination local time
       time_t destEpoch = rawlocal + getEffectiveDestOffsetSec();
       gmtime_r(&destEpoch, &dispTm);
     }
     else
     {
-      // UK local time (or fallback if destination UTC offset is unavailable)
       localtime_r(&rawlocal, &dispTm);
     }
-
-    countdownFgSprite.setTextColor(TFT_DARKCYAN);
-    std::array<char, 16> buf{};
     snprintf(buf.data(), buf.size(), "%02d%c%02d%c%02d", dispTm.tm_hour, sep, dispTm.tm_min, sep, dispTm.tm_sec);
-    countdownFgSprite.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
   }
   else
   {
-    countdownFgSprite.setTextColor(TFT_DARKCYAN);
-    std::array<char, 20> buf{};
     snprintf(buf.data(), buf.size(), "%02d.%02d%c%02d%c%02d", days, hours, sep, mins, sep, secs);
-    countdownFgSprite.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
   }
 
-  // In normal mode, alpha-blend the digits over the pre-decoded Maldives water slice
-  if (!inDimClockMode)
+  if (inDimClockMode)
   {
+    countdownFgSprite.fillSprite(TFT_BLACK);
+    countdownFgSprite.setTextSize(1);
+    countdownFgSprite.setTextFont(7);
+    countdownFgSprite.setTextColor(TFT_DARKCYAN);
+    countdownFgSprite.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
+    countdownFgSprite.pushSprite(0, (SCREEN_H - COUNTDOWN_H) / 2);
+    return;
+  }
+
+  // 1. Fill persistent 16-bit sprite with the background slice
+  fillSpriteWithMaldivesSlice(countdownFgSprite, COUNTDOWN_Y, COUNTDOWN_H);
+
+  // 2. Render 7-segment digits into a compact 8-bit mask and alpha-blend
+  TFT_eSprite digitMask(&tft);
+  digitMask.setColorDepth(8);
+  if (digitMask.createSprite(SCREEN_W, COUNTDOWN_H) != nullptr)
+  {
+    digitMask.fillSprite(TFT_BLACK);
+    digitMask.setTextSize(1);
+    digitMask.setTextFont(7);
+    digitMask.setTextColor(TFT_WHITE);
+    digitMask.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
+
     for (int16_t y = 0; y < COUNTDOWN_H; y++)
     {
       for (int16_t x = 0; x < SCREEN_W; x++)
       {
-        uint16_t bgPix = countdownBgSprite.readPixel(x, y);
-        uint16_t fgPix = countdownFgSprite.readPixel(x, y);
-        if (fgPix != TFT_BLACK)
+        if (digitMask.readPixel(x, y) != TFT_BLACK)
         {
-          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(digitAlpha, fgPix, bgPix));
-        }
-        else
-        {
-          countdownFgSprite.drawPixel(x, y, bgPix);
+          uint16_t bgPix = countdownFgSprite.readPixel(x, y);
+          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(digitAlpha, TFT_DARKCYAN, bgPix));
         }
       }
     }
+    digitMask.deleteSprite();
   }
 
-  int16_t targetY = inDimClockMode ? ((SCREEN_H - COUNTDOWN_H) / 2) : COUNTDOWN_Y;
-  countdownFgSprite.pushSprite(0, targetY);
+  countdownFgSprite.pushSprite(0, COUNTDOWN_Y);
 }
 
 

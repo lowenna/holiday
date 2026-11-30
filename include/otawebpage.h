@@ -1,4 +1,7 @@
-    String html = R"rawliteral(
+#pragma once
+#include <pgmspace.h>
+
+const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
 <html>
 <head>
@@ -68,24 +71,24 @@
       <h2>Holiday Settings</h2>
       <form method="POST" action="/save">
         <label class="field">Destination</label>
-        <input type="text" name="where" maxlength="20" value=")rawliteral" + String(gWhere) + R"rawliteral(" required>
+        <input type="text" id="fWhere" name="where" maxlength="20" required>
 
         <label class="field">Departure Date</label>
-        <input type="date" name="date" value=")rawliteral" + String(dateBuf.data()) + R"rawliteral(" required>
+        <input type="date" id="fDate" name="date" required>
 
         <label class="field">Departure Time (UK)</label>
-        <input type="time" name="time" value=")rawliteral" + String(timeBuf.data()) + R"rawliteral(" required>
+        <input type="time" id="fTime" name="time" required>
 
         <label class="field">Birthday (Day &amp; Month)</label>
-        <input type="date" name="bday" value=")rawliteral" + String(bdayBuf.data()) + R"rawliteral(">
+        <input type="date" id="fBday" name="bday">
 
         <div class="grid">
-          <label class="chk"><input type="checkbox" name="ssaver" value="1" )rawliteral" + String(gScreensaverEnabled ? "checked" : "") + R"rawliteral(>Screensaver</label>
-          <label class="chk"><input type="checkbox" name="dim" value="1" )rawliteral" + String(gDimmerEnabled ? "checked" : "") + R"rawliteral(>Auto-Dim</label>
-          <label class="chk"><input type="checkbox" name="wxen" value="1" )rawliteral" + String(gWeatherEnabled ? "checked" : "") + R"rawliteral(>Weather</label>
-          <label class="chk"><input type="checkbox" name="isl1h" value="1" )rawliteral" + String(gIslandPlusOne ? "checked" : "") + R"rawliteral(>Resort Time +1h</label>
-          <label class="chk"><input type="checkbox" name="bdayen" value="1" )rawliteral" + String(gBirthdayEnabled ? "checked" : "") + R"rawliteral(>Birthday</label>
-          <label class="chk"><input type="checkbox" name="rainpct" value="1" )rawliteral" + String(gRainAsPercent ? "checked" : "") + R"rawliteral(>Rain Chance (%)</label>
+          <label class="chk"><input type="checkbox" id="cSsaver" name="ssaver" value="1">Screensaver</label>
+          <label class="chk"><input type="checkbox" id="cDim" name="dim" value="1">Auto-Dim</label>
+          <label class="chk"><input type="checkbox" id="cWxen" name="wxen" value="1">Weather</label>
+          <label class="chk"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time +1h</label>
+          <label class="chk"><input type="checkbox" id="cBdayen" name="bdayen" value="1">Birthday</label>
+          <label class="chk"><input type="checkbox" id="cRainpct" name="rainpct" value="1">Rain Chance (%)</label>
         </div>
 
         <button type="submit">Save &amp; Restart</button>
@@ -95,6 +98,7 @@
       <button type="button" class="test-btn" id="testSsaverBtn" style="background:#00695c;">Preview Screensaver</button>
       <div id="ssaverStatus"></div>
     </div>
+
     <div class="card">
       <h2>Send Note to Display</h2>
       <p style="font-size:13px;color:#aaa;margin:0 0 10px 0">Pop up a message on the screen right now:</p>
@@ -105,8 +109,8 @@
 
     <div class="card">
       <h2>Software Update</h2>
-      <p style="font-size:13px;color:#aaa;margin:0 0 6px 0">Device: <b>)rawliteral" + String(otaHostname) + R"rawliteral(.local</b></p>
-      <p style="font-size:13px;color:#4dd0e1;margin:0 0 14px 0">Installed: <b>v)rawliteral" + String(FW_VERSION) + R"rawliteral(</b></p>
+      <p style="font-size:13px;color:#aaa;margin:0 0 6px 0">Device: <b id="devHost">...</b></p>
+      <p style="font-size:13px;color:#4dd0e1;margin:0 0 14px 0">Installed: <b id="devVer">...</b></p>
 
       <button type="button" id="checkGhBtn" style="margin-top:0;background:#00695c;">Check GitHub for Update</button>
       <div id="ghStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
@@ -135,7 +139,8 @@
     </div>
   </div>
   <script>
-    const CURRENT_VER = ")rawliteral" + String(FW_VERSION) + R"rawliteral(";
+    let CURRENT_VER = "";
+    let settingsLoaded = false;
     let cloudBinUrl = "";
     let autoRefreshTimer = null;
     const hist = { cpu0: [], cpu1: [], heap: [], rssi: [] };
@@ -180,6 +185,23 @@
       fetch('/sysinfo')
         .then(function(r) { return r.json(); })
         .then(function(d) {
+          CURRENT_VER = d.fw || "";
+          document.getElementById('devHost').textContent = d.hostname || "";
+          document.getElementById('devVer').textContent = "v" + CURRENT_VER;
+
+          if (!settingsLoaded) {
+            settingsLoaded = true;
+            document.getElementById('fWhere').value = d.where || "";
+            document.getElementById('fDate').value = d.date || "";
+            document.getElementById('fTime').value = d.time || "";
+            document.getElementById('fBday').value = d.bday || "";
+            document.getElementById('cSsaver').checked = !!d.ssaver;
+            document.getElementById('cDim').checked = !!d.dim;
+            document.getElementById('cWxen').checked = !!d.wxen;
+            document.getElementById('cIsl1h').checked = !!d.isl1h;
+            document.getElementById('cBdayen').checked = !!d.bdayen;
+            document.getElementById('cRainpct').checked = !!d.rainpct;
+          }
           pushHist(hist.cpu0, d.cpu0);
           pushHist(hist.cpu1, d.cpu1);
           pushHist(hist.heap, +(d.heapFree / 1024).toFixed(1));
@@ -243,7 +265,6 @@
           }
         });
     }
-
     function syncAutoRefresh() {
       if (autoRefreshTimer) {
         clearInterval(autoRefreshTimer);
@@ -335,6 +356,8 @@
       xhr.onerror = function() { statusEl.textContent = 'Upload complete or connection reset. Reloading...'; setTimeout(function() { location.reload(); }, 6000); };
       xhr.send(formData);
     });
+
+    loadSysInfo(true);
   </script>
 </body>
 </html>
