@@ -106,6 +106,7 @@ static void calcAzimuthElevation(float obsLatDeg, float obsLonDeg,
   float rIss = R_EARTH + issAltKm;
   outElDeg = atan2f(rIss * cosPsi - R_EARTH, rIss * sinPsi) * RAD2DEG;
 }
+
 // Sun elevation angle (-90..+90 deg) at any lat/lon for current UTC time
 static float calcSunElevationDeg(float latDeg, float lonDeg, time_t nowUtc)
 {
@@ -126,6 +127,86 @@ static float calcSunElevationDeg(float latDeg, float lonDeg, time_t nowUtc)
   float psiDeg = acosf(constrain(cosPsi, -1.0f, 1.0f)) * 57.29578f;
 
   return 90.0f - psiDeg;
+}
+
+extern long getEffectiveDestOffsetSec();
+
+struct VisiblePassPrediction
+{
+  bool found = false;
+  time_t peakEpochUtc = 0;
+  int maxElDeg = 0;
+  String compassDir = "N";
+};
+// Predict next visible pass (El >= 10 deg, ISS sunlit, observer sky dark) over next 72h
+static VisiblePassPrediction predictNextVisiblePass(float obsLatDeg, float obsLonDeg,
+                                                    float curIssLat, float curIssLon, float curIssAltKm,
+                                                    bool ascending, time_t nowUtc)
+{
+  VisiblePassPrediction res;
+  constexpr float DEG2RAD = 0.01745329f;
+  constexpr float RAD2DEG = 57.29578f;
+  constexpr float SIN_INC = 0.78413f; // sin(51.64 deg)
+  constexpr float COS_INC = 0.62060f; // cos(51.64 deg)
+  constexpr float OMEGA_ORB = 2.0f * PI / 5561.0f; // 92.68 min orbital period
+  constexpr float EARTH_ROT_DEG_S = (360.0f / 86164.0f) + (5.0f / 86400.0f);
+
+  float sinU = constrain(sinf(curIssLat * DEG2RAD) / SIN_INC, -1.0f, 1.0f);
+  float u0 = asinf(sinU);
+  if (!ascending)
+    u0 = PI - u0;
+
+  float dLonNode0 = atan2f(COS_INC * sinf(u0), cosf(u0)) * RAD2DEG;
+  float raan0 = curIssLon - dLonNode0;
+
+  bool inPass = false;
+  float bestEl = 0.0f;
+
+  for (long dt = 60; dt <= 259200L; dt += 90)
+  {
+    float u = u0 + OMEGA_ORB * (float)dt;
+    float pLat = asinf(constrain(SIN_INC * sinf(u), -1.0f, 1.0f)) * RAD2DEG;
+    float dLonNode = atan2f(COS_INC * sinf(u), cosf(u)) * RAD2DEG;
+    float pLon = fmodf(raan0 + dLonNode - EARTH_ROT_DEG_S * (float)dt + 540.0f, 360.0f) - 180.0f;
+
+    time_t tFut = nowUtc + dt;
+    float obsSunEl = calcSunElevationDeg(obsLatDeg, obsLonDeg, tFut);
+    if (obsSunEl > -6.0f)
+    {
+      if (inPass) break;
+      continue;
+    }
+
+    float issSunEl = calcSunElevationDeg(pLat, pLon, tFut);
+    if (issSunEl <= -20.0f)
+    {
+      if (inPass) break;
+      continue;
+    }
+
+    float az = 0.0f, el = 0.0f;
+    String dir;
+    calcAzimuthElevation(obsLatDeg, obsLonDeg, pLat, pLon, curIssAltKm, az, el, dir);
+
+    if (el >= 10.0f)
+    {
+      inPass = true;
+      res.found = true;
+      if (el > bestEl)
+      {
+        bestEl = el;
+        res.maxElDeg = (int)roundf(el);
+        res.compassDir = dir;
+        res.peakEpochUtc = tFut;
+      }
+    }
+    else if (inPass)
+    {
+      break; // Finished tracking the peak of the next visible pass
+    }
+  }
+
+  return res;
 }
 
 static bool isIssInSunlight(float issLatDeg, float issLonDeg, time_t nowUtc)
@@ -195,7 +276,8 @@ static bool applyIssCoords(float lat, float lon, float alt, float vel, const Str
   }
 
   // Record a new breadcrumb every 30s (live tip still connects smoothly every 10s)
-  if (trailCount == 0 || (now - trailMs[trailCount - 1] >= TRAIL_STEP_MS))
+  unsigned long stepNeeded = (trailCount < 2) ? 8000UL : TRAIL_STEP_MS;
+  if (trailCount == 0 || (now - trailMs[trailCount - 1] >= stepNeeded))
   {
     if (trailCount < TRAIL_MAX)
     {
@@ -558,51 +640,41 @@ static void renderIssScreen(bool focusAbroad)
 
   if (snap.valid)
   {
-    auto drawOrbitSeg = [&](int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t col) {
-      if (abs(x1 - x0) < 150)
-      {
-        tft.drawLine(x0, y0, x1, y1, col);
-      }
-      else
-      {
-        int16_t midY = (y0 + y1) / 2;
-        if (x0 > x1)
-        {
-          tft.drawLine(x0, y0, mapX + mapW - 3, midY, col);
-          tft.drawLine(mapX + 2, midY, x1, y1, col);
-        }
-        else
-        {
-          tft.drawLine(x0, y0, mapX + 2, midY, col);
-          tft.drawLine(mapX + mapW - 3, midY, x1, y1, col);
-        }
-      }
-    };
+    // Clip trail & ISS marker strictly inside the map box so nothing bleeds over the border
+    tft.setViewport(mapX + 1, mapY + 1, mapW - 2, mapH - 2, false);
 
+    // Draw historical breadcrumbs (break cleanly across the +/-180 deg Date Line)
     for (int i = 1; i < trailCount; i++)
     {
       int16_t x0, y0, x1, y1;
       latLonToMapXY(trailLat[i - 1], trailLon[i - 1], mapX, mapY, mapW, mapH, x0, y0);
       latLonToMapXY(trailLat[i], trailLon[i], mapX, mapY, mapW, mapH, x1, y1);
 
-      uint8_t alpha = (uint8_t)map(i, 1, max(2, trailCount), 45, 220);
-      uint16_t segCol = tft.alphaBlend(alpha, ISS_ACCENT, ISS_CARD_ALT);
-      drawOrbitSeg(x0, y0, x1, y1, segCol);
-
-      if (i % 10 == 0)
+      if (abs(x1 - x0) < 150)
       {
-        tft.drawPixel(x1, y1, segCol);
+        uint8_t alpha = (uint8_t)map(i, 1, max(2, trailCount), 45, 220);
+        uint16_t segCol = tft.alphaBlend(alpha, ISS_ACCENT, ISS_CARD_ALT);
+        tft.drawLine(x0, y0, x1, y1, segCol);
+
+        if (i % 10 == 0)
+        {
+          tft.drawPixel(x1, y1, segCol);
+        }
       }
     }
 
     int16_t ix, iy;
     latLonToMapXY(snap.lat, snap.lon, mapX, mapY, mapW, mapH, ix, iy);
 
+    // Connect newest breadcrumb directly to the live ISS position (unless wrapping Date Line)
     if (trailCount > 0)
     {
       int16_t lastX, lastY;
       latLonToMapXY(trailLat[trailCount - 1], trailLon[trailCount - 1], mapX, mapY, mapW, mapH, lastX, lastY);
-      drawOrbitSeg(lastX, lastY, ix, iy, ISS_ACCENT);
+      if (abs(ix - lastX) < 150)
+      {
+        tft.drawLine(lastX, lastY, ix, iy, ISS_ACCENT);
+      }
     }
 
     if (focusAbroad && hasCachedCoords)
@@ -612,6 +684,8 @@ static void renderIssScreen(bool focusAbroad)
 
     tft.drawCircle(ix, iy, 6, ISS_ACCENT);
     tft.fillCircle(ix, iy, 3, TFT_WHITE);
+
+    tft.resetViewport();
   }
 
   tft.setFreeFont(nullptr);
@@ -627,7 +701,6 @@ static void renderIssScreen(bool focusAbroad)
     tft.fillCircle(mapX + 52, mapY + 8, 2, TFT_GOLD);
     tft.drawString(String(gWhere), mapX + 58, mapY + 5, 1);
   }
-
   // Clear entire telemetry card cleanly before drawing text
   tft.fillRoundRect(10, 131, 300, 53, 7, ISS_CARD);
   tft.drawRoundRect(10, 131, 300, 53, 7, ISS_BORDER);
@@ -658,6 +731,21 @@ static void renderIssScreen(bool focusAbroad)
   bool skyDark = (obsSunEl <= -6.0f);
   bool trulyVisible = (aboveHorizon && issSunlit && skyDark);
 
+  // Audible chime when ISS transitions into naked-eye visibility
+  static bool wasTrulyVisible = false;
+  static bool lastFocusAbroad = false;
+  if (focusAbroad != lastFocusAbroad)
+  {
+    lastFocusAbroad = focusAbroad;
+    wasTrulyVisible = false;
+  }
+  if (trulyVisible && !wasTrulyVisible)
+  {
+    LcarsAudio::beepBoot();
+  }
+  wasTrulyVisible = trulyVisible;
+
+  // Draw Visibility Status Badge in top-right corner of the map
   String visLabel = "Not Visible";
   uint16_t pillBg = ISS_CARD;
   uint16_t pillBorder = ISS_BORDER;
@@ -694,38 +782,117 @@ static void renderIssScreen(bool focusAbroad)
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(pillText, pillBg);
   tft.drawString(visLabel, pillX + (pillW / 2), pillY + (pillH / 2), 1);
+
+  // Draw Next Visible Pass pill in southern ocean strip (up to 72h lookahead)
+  String passPre = "Next Pass: Calculating...";
+  String passSuf = "";
+  bool hasDegDot = false;
+
+  if (trailCount >= 2)
+  {
+    bool ascending = (trailLat[trailCount - 1] >= trailLat[trailCount - 2]);
+    VisiblePassPrediction pred = predictNextVisiblePass(obsLat, obsLon, snap.lat, snap.lon, snap.altKm, ascending, time(nullptr));
+    if (pred.found)
+    {
+      time_t nowUtc = time(nullptr);
+      bool isToday = ((pred.peakEpochUtc - nowUtc) < 86400L);
+      struct tm pTm;
+      if (focusAbroad && hasCachedCoords)
+      {
+        time_t destEp = pred.peakEpochUtc + getEffectiveDestOffsetSec();
+        gmtime_r(&destEp, &pTm);
+      }
+      else
+      {
+        localtime_r(&pred.peakEpochUtc, &pTm);
+      }
+
+      const char *wDays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+      char tBuf[16];
+      if (isToday)
+      {
+        snprintf(tBuf, sizeof(tBuf), "%02d:%02d", pTm.tm_hour, pTm.tm_min);
+      }
+      else
+      {
+        snprintf(tBuf, sizeof(tBuf), "%s %02d:%02d", wDays[constrain(pTm.tm_wday, 0, 6)], pTm.tm_hour, pTm.tm_min);
+      }
+      passPre = "Next Pass: " + String(tBuf) + " (" + pred.compassDir + " Elevation " + String(pred.maxElDeg);
+      passSuf = ")";
+      hasDegDot = true;
+    }
+    else
+    {
+      passPre = "Next Pass: None in 72h";
+    }
+  }
+  int16_t botPillW = hasDegDot ? 256 : 196;
+  int16_t botPillH = 13;
+  int16_t botPillX = mapX + (mapW - botPillW) / 2;
+  int16_t botPillY = mapY + mapH - botPillH - 3;
+  tft.fillRoundRect(botPillX, botPillY, botPillW, botPillH, 4, ISS_CARD);
+  tft.drawRoundRect(botPillX, botPillY, botPillW, botPillH, 4, ISS_BORDER);
+
+  if (hasDegDot)
+  {
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(ISS_ACCENT, ISS_CARD);
+    int preW = tft.textWidth(passPre, 1);
+    int sufW = tft.textWidth(passSuf, 1);
+    int totW = preW + 4 + sufW;
+    int tx = botPillX + (botPillW - totW) / 2;
+    int ty = botPillY + (botPillH / 2);
+
+    tft.drawString(passPre, tx, ty, 1);
+    tft.drawCircle(tx + preW + 1, ty - 2, 1, ISS_ACCENT);
+    tft.drawString(passSuf, tx + preW + 4, ty, 1);
+  }
+  else
+  {
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(ISS_ACCENT, ISS_CARD);
+    tft.drawString(passPre, botPillX + (botPillW / 2), botPillY + (botPillH / 2), 1);
+  }
   tft.setTextDatum(TL_DATUM);
 
-  String elSign = (elRounded > 0) ? "+" : "";
-  String prefix = "Dir " + String(azRounded);
-  String suffix = " (" + compassDir + ") " + elSign + String(elRounded);
-
-  uint16_t lookCol = trulyVisible ? ISS_SUCCESS : (aboveHorizon ? TFT_GOLD : ISS_ACCENT);
-
-  // Row 1 Right: "Dir 338° (NNW) -18°" with crisp degree circles (plenty of clearance from left)
+  // Row 1 Left: Region (now has full width when below the horizon!)
   tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(lookCol, ISS_CARD);
-  int sufW = tft.textWidth(suffix, 2);
-  int preW = tft.textWidth(prefix, 2);
-  int sufX = 296 - sufW;
-  int preX = sufX - 6 - preW;
-
-  tft.drawString(prefix, preX, 136, 2);
-  tft.drawCircle(preX + preW + 2, 139, 2, lookCol);
-  tft.drawString(suffix, sufX, 136, 2);
-  tft.drawCircle(300, 139, 2, lookCol);
-
-  // Row 1 Left: Region
   tft.setTextColor(ISS_TEXT_MUTED, ISS_CARD);
   tft.drawString("Over:", 16, 136, 2);
   tft.setTextColor(TFT_WHITE, ISS_CARD);
-  String regShort = snap.overRegion;
-  if (regShort == "North America") regShort = "N. America";
-  else if (regShort == "South America") regShort = "S. America";
-  else if (regShort == "Atlantic Ocean") regShort = "Atlantic";
-  else if (regShort == "Pacific Ocean") regShort = "Pacific";
-  else if (regShort == "Indian Ocean") regShort = "Indian Ocn";
-  tft.drawString(regShort, 52, 136, 2);
+
+  String regDisp = snap.overRegion;
+  if (aboveHorizon)
+  {
+    if (regDisp == "North America") regDisp = "N. America";
+    else if (regDisp == "South America") regDisp = "S. America";
+    else if (regDisp == "Atlantic Ocean") regDisp = "Atlantic";
+    else if (regDisp == "Pacific Ocean") regDisp = "Pacific";
+    else if (regDisp == "Indian Ocean") regDisp = "Indian Ocn";
+  }
+  tft.drawString(regDisp, 52, 136, 2);
+
+  // Row 1 Right: Only show "Dir 142° (SE) +21°" when the ISS is actually above the horizon!
+  if (aboveHorizon)
+  {
+    String elSign = (elRounded > 0) ? "+" : "";
+    String prefix = "Dir " + String(azRounded);
+    String suffix = " (" + compassDir + ") " + elSign + String(elRounded);
+
+    uint16_t lookCol = trulyVisible ? ISS_SUCCESS : TFT_GOLD;
+
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(lookCol, ISS_CARD);
+    int sufW = tft.textWidth(suffix, 2);
+    int preW = tft.textWidth(prefix, 2);
+    int sufX = 296 - sufW;
+    int preX = sufX - 6 - preW;
+
+    tft.drawString(prefix, preX, 136, 2);
+    tft.drawCircle(preX + preW + 2, 139, 2, lookCol);
+    tft.drawString(suffix, sufX, 136, 2);
+    tft.drawCircle(300, 139, 2, lookCol);
+  }
 
   // Row 2: Distance to Home vs Abroad
   tft.setTextDatum(TL_DATUM);
@@ -750,7 +917,6 @@ static void renderIssScreen(bool focusAbroad)
 
   tft.setTextDatum(TL_DATUM);
 }
-
 
 extern TFT_eSprite topTimeSprite;
 extern TFT_eSprite countdownFgSprite;
