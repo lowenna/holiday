@@ -364,7 +364,7 @@ document.getElementById('openPlanetsBtn').addEventListener('click', function() {
       progWrap.style.display = 'block'; progBar.style.width = '0%'; statusEl.textContent = 'Uploading update...'; document.getElementById('uploadBtn').disabled = true;
       const xhr = new XMLHttpRequest(); xhr.open('POST', '/update?size=' + file.size, true);
       xhr.upload.onprogress = function(ev) { if (ev.lengthComputable) { const pct = Math.round((ev.loaded / ev.total) * 100); progBar.style.width = pct + '%'; statusEl.textContent = 'Uploading: ' + pct + '%'; } };
-      xhr.onload = function() { if (xhr.status === 200) { progBar.style.width = '100%'; statusEl.textContent = 'Update complete! Restarting device...'; setTimeout(function() { location.reload(); }, 6000); } else { statusEl.textContent = 'Update failed (' + xhr.status + ')'; document.getElementById('uploadBtn').disabled = false; } };
+      xhr.onload = function() { if (xhr.status === 200) { progBar.style.width = '100%'; statusEl.textContent = 'Complete! Restarting device...'; setTimeout(function() { location.reload(); }, 6000); } else { statusEl.textContent = 'Update failed (' + xhr.status + ')'; document.getElementById('uploadBtn').disabled = false; } };
       xhr.onerror = function() { statusEl.textContent = 'Upload complete or connection reset. Reloading...'; setTimeout(function() { location.reload(); }, 6000); };
       xhr.send(formData);
     });

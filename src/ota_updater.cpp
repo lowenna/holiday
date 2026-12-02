@@ -140,7 +140,7 @@ static void performCloudOTA(const String &binUrl)
 
   if (written == (size_t)totalLen && Update.end(true))
   {
-    drawOtaProgressScreen("Update complete! Rebooting...", 100);
+    drawOtaProgressScreen("Complete! Rebooting...", 100);
     delay(1200);
     ESP.restart();
   }

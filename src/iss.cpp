@@ -934,7 +934,7 @@ void openIssTrackerScreen()
 
   drawModernHeader("ISS Tracker");
 
-  
+
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
   tft.setTextSize(1);
@@ -957,10 +957,10 @@ void openIssTrackerScreen()
   const int16_t backW = 86;
   const int16_t btnH = 34;
 
-  String homeBtnLabel = "Focus: " + String(gHomeWhere);
+  String homeBtnLabel = String(gHomeWhere);
   bool focusAbroad = hasCachedCoords;
   drawModernButton(focusX, btnY, focusW, btnH,
-                   focusAbroad ? ("Focus: " + String(gWhere)) : homeBtnLabel,
+                   focusAbroad ? (String(gWhere)) : homeBtnLabel,
                    ISS_CARD, ISS_BORDER, focusAbroad ? TFT_GOLD : ISS_SUCCESS);
   drawModernButton(backX, btnY, backW, btnH, "Back", ISS_ACCENT_DK, ISS_ACCENT, TFT_WHITE);
 
@@ -1013,7 +1013,7 @@ void openIssTrackerScreen()
           focusAbroad = !focusAbroad;
           LcarsAudio::beepHigh();
           drawModernButton(focusX, btnY, focusW, btnH,
-                           focusAbroad ? ("Focus: " + String(gWhere)) : homeBtnLabel,
+                           focusAbroad ? (String(gWhere)) : homeBtnLabel,
                            ISS_CARD, ISS_BORDER, focusAbroad ? TFT_GOLD : ISS_SUCCESS);
           renderIssScreen(focusAbroad);
         }

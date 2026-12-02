@@ -472,7 +472,7 @@ void openPlanetsTrackerScreen()
   const int16_t backW = 86;
   const int16_t btnH = 34;
 
-  String homeBtnLabel = "Focus: " + String(gHomeWhere);
+  String homeBtnLabel = " " + String(gHomeWhere);
   bool focusAbroad = hasCachedCoords;
 
   // Auto-select the highest visible planet on open so user immediately sees an active one
@@ -496,7 +496,7 @@ void openPlanetsTrackerScreen()
   }
 
   drawModernButton(focusX, btnY, focusW, btnH,
-                   focusAbroad ? ("Focus: " + String(gWhere)) : homeBtnLabel,
+                   focusAbroad ? ("In " + String(gWhere)) : homeBtnLabel,
                    PL_CARD, PL_BORDER, focusAbroad ? TFT_GOLD : PL_SUCCESS);
   drawModernButton(backX, btnY, backW, btnH, "Back", PL_ACCENT_DK, PL_ACCENT, TFT_WHITE);
 
@@ -545,7 +545,7 @@ void openPlanetsTrackerScreen()
           focusAbroad = !focusAbroad;
           LcarsAudio::beepHigh();
           drawModernButton(focusX, btnY, focusW, btnH,
-                           focusAbroad ? ("Focus: " + String(gWhere)) : homeBtnLabel,
+                           focusAbroad ? (String(gWhere)) : homeBtnLabel,
                            PL_CARD, PL_BORDER, focusAbroad ? TFT_GOLD : PL_SUCCESS);
           renderPlanetsScreen(focusAbroad, selectedIdx);
         }
