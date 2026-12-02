@@ -293,7 +293,7 @@ void handleOTAUpload()
       if (pct != lastOtaPct)
       {
         lastOtaPct = pct;
-        drawOtaProgressScreen("Flashing firmware...", pct);
+        drawOtaProgressScreen("Updating...", pct);
       }
     }
   }

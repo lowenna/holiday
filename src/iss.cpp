@@ -918,6 +918,8 @@ static void renderIssScreen(bool focusAbroad)
 
   tft.setTextDatum(TL_DATUM);
 }
+
+
 extern TFT_eSprite topTimeSprite;
 extern TFT_eSprite countdownFgSprite;
 extern void initSprites();
@@ -997,6 +999,8 @@ void openIssTrackerScreen()
       if (tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
       {
         LcarsAudio::beepLow();
+        // Immediately grey out Back button to "Wait..." while Core 0 TLS request wraps up
+        drawModernButton(backX, btnY, backW, btnH, "Wait...", ISS_CARD_ALT, ISS_BORDER, ISS_TEXT_MUTED);
         break;
       }
       if ((tx >= focusX && tx <= (focusX + focusW) && ty >= btnY && ty <= (btnY + btnH)) ||
