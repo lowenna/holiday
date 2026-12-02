@@ -2556,31 +2556,115 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
 {
   drawModernHeader("WiFi Setup");
 
-  // Left: Large, easy-to-scan QR code (x = 12..146, y = 44..178)
+  // Left: Exact same 104x104 QR code card as Settings screen (x = 10..114, y = 38..142)
   String qrData = "WIFI:T:nopass;S:" + apName + ";;";
-  drawQrCodeCard(12, 44, 134, qrData);
+  drawQrCodeCard(10, 38, 104, qrData);
 
-  // Right: 3 clean lines in Font 2 (x = 158..310)
-  const int16_t rx = 158;
+  // Right: Word-wrapped instructions matching Settings screen (x = 124..312)
+  const int16_t rx = 124;
+  const int16_t maxW = SCREEN_W - rx - 8;
+
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
   tft.setTextSize(1);
   tft.setTextDatum(TL_DATUM);
 
-  tft.setTextColor(UI_ACCENT, UI_BG);
-  tft.drawString("1. Scan QR to join", rx, 56, 2);
+  // Helper to word-wrap a paragraph and highlight a trailing token in sky-cyan
+  auto drawParaWithHighlight = [&](const String &text, const String &highlightToken, int16_t startY) -> int16_t {
+    int16_t curY = startY;
+    String line = "";
+    int start = 0;
 
-  tft.setTextColor(TFT_WHITE, UI_BG);
-  tft.drawString(apName, rx, 98, 2);
+    auto renderLine = [&](const String &ln, int16_t yPos) {
+      int hlIdx = (highlightToken.length() > 0) ? ln.indexOf(highlightToken) : -1;
+      if (hlIdx >= 0)
+      {
+        String pre = ln.substring(0, hlIdx);
+        String post = ln.substring(hlIdx + highlightToken.length());
+        tft.setTextColor(TFT_WHITE, UI_BG);
+        tft.drawString(pre, rx, yPos, 2);
+        int16_t preW = tft.textWidth(pre, 2);
 
-  tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-  tft.drawString("2. Open 192.168.4.1", rx, 140, 2);
+        tft.setTextColor(UI_ACCENT, UI_BG);
+        tft.drawString(highlightToken, rx + preW, yPos, 2);
+        int16_t hlW = tft.textWidth(highlightToken, 2);
 
-  // Bottom Cancel button matching ISS & Planets bottom-right blue Back button (hidden on first boot)
+        if (post.length() > 0)
+        {
+          tft.setTextColor(TFT_WHITE, UI_BG);
+          tft.drawString(post, rx + preW + hlW, yPos, 2);
+        }
+      }
+      else
+      {
+        tft.setTextColor(TFT_WHITE, UI_BG);
+        tft.drawString(ln, rx, yPos, 2);
+      }
+    };
+
+    while (start < (int)text.length())
+    {
+      int sp = text.indexOf(' ', start);
+      String word = (sp < 0) ? text.substring(start) : text.substring(start, sp);
+      String testLine = (line.length() == 0) ? word : (line + " " + word);
+
+      if (tft.textWidth(testLine, 2) <= maxW)
+      {
+        line = testLine;
+      }
+      else
+      {
+        renderLine(line, curY);
+        curY += 18;
+        line = word;
+      }
+      if (sp < 0) break;
+      start = sp + 1;
+    }
+    if (line.length() > 0)
+    {
+      renderLine(line, curY);
+      curY += 18;
+    }
+    return curY;
+  };
+
+  String p1 = "1. Scan QR code or join " + apName + " on your phone or PC.";
+  int16_t nextY = drawParaWithHighlight(p1, apName, 38);
+
+  nextY += 8; // Matching 8px spacer between paragraphs
+  String p2 = "2. Wait up to 20s for portal to open, or browse to http://192.168.4.1";
+  drawParaWithHighlight(p2, "192.168.4.1", nextY);
+
+  // Bottom divider & matching bottom bar (hidden on first-ever boot)
   if (!isFirstBoot)
   {
+    const int16_t backX = 224;
+    const int16_t btnY  = 197;
+    const int16_t backW = 86;
+    const int16_t btnH  = 34;
     tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
-    drawModernButton(224, 197, 86, 34, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
+
+    // Bottom-left unboxed, greyed-out Wi-Fi icon aligned with Back button (cx = 24, cy = 214)
+    {
+      int16_t cx = 24;
+      int16_t by = btnY + btnH - 8;
+      tft.fillCircle(cx, by, 2, UI_TEXT_MUTED);
+      for (int r = 7; r <= 17; r += 5)
+      {
+        for (int deg = -48; deg <= 48; deg += 3)
+        {
+          float rad = deg * 0.01745329f;
+          int16_t px = cx + (int16_t)roundf(sinf(rad) * r);
+          int16_t py = by - (int16_t)roundf(cosf(rad) * r);
+          tft.drawPixel(px, py, UI_TEXT_MUTED);
+          tft.drawPixel(px, py - 1, UI_TEXT_MUTED);
+        }
+      }
+    }
+
+    // Bottom-right Back button matching Settings screen
+    drawModernButton(backX, btnY, backW, btnH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
   }
   tft.setTextDatum(TL_DATUM);
 }
@@ -2594,10 +2678,10 @@ bool runNonBlockingPortal(WiFiManager &wm, unsigned long timeoutMs, bool *outCan
   bool wasTouching = true;
   uint16_t tx, ty;
 
-  const int16_t cancelX = 224;
-  const int16_t cancelY = 197;
-  const int16_t cancelW = 86;
-  const int16_t cancelH = 34;
+  const int16_t backX = 224;
+  const int16_t btnY  = 197;
+  const int16_t backW = 86;
+  const int16_t btnH  = 34;
 
   while (millis() - startMs < timeoutMs)
   {
@@ -2613,10 +2697,12 @@ bool runNonBlockingPortal(WiFiManager &wm, unsigned long timeoutMs, bool *outCan
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching)
     {
-      if (tx >= cancelX && tx <= (cancelX + cancelW) &&
-          ty >= cancelY && ty <= (cancelY + cancelH))
+      if (tx >= backX && tx <= (backX + backW) &&
+          ty >= btnY && ty <= (btnY + btnH))
       {
         playBeep(440, 60);
+        // Immediately grey out button and show "Wait..." while WiFiManager shuts down
+        drawModernButton(backX, btnY, backW, btnH, "Wait...", UI_CARD_ALT, UI_BORDER, UI_TEXT_MUTED);
         wm.stopConfigPortal();
         if (outCancelled)
           *outCancelled = true;
