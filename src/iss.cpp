@@ -297,6 +297,44 @@ static bool fetchIssLive()
   return false;
 }
 
+
+// ============================================================================
+// Non-Blocking Core 0 Background Fetcher (keeps UI & Touch 100% instant)
+// ============================================================================
+static volatile bool gIssTaskActive = false;
+static volatile bool gIssTaskShouldRun = false;
+static volatile bool gIssNeedsRedraw = false;
+static volatile bool gIssFirstLockBeep = false;
+
+static void issFetchTask(void *pvParameters)
+{
+  (void)pvParameters;
+  unsigned long lastRunMs = 0;
+
+  while (gIssTaskShouldRun)
+  {
+    unsigned long now = millis();
+    unsigned long interval = gIss.valid ? 10000UL : 2500UL;
+
+    if (lastRunMs == 0 || (now - lastRunMs >= interval))
+    {
+      lastRunMs = now;
+      bool hadValid = gIss.valid;
+      if (fetchIssLive())
+      {
+        if (!hadValid)
+          gIssFirstLockBeep = true;
+        gIssNeedsRedraw = true;
+      }
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
+
+  gIssTaskActive = false;
+  vTaskDelete(nullptr);
+}
+
 static void latLonToMapXY(float lat, float lon, int16_t mx, int16_t my, int16_t mw, int16_t mh, int16_t &px, int16_t &py)
 {
   px = mx + (int16_t)(((lon + 180.0f) / 360.0f) * (float)mw);
@@ -653,6 +691,7 @@ extern void fetchDestinationWeather();
 
 void openIssTrackerScreen()
 {
+  // Free 46 KB of sprite RAM while on this screen so HTTPS TLS never runs out of heap
   topTimeSprite.deleteSprite();
   countdownFgSprite.deleteSprite();
 
@@ -666,6 +705,7 @@ void openIssTrackerScreen()
   tft.drawString("NORAD 25544", 310, 14, 2);
   tft.setTextDatum(TL_DATUM);
 
+  // Ensure destination coordinates are geocoded even if opened straight from boot Settings
   if (!hasCachedCoords && strlen(gWhere) > 0 && WiFi.status() == WL_CONNECTED)
   {
     bool prevWx = gWeatherEnabled;
@@ -690,7 +730,13 @@ void openIssTrackerScreen()
 
   renderIssScreen(focusAbroad);
 
-  unsigned long lastFetchMs = millis() - 11500UL; // First fetch after 500ms
+  // Start background Core 0 fetcher (8 KB stack for mbedTLS)
+  gIssNeedsRedraw = false;
+  gIssFirstLockBeep = false;
+  gIssTaskShouldRun = true;
+  gIssTaskActive = true;
+  xTaskCreatePinnedToCore(issFetchTask, "issFetch", 8192, nullptr, 1, nullptr, 0);
+
   unsigned long lastToggleMs = 0;
   bool wasTouching = true;
   uint16_t tx, ty;
@@ -700,11 +746,21 @@ void openIssTrackerScreen()
     otaServer.handleClient();
     LcarsAudio::update();
 
+    if (gIssNeedsRedraw)
+    {
+      gIssNeedsRedraw = false;
+      if (gIssFirstLockBeep)
+      {
+        gIssFirstLockBeep = false;
+        LcarsAudio::beepConfirm();
+      }
+      renderIssScreen(focusAbroad);
+    }
+
     unsigned long now = millis();
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching && (now - lastToggleMs >= 300UL))
     {
-      Serial.printf("[ISS] Tap at %d, %d (hasCoords=%d)\n", tx, ty, hasCachedCoords);
       if (tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
       {
         LcarsAudio::beepLow();
@@ -730,21 +786,14 @@ void openIssTrackerScreen()
       }
     }
     wasTouching = touching;
-
-    unsigned long pollInterval = gIss.valid ? 10000UL : 2500UL;
-    if (now - lastFetchMs >= pollInterval)
-    {
-      lastFetchMs = now;
-      bool hadValid = gIss.valid;
-      if (fetchIssLive())
-      {
-        if (!hadValid)
-          LcarsAudio::beepConfirm();
-        renderIssScreen(focusAbroad);
-      }
-    }
-
     delay(25);
+  }
+
+  // Wait for background TLS task to finish before restoring sprites
+  gIssTaskShouldRun = false;
+  while (gIssTaskActive)
+  {
+    delay(20);
   }
 
   initSprites();
