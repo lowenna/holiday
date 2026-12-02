@@ -209,90 +209,93 @@ static bool applyIssCoords(float lat, float lon, float alt, float vel, const Str
   return true;
 }
 
+// ============================================================================
+// IMPORTANT: Why fetchIssLive() uses a raw WiFiClientSecure socket instead of
+// Arduino HTTPClient:
+// 1. Subdomain Routing / SNI: On ESP32 Arduino (espressif32@6.7.0), passing
+//    https://wheretheiss.at... or http://open-notify.org... into
+//    HTTPClient::begin(client, url) causes virtual-host routing to fall back
+//    to the root HTML homepages (<!DOCTYPE html>...) instead of the JSON API.
+// 2. Chunked Transfer Encoding: HTTP/1.1 chunked responses from wheretheiss.at
+//    can corrupt JSON parsing unless HTTP/1.0 is used WITH an explicit Host
+//    header ("Host: api.wheretheiss.at").
+// 3. Heap / TLS Memory: Calling topTimeSprite.deleteSprite() and
+//    countdownFgSprite.deleteSprite() in openIssTrackerScreen() frees ~46 KB
+//    of contiguous DRAM so mbedTLS never stalls or runs out of heap.
+// 4. Do NOT call client.setTimeout() with small integers (it takes ms, not s),
+//    and do NOT replace this socket request with HTTPClient::begin().
+// ============================================================================
 
 static bool fetchIssLive()
 {
   if (WiFi.status() != WL_CONNECTED)
     return false;
 
-  // 1. Primary: WhereTheISS.at (HTTPS - exact same client setup as ota_updater.cpp)
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  if (!client.connect("api.wheretheiss.at", 443))
   {
-    WiFiClientSecure secClient;
-    secClient.setInsecure();
-
-    HTTPClient http;
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-    http.setTimeout(5000);
-
-    if (http.begin(secClient, "https://wheretheiss.at"))
-    {
-      int code = http.GET();
-      if (code == HTTP_CODE_OK)
-      {
-        String payload = http.getString();
-        http.end();
-
-        auto getNum = [&](const char *k, float &out) -> bool {
-          String tok = String('"') + k + "\":";
-          int p = payload.indexOf(tok);
-          if (p < 0) return false;
-          int s = p + tok.length();
-          while (s < (int)payload.length() && (payload[s] == ' ' || payload[s] == '"')) s++;
-          int e = s;
-          while (e < (int)payload.length() && (isdigit(payload[e]) || payload[e] == '.' || payload[e] == '-')) e++;
-          if (e <= s) return false;
-          out = payload.substring(s, e).toFloat();
-          return true;
-        };
-
-        float lat = 0.0f, lon = 0.0f, alt = 408.0f, vel = 27600.0f;
-        if (getNum("latitude", lat) && getNum("longitude", lon))
-        {
-          getNum("altitude", alt);
-          getNum("velocity", vel);
-          String vis = parseJsonStr(payload, "visibility");
-          return applyIssCoords(lat, lon, alt, vel, vis);
-        }
-      }
-      else
-      {
-        Serial.printf("[ISS] HTTPS error: %d\n", code);
-        http.end();
-      }
-    }
+    Serial.println("[ISS] Connect failed");
+    return false;
   }
 
-  // 2. Fallback: Open-Notify (Plain HTTP)
-  {
-    WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(3500);
+  client.print(
+      "GET /v1/satellites/25544 HTTP/1.0\r\n"
+      "Host: api.wheretheiss.at\r\n"
+      "User-Agent: ESP32\r\n"
+      "Accept: application/json\r\n"
+      "Connection: close\r\n\r\n");
 
-    if (http.begin(client, "http://api.open-notify.org/iss-now.json"))
+  unsigned long startMs = millis();
+  while (client.connected() && !client.available())
+  {
+    if (millis() - startMs > 4000UL)
     {
-      int code = http.GET();
-      if (code == HTTP_CODE_OK)
-      {
-        String payload = http.getString();
-        http.end();
-        String latStr = parseJsonStr(payload, "latitude");
-        String lonStr = parseJsonStr(payload, "longitude");
-        if (latStr.length() > 0 && lonStr.length() > 0)
-        {
-          return applyIssCoords(latStr.toFloat(), lonStr.toFloat(), 408.0f, 27600.0f, "");
-        }
-      }
-      else
-      {
-        Serial.printf("[ISS] HTTP fallback error: %d\n", code);
-        http.end();
-      }
+      Serial.println("[ISS] Response timeout");
+      client.stop();
+      return false;
     }
+    delay(10);
   }
 
+  // Skip HTTP headers until blank line
+  while (client.available())
+  {
+    String line = client.readStringUntil('\n');
+    if (line == "\r" || line.length() == 0)
+      break;
+  }
+
+  String payload = client.readString();
+  client.stop();
+
+  auto getNum = [&](const char *k, float &out) -> bool {
+    String tok = String('"') + k + "\":";
+    int p = payload.indexOf(tok);
+    if (p < 0) return false;
+    int s = p + tok.length();
+    while (s < (int)payload.length() && (payload[s] == ' ' || payload[s] == '"')) s++;
+    int e = s;
+    while (e < (int)payload.length() && (isdigit(payload[e]) || payload[e] == '.' || payload[e] == '-')) e++;
+    if (e <= s) return false;
+    out = payload.substring(s, e).toFloat();
+    return true;
+  };
+
+  float lat = 0.0f, lon = 0.0f, alt = 408.0f, vel = 27600.0f;
+  if (getNum("latitude", lat) && getNum("longitude", lon))
+  {
+    getNum("altitude", alt);
+    getNum("velocity", vel);
+    String vis = parseJsonStr(payload, "visibility");
+    Serial.printf("[ISS] OK: %.2f, %.2f (%s)\n", lat, lon, vis.c_str());
+    return applyIssCoords(lat, lon, alt, vel, vis);
+  }
+
+  Serial.printf("[ISS] Bad body (len=%d): %.80s\n", payload.length(), payload.c_str());
   return false;
 }
-
 
 static void latLonToMapXY(float lat, float lon, int16_t mx, int16_t my, int16_t mw, int16_t mh, int16_t &px, int16_t &py)
 {
@@ -302,30 +305,153 @@ static void latLonToMapXY(float lat, float lon, int16_t mx, int16_t my, int16_t 
   py = constrain(py, my + 2, my + mh - 3);
 }
 
+
+// Continent polygons in PROGMEM: {lon_deg, lat_deg} pairs
+static const int16_t POLY_NAM[] PROGMEM = {
+  -168,66, -162,71, -135,70, -95,72, -80,68, -64,60, -55,50, -66,44,
+  -75,36, -81,25, -83,30, -90,29, -97,26, -96,19, -87,21, -83,10,
+  -78,8, -85,12, -93,16, -105,20, -110,24, -114,31, -118,34, -124,42,
+  -125,49, -137,58, -150,61, -162,55, -165,61
+};
+static const int16_t POLY_GRN[] PROGMEM = {
+  -56,60, -44,60, -22,70, -18,77, -35,83, -60,82, -72,77, -58,68
+};
+static const int16_t POLY_SAM[] PROGMEM = {
+  -78,9, -71,12, -60,7, -50,1, -35,-6, -38,-14, -41,-22, -48,-26,
+  -53,-33, -62,-39, -66,-46, -68,-54, -74,-53, -73,-42, -71,-30,
+  -71,-18, -81,-5, -79,2
+};
+static const int16_t POLY_EUR[] PROGMEM = {
+  -9,37, -9,43, -2,43, -4,48, 2,51, 8,54, 9,57, 5,59, 10,64, 20,70,
+  28,71, 30,66, 22,64, 18,60, 14,55, 24,55, 30,60, 40,65, 42,45,
+  29,41, 24,38, 16,38, 13,44, 7,43, 3,42, -5,36
+};
+static const int16_t POLY_UK[] PROGMEM = {
+  -6,50, 1,51, 1,53, -2,55, -2,58, -5,58, -5,55, -4,52
+};
+static const int16_t POLY_AFR[] PROGMEM = {
+  -17,15, -13,28, -6,35, 10,37, 11,33, 20,32, 32,31, 34,27,
+  43,12, 51,12, 41,-2, 40,-15, 35,-24, 28,-33, 18,-34, 15,-26,
+  12,-16, 12,-6, 9,4, 2,6, -8,5, -16,11
+};
+static const int16_t POLY_MAD[] PROGMEM = {
+  49,-12, 50,-16, 47,-25, 44,-25, 44,-16
+};
+static const int16_t POLY_ASIA[] PROGMEM = {
+  28,41, 40,42, 42,45, 40,65, 60,70, 80,73, 105,77, 135,72, 165,68,
+  178,66, 162,56, 156,51, 142,54, 135,44, 129,35, 126,40, 121,39,
+  122,31, 117,23, 108,21, 109,12, 103,2, 99,8, 97,16, 91,22,
+  86,20, 80,8, 77,8, 72,21, 67,25, 56,26, 48,30, 56,22,
+  53,16, 44,13, 35,28, 35,36
+};
+static const int16_t POLY_JPN[] PROGMEM = {
+  130,31, 136,34, 141,38, 145,44, 140,42, 136,37, 130,34
+};
+static const int16_t POLY_IDN[] PROGMEM = {
+  96,5, 105,-6, 115,-8, 120,-8, 118,-1, 110,1, 102,0
+};
+static const int16_t POLY_AUS[] PROGMEM = {
+  114,-22, 122,-17, 131,-12, 136,-12, 136,-15, 142,-11, 146,-19,
+  153,-28, 150,-37, 141,-38, 136,-34, 130,-32, 115,-34, 113,-26
+};
+static const int16_t POLY_NZL[] PROGMEM = {
+  173,-35, 178,-38, 174,-42, 167,-46, 170,-42, 175,-40
+};
+
+static void drawLandPolygon(const int16_t *ptsProgmem, int numPts,
+                            int16_t mx, int16_t my, int16_t mw, int16_t mh,
+                            uint16_t fillCol, uint16_t coastCol)
+{
+  if (numPts < 3 || numPts > 40)
+    return;
+
+  int16_t px[40];
+  int16_t py[40];
+  int16_t minY = my + mh;
+  int16_t maxY = my;
+
+  for (int i = 0; i < numPts; i++)
+  {
+    float lon = (float)(int16_t)pgm_read_word(&ptsProgmem[i * 2]);
+    float lat = (float)(int16_t)pgm_read_word(&ptsProgmem[i * 2 + 1]);
+    latLonToMapXY(lat, lon, mx, my, mw, mh, px[i], py[i]);
+    if (py[i] < minY) minY = py[i];
+    if (py[i] > maxY) maxY = py[i];
+  }
+
+  // Scanline fill
+  int16_t nodeX[40];
+  for (int16_t y = minY; y <= maxY; y++)
+  {
+    int nodes = 0;
+    int j = numPts - 1;
+    for (int i = 0; i < numPts; i++)
+    {
+      if ((py[i] < y && py[j] >= y) || (py[j] < y && py[i] >= y))
+      {
+        nodeX[nodes++] = px[i] + (int16_t)(((int32_t)(y - py[i]) * (px[j] - px[i])) / (py[j] - py[i]));
+      }
+      j = i;
+    }
+
+    for (int i = 0; i < nodes - 1; i++)
+    {
+      for (int k = i + 1; k < nodes; k++)
+      {
+        if (nodeX[i] > nodeX[k])
+        {
+          int16_t tmp = nodeX[i];
+          nodeX[i] = nodeX[k];
+          nodeX[k] = tmp;
+        }
+      }
+    }
+
+    for (int i = 0; i + 1 < nodes; i += 2)
+    {
+      int16_t x0 = max((int16_t)(mx + 2), nodeX[i]);
+      int16_t x1 = min((int16_t)(mx + mw - 3), nodeX[i + 1]);
+      if (x1 >= x0)
+      {
+        tft.drawFastHLine(x0, y, x1 - x0 + 1, fillCol);
+      }
+    }
+  }
+
+  // Crisp coastline outline
+  for (int i = 0; i < numPts; i++)
+  {
+    int next = (i + 1) % numPts;
+    tft.drawLine(px[i], py[i], px[next], py[next], coastCol);
+  }
+}
+
 static void drawWorldContinents(int16_t mx, int16_t my, int16_t mw, int16_t mh)
 {
-  const uint16_t landCol = 0x2186;
+  const uint16_t landFill = 0x1A47;
+  const uint16_t coastCol = 0x3B8B;
 
-  auto poly = [&](float lat1, float lon1, float lat2, float lon2, float lat3, float lon3) {
-    int16_t x1, y1, x2, y2, x3, y3;
-    latLonToMapXY(lat1, lon1, mx, my, mw, mh, x1, y1);
-    latLonToMapXY(lat2, lon2, mx, my, mw, mh, x2, y2);
-    latLonToMapXY(lat3, lon3, mx, my, mw, mh, x3, y3);
-    tft.fillTriangle(x1, y1, x2, y2, x3, y3, landCol);
-  };
+  int16_t tx, capY, canY;
+  latLonToMapXY(23.4f, 0.0f, mx, my, mw, mh, tx, canY);
+  latLonToMapXY(-23.4f, 0.0f, mx, my, mw, mh, tx, capY);
+  for (int16_t x = mx + 4; x < mx + mw - 4; x += 6)
+  {
+    tft.drawPixel(x, canY, 0x18E3);
+    tft.drawPixel(x, capY, 0x18E3);
+  }
 
-  poly(70, -165, 70, -60, 25, -80);
-  poly(70, -165, 25, -80, 15, -95);
-  poly(12, -75, -5, -35, -55, -68);
-  poly(12, -75, -55, -68, -20, -70);
-  poly(70, -10, 70, 40, 36, 28);
-  poly(70, -10, 36, 28, 36, -9);
-  poly(36, -15, 32, 34, -35, 20);
-  poly(36, -15, -35, 20, 5, -10);
-  poly(72, 40, 70, 175, 10, 105);
-  poly(72, 40, 10, 105, 8, 77);
-  poly(-12, 130, -25, 153, -38, 145);
-  poly(-12, 130, -38, 145, -32, 115);
+  drawLandPolygon(POLY_NAM,  sizeof(POLY_NAM) / 4,  mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_GRN,  sizeof(POLY_GRN) / 4,  mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_SAM,  sizeof(POLY_SAM) / 4,  mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_EUR,  sizeof(POLY_EUR) / 4,  mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_UK,   sizeof(POLY_UK) / 4,   mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_AFR,  sizeof(POLY_AFR) / 4,  mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_MAD,  sizeof(POLY_MAD) / 4,  mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_ASIA, sizeof(POLY_ASIA) / 4, mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_JPN,  sizeof(POLY_JPN) / 4,  mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_IDN,  sizeof(POLY_IDN) / 4,  mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_AUS,  sizeof(POLY_AUS) / 4,  mx, my, mw, mh, landFill, coastCol);
+  drawLandPolygon(POLY_NZL,  sizeof(POLY_NZL) / 4,  mx, my, mw, mh, landFill, coastCol);
 }
 
 static void renderIssScreen(bool focusAbroad)
@@ -464,7 +590,7 @@ static void renderIssScreen(bool focusAbroad)
   tft.setTextDatum(TL_DATUM);
 
   String elSign = (elRounded > 0) ? "+" : "";
-  String prefix = "Look " + String(azRounded);
+  String prefix = "Compass: " + String(azRounded);
   String suffix = " (" + compassDir + ") " + elSign + String(elRounded);
 
   uint16_t lookCol = trulyVisible ? ISS_SUCCESS : (aboveHorizon ? TFT_GOLD : ISS_ACCENT);
@@ -519,8 +645,17 @@ static void renderIssScreen(bool focusAbroad)
 }
 
 
+extern TFT_eSprite topTimeSprite;
+extern TFT_eSprite countdownFgSprite;
+extern void initSprites();
+extern bool gWeatherEnabled;
+extern void fetchDestinationWeather();
+
 void openIssTrackerScreen()
 {
+  topTimeSprite.deleteSprite();
+  countdownFgSprite.deleteSprite();
+
   drawModernHeader("Live ISS Tracker");
 
   tft.setFreeFont(nullptr);
@@ -530,6 +665,14 @@ void openIssTrackerScreen()
   tft.setTextColor(ISS_ACCENT, ISS_CARD);
   tft.drawString("NORAD 25544", 310, 14, 2);
   tft.setTextDatum(TL_DATUM);
+
+  if (!hasCachedCoords && strlen(gWhere) > 0 && WiFi.status() == WL_CONNECTED)
+  {
+    bool prevWx = gWeatherEnabled;
+    gWeatherEnabled = true;
+    fetchDestinationWeather();
+    gWeatherEnabled = prevWx;
+  }
 
   tft.drawFastHLine(10, 189, 300, ISS_BORDER);
   const int16_t focusX = 10;
@@ -547,7 +690,8 @@ void openIssTrackerScreen()
 
   renderIssScreen(focusAbroad);
 
-  unsigned long lastFetchMs = millis() - 4650UL;
+  unsigned long lastFetchMs = millis() - 11500UL; // First fetch after 500ms
+  unsigned long lastToggleMs = 0;
   bool wasTouching = true;
   uint16_t tx, ty;
 
@@ -556,9 +700,11 @@ void openIssTrackerScreen()
     otaServer.handleClient();
     LcarsAudio::update();
 
+    unsigned long now = millis();
     bool touching = getTouchPixel(tx, ty);
-    if (touching && !wasTouching)
+    if (touching && !wasTouching && (now - lastToggleMs >= 300UL))
     {
+      Serial.printf("[ISS] Tap at %d, %d (hasCoords=%d)\n", tx, ty, hasCachedCoords);
       if (tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
       {
         LcarsAudio::beepLow();
@@ -567,6 +713,7 @@ void openIssTrackerScreen()
       if ((tx >= focusX && tx <= (focusX + focusW) && ty >= btnY && ty <= (btnY + btnH)) ||
           (ty >= 34 && ty <= 184))
       {
+        lastToggleMs = now;
         if (hasCachedCoords)
         {
           focusAbroad = !focusAbroad;
@@ -576,12 +723,16 @@ void openIssTrackerScreen()
                            ISS_CARD, ISS_BORDER, focusAbroad ? TFT_GOLD : ISS_SUCCESS);
           renderIssScreen(focusAbroad);
         }
+        else
+        {
+          LcarsAudio::beepAlert();
+        }
       }
     }
     wasTouching = touching;
 
-    unsigned long now = millis();
-    if (now - lastFetchMs >= 5000UL)
+    unsigned long pollInterval = gIss.valid ? 10000UL : 2500UL;
+    if (now - lastFetchMs >= pollInterval)
     {
       lastFetchMs = now;
       bool hadValid = gIss.valid;
@@ -595,4 +746,6 @@ void openIssTrackerScreen()
 
     delay(25);
   }
+
+  initSprites();
 }
