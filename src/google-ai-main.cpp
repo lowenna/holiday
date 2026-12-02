@@ -1,4 +1,5 @@
 #include <WiFiManager.h>
+#include <WiFiMulti.h>
 #include <esp_wifi.h>
 #include <Preferences.h>
 #include <WebServer.h>
@@ -1995,18 +1996,94 @@ void readPreferences()
   Serial.printf("Pref: At %s:%s on %s/%s/%s - %s\n", gHour, gMins, gDay, gMonth, gYear, gWhere);
 }
 
-String getSavedWifiSSID()
+constexpr int MAX_WIFI_SLOTS = 5;
+
+void saveWifiSlot(const String &ssid, const String &pass)
 {
-  wifi_config_t conf;
-  if (esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK)
+  if (ssid.length() == 0)
+    return;
+
+  String ssids[MAX_WIFI_SLOTS];
+  String passes[MAX_WIFI_SLOTS];
+  int count = 0;
+
+  prefs.begin("wifi5", false);
+  for (int i = 0; i < MAX_WIFI_SLOTS; i++)
   {
-    const char *ssid = reinterpret_cast<const char *>(conf.sta.ssid);
-    if (ssid[0] != '\0')
+    String s = prefs.getString(("s" + String(i)).c_str(), "");
+    String p = prefs.getString(("p" + String(i)).c_str(), "");
+    if (s.length() > 0 && s != ssid && count < (MAX_WIFI_SLOTS - 1))
     {
-      return String(ssid);
+      ssids[count] = s;
+      passes[count] = p;
+      count++;
     }
   }
-  return "";
+
+  // Place newest/most-recently-used network at Slot 0
+  prefs.putString("s0", ssid);
+  prefs.putString("p0", pass);
+  for (int i = 0; i < count; i++)
+  {
+    prefs.putString(("s" + String(i + 1)).c_str(), ssids[i]);
+    prefs.putString(("p" + String(i + 1)).c_str(), passes[i]);
+  }
+  for (int i = count + 1; i < MAX_WIFI_SLOTS; i++)
+  {
+    prefs.remove(("s" + String(i)).c_str());
+    prefs.remove(("p" + String(i)).c_str());
+  }
+  prefs.end();
+  Serial.printf("[WIFI] Saved '%s' to 5-slot roaming list (%d total)\n", ssid.c_str(), count + 1);
+}
+
+int loadSavedWifiSlots(WiFiMulti &wmMulti, String &summaryLabel)
+{
+  int count = 0;
+  String firstSsid = "";
+
+  prefs.begin("wifi5", false);
+  for (int i = 0; i < MAX_WIFI_SLOTS; i++)
+  {
+    String s = prefs.getString(("s" + String(i)).c_str(), "");
+    String p = prefs.getString(("p" + String(i)).c_str(), "");
+    if (s.length() > 0)
+    {
+      wmMulti.addAP(s.c_str(), p.c_str());
+      if (count == 0)
+        firstSsid = s;
+      count++;
+    }
+  }
+  prefs.end();
+
+  // Auto-migrate existing single WiFiManager credential on first boot
+  if (count == 0)
+  {
+    wifi_config_t conf;
+    if (esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK)
+    {
+      const char *legacySsid = reinterpret_cast<const char *>(conf.sta.ssid);
+      const char *legacyPass = reinterpret_cast<const char *>(conf.sta.password);
+      if (legacySsid[0] != '\0')
+      {
+        firstSsid = String(legacySsid);
+        String passStr = String(legacyPass);
+        saveWifiSlot(firstSsid, passStr);
+        wmMulti.addAP(firstSsid.c_str(), passStr.c_str());
+        count = 1;
+      }
+    }
+  }
+
+  if (count == 0)
+    summaryLabel = "";
+  else if (count == 1)
+    summaryLabel = firstSsid;
+  else
+    summaryLabel = String(count) + " saved networks";
+
+  return count;
 }
 
 // ============================================================================
@@ -2528,6 +2605,8 @@ void updateAutoBacklight(bool isArrived)
     ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel);
   }
 }
+
+
 void openInAppSetup()
 {
   tone(AZTOUCH_BEEPER, 880, 60);
@@ -2557,6 +2636,11 @@ void openInAppSetup()
 
     wifiManager.setConfigPortalBlocking(true);
     otaServer.begin();
+
+    if (!portalCancelled && WiFi.status() == WL_CONNECTED)
+    {
+      saveWifiSlot(WiFi.SSID(), WiFi.psk());
+    }
 
     if (portalCancelled)
     {
@@ -2865,8 +2949,10 @@ void setup()
   initHostname();
   initCpuTelemetry();
   WiFi.mode(WIFI_STA);
-  String savedSsid = getSavedWifiSSID();
-  drawBootWelcomeScreen(savedSsid);
+  WiFiMulti wifiMulti;
+  String savedLabel = "";
+  int savedWifiCount = loadSavedWifiSlots(wifiMulti, savedLabel);
+  drawBootWelcomeScreen(savedLabel);
 
   // 2. Initialize audio pin silently (no startup chime)
   LcarsAudio::begin(AZTOUCH_BEEPER);
@@ -2887,36 +2973,35 @@ void setup()
   wifiManager.setConfigPortalTimeout(600); // 10 minutes (600 seconds)
   wifiManager.setConfigPortalBlocking(false);
 
-  // 4. Connect to saved Wi-Fi with live animated progressive dots (12s timeout)
+  // 4. Scan & connect to any of the up to 5 saved Wi-Fi networks (15s timeout)
   bool wifiConnected = false;
-  if (savedSsid.length() > 0)
+  if (savedWifiCount > 0)
   {
     WiFi.setHostname(otaHostname);
-    WiFi.begin(); // Uses credentials saved in ESP32 NVS
-
     unsigned long wifiStartMs = millis();
     unsigned long lastDotMs = 0;
     int dotStep = 0;
 
-    while (WiFi.status() != WL_CONNECTED && (millis() - wifiStartMs < 12000UL))
+    while (WiFi.status() != WL_CONNECTED && (millis() - wifiStartMs < 15000UL))
     {
+      wifiMulti.run(1500);
       unsigned long now = millis();
       if (now - lastDotMs >= 300UL)
       {
         lastDotMs = now;
         dotStep = (dotStep % 3) + 1;
         String dots = (dotStep == 1) ? "." : ((dotStep == 2) ? ".." : "...");
-        updateBootStepRow(0, BOOT_STEP_ACTIVE, "Connecting to Wi-Fi" + dots, savedSsid);
+        updateBootStepRow(0, BOOT_STEP_ACTIVE, "Connecting to Wi-Fi" + dots, savedLabel);
       }
       delay(20);
     }
     wifiConnected = (WiFi.status() == WL_CONNECTED);
   }
 
-  // Fall back to WiFiManager AP hotspot if no saved Wi-Fi or connection failed
+  // Fall back to WiFiManager AP hotspot if no saved Wi-Fi or none in range
   if (!wifiConnected)
   {
-    Serial.println("Saved Wi-Fi failed or missing; starting setup hotspot...");
+    Serial.println("Saved Wi-Fi not in range; starting setup hotspot...");
     WiFi.disconnect(true);
     delay(200);
     WiFi.mode(WIFI_AP_STA);
@@ -2938,12 +3023,13 @@ void setup()
                       true, 5000);
       ESP.restart();
     }
+
+    // Add newly configured network into the 5-slot roaming list
+    saveWifiSlot(WiFi.SSID(), WiFi.psk());
   }
 
   wifiManager.setConfigPortalBlocking(true);
-  // Immediately turn Wi-Fi icon & text GREEN upon connection
   updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
-
   // 5. Start OTA; only show the 10s Settings screen if user holds the screen at boot
   gMdnsOk = setupOTA();
   bool mdnsOk = gMdnsOk;
@@ -2971,6 +3057,11 @@ void setup()
 
       wifiManager.setConfigPortalBlocking(true);
       otaServer.begin();
+
+      if (!portalCancelled && WiFi.status() == WL_CONNECTED)
+      {
+        saveWifiSlot(WiFi.SSID(), WiFi.psk());
+      }
 
       if (portalCancelled)
       {
