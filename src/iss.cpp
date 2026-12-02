@@ -876,7 +876,7 @@ static void renderIssScreen(bool focusAbroad)
   if (aboveHorizon)
   {
     String elSign = (elRounded > 0) ? "+" : "";
-    String prefix = "Dir " + String(azRounded);
+    String prefix = "Compass: " + String(azRounded);
     String suffix = " (" + compassDir + ") " + elSign + String(elRounded);
 
     uint16_t lookCol = trulyVisible ? ISS_SUCCESS : TFT_GOLD;

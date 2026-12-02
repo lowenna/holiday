@@ -2535,8 +2535,8 @@ unsigned long lastBacklightBoostMs = 0;
 
 void initBacklightPWM()
 {
-  ledcSetup(BL_PWM_CHANNEL, 31250, 8); // 31.25 kHz on dedicated Channel 6
-  ledcAttachPin(15, BL_PWM_CHANNEL);   // AZ-Touch MOD backlight is GPIO 15
+  ledcSetup(BL_PWM_CHANNEL, 5000, 8); // 5 kHz eliminates LCD scan-rate beat flicker
+  ledcAttachPin(15, BL_PWM_CHANNEL);  // AZ-Touch MOD backlight is GPIO 15
   ledcWrite(BL_PWM_CHANNEL, BL_BRIGHT_DAY);
   currentBacklightLevel = BL_BRIGHT_DAY;
 }
@@ -2946,9 +2946,27 @@ void setup()
   tft.fillScreen(TFT_BLACK);
   tft.setSwapBytes(true);
 
+  // Eliminate ILI9341 dark-slate panel shimmer (lock 70Hz refresh + tune VCOM)
+  tft.startWrite();
+  tft.writecommand(0xB1); // Frame Rate Control (Normal Mode)
+  tft.writedata(0x00);
+  tft.writedata(0x1B);    // 70 Hz (eliminates 60Hz beat shimmer)
+  tft.writecommand(0xC5); // VCOM Control 1
+  tft.writedata(0x31);
+  tft.writedata(0x3C);
+  tft.writecommand(0xC7); // VCOM Control 2
+  tft.writedata(0xC0);
+  tft.endWrite();
+
   initHostname();
   initCpuTelemetry();
   WiFi.mode(WIFI_STA);
+  // Next 2 lines avoid shimmer, but less WiFi. AI says try _18_5dBm as an option
+  // if signal is too low. Previously, the following two lines weren't in the codebase.
+  // They are only to reduce shimmer of screen.
+  WiFi.setSleep(false);                 // Stop periodic modem-sleep radio wake spikes
+  WiFi.setTxPower(WIFI_POWER_17dBm);    // Trim peak TX current bursts (saves ~30% peak draw)
+ 
   WiFiMulti wifiMulti;
   String savedLabel = "";
   int savedWifiCount = loadSavedWifiSlots(wifiMulti, savedLabel);
