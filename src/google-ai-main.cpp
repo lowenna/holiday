@@ -1370,61 +1370,55 @@ void drawQrCodeCard(int16_t cardX, int16_t cardY, int16_t cardSize, const String
 
 void showWebUpdateInfoScreen(bool mdnsOk)
 {
-  drawModernHeader("Web Settings & Update");
+  drawModernHeader("All Settings");
 
-  // Left: Scannable QR code pointing directly to http://<IP> (y = 38..174)
   String ipUrl = "http://" + WiFi.localIP().toString();
-  drawQrCodeCard(10, 38, 136, ipUrl);
+  String mdnsUrl = String(otaHostname) + ".local";
 
-  // Right: Clear instructions + URLs for anyone on a PC (x = 156..310)
-  tft.fillRoundRect(154, 38, 156, 136, 8, UI_CARD);
-  tft.drawRoundRect(154, 38, 156, 136, 8, UI_BORDER);
+  // Left: Large, easy-to-scan QR code (x = 12..146, y = 44..178)
+  drawQrCodeCard(12, 44, 134, ipUrl);
 
+  // Right: 3 clean lines in Font 2 (x = 158..310)
+  const int16_t rx = 158;
   tft.setFreeFont(nullptr);
+  tft.setTextFont(2);
+  tft.setTextSize(1);
   tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(UI_ACCENT, UI_CARD);
-  tft.drawString("Scan with phone", 164, 46, 2);
-  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("or browse to:", 164, 64, 1);
 
-  tft.drawFastHLine(162, 78, 140, UI_BORDER);
+  tft.setTextColor(UI_ACCENT, UI_BG);
+  tft.drawString("Scan QR or browse:", rx, 56, 2);
 
-  if (mdnsOk)
-  {
-    tft.setTextColor(TFT_WHITE, UI_CARD);
-    tft.drawString(String(otaHostname) + ".local", 164, 86, 2);
-  }
-  else
-  {
-    tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-    tft.drawString("Use IP below:", 164, 86, 2);
-  }
+  tft.setTextColor(TFT_WHITE, UI_BG);
+  tft.drawString(ipUrl, rx, 98, 2);
 
-  tft.setTextColor(UI_ACCENT, UI_CARD);
-  tft.drawString(WiFi.localIP().toString(), 164, 112, 2);
+  tft.setTextColor(mdnsOk ? UI_SUCCESS : UI_TEXT_MUTED, UI_BG);
+  tft.drawString(mdnsOk ? mdnsUrl : "(Use IP above)", rx, 140, 2);
 
-  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Same Wi-Fi required", 164, 146, 1);
-
-  // Shared Bottom Action Bar (y = 197..231)
-  tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
+  // Bottom Back button matching ISS & Planets bottom-right blue Back button
   const int16_t backX = 224;
-  const int16_t backY = 197;
+  const int16_t btnY  = 197;
   const int16_t backW = 86;
-  const int16_t backH = 34;
-  drawModernButton(backX, backY, backW, backH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
+  const int16_t btnH  = 34;
+  tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
+  drawModernButton(backX, btnY, backW, btnH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
 
+  unsigned long openedAt = millis();
   bool wasTouching = true;
   uint16_t tx, ty;
-  while (true)
+
+  // Silent 10-minute (600,000 ms) timeout
+  while (millis() - openedAt < 600000UL)
   {
     otaServer.handleClient();
+    LcarsAudio::update();
+
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching)
     {
-      if (tx >= backX && tx <= (backX + backW) && ty >= backY && ty <= (backY + backH))
+      if (tx >= backX && tx <= (backX + backW) &&
+          ty >= btnY && ty <= (btnY + btnH))
       {
-        tone(AZTOUCH_BEEPER, 880, 60);
+        playBeep(440, 60);
         break;
       }
     }
@@ -1514,7 +1508,7 @@ void drawConfigScreenBase(bool mdnsOk,
     return s + "..";
   };
 
-  // Left Column: WiFi SSID, IP Address & .local Hostname (aligned cleanly on left margin)
+  // Left Column: WiFi SSID, IP Address & .local Hostname
   bool wifiOk = (WiFi.status() == WL_CONNECTED);
   const int16_t lx = cardX + 8;
   const int16_t lMaxW = midX - lx - 6;
@@ -1564,7 +1558,7 @@ void drawConfigScreenBase(bool mdnsOk,
   tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
   drawModernButton(wifiX, btnY, wifiW, btnH, "Wi-Fi", UI_CARD, UI_ACCENT, UI_ACCENT);
   drawModernButton(webX, btnY, webW, btnH, "All Settings", UI_CARD, UI_ACCENT, TFT_WHITE);
-  drawModernButton(startX, btnY, startW, btnH, "Start (10s)", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
+  drawModernButton(startX, btnY, startW, btnH, "Start", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
 }
 
 void drawMiniSparkCard(int16_t x, int16_t y, int16_t w, int16_t h,
@@ -1718,7 +1712,6 @@ bool areWeConfiguring(bool mdnsOk)
   unsigned long startAt = millis();
   bool triggered = false;
   bool exitNow = false;
-  int lastSecsLeft = -1;
   bool wasTouching = true;
 
   const int16_t wxX  = 10;
@@ -1743,24 +1736,11 @@ bool areWeConfiguring(bool mdnsOk)
                        wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
 
   uint16_t tx, ty;
-  while ((millis() - startAt < 10000) && !triggered && !exitNow)
+  // Silent 2-minute (120,000 ms) timeout before automatically starting
+  while ((millis() - startAt < 120000UL) && !triggered && !exitNow)
   {
     otaServer.handleClient();
-
-    int secsLeft = max(1, 10 - (int)((millis() - startAt) / 1000));
-    if (secsLeft != lastSecsLeft)
-    {
-      lastSecsLeft = secsLeft;
-      tft.setFreeFont(nullptr);
-      tft.setTextFont(2);
-      tft.setTextSize(1);
-      tft.setTextDatum(MC_DATUM);
-      tft.setTextPadding(startW - 10);
-      tft.setTextColor(TFT_WHITE, UI_SUCCESS_DK);
-      tft.drawString("Start (" + String(secsLeft) + "s)", startX + (startW / 2), btnY + (btnH / 2), 2);
-      tft.setTextPadding(0);
-      tft.setTextDatum(TL_DATUM);
-    }
+    LcarsAudio::update();
 
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching)
@@ -1773,7 +1753,6 @@ bool areWeConfiguring(bool mdnsOk)
         drawConfigScreenBase(mdnsOk, wxX, wxW, issX, issW, plX, plW, rowY, rowH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
-        lastSecsLeft = -1;
         wasTouching = true;
       }
       // 3-Way Weather Selector: mm -> % -> Off -> mm
@@ -1802,7 +1781,6 @@ bool areWeConfiguring(bool mdnsOk)
         playBeep(gWeatherEnabled ? 880 : 440, 80);
 
         startAt = millis();
-        lastSecsLeft = -1;
       }
       // Launch Live ISS Tracker
       else if (tx >= issX && tx <= (issX + issW) && ty >= rowY && ty <= (rowY + rowH))
@@ -1812,7 +1790,6 @@ bool areWeConfiguring(bool mdnsOk)
         drawConfigScreenBase(mdnsOk, wxX, wxW, issX, issW, plX, plW, rowY, rowH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
-        lastSecsLeft = -1;
         wasTouching = true;
       }
       // Launch Planets & Moon Tracker
@@ -1823,7 +1800,6 @@ bool areWeConfiguring(bool mdnsOk)
         drawConfigScreenBase(mdnsOk, wxX, wxW, issX, issW, plX, plW, rowY, rowH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
-        lastSecsLeft = -1;
         wasTouching = true;
       }
       // Button 1: Wi-Fi
@@ -1840,7 +1816,6 @@ bool areWeConfiguring(bool mdnsOk)
         drawConfigScreenBase(mdnsOk, wxX, wxW, issX, issW, plX, plW, rowY, rowH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
-        lastSecsLeft = -1;
         wasTouching = true;
       }
       // Button 3: Start
@@ -2391,121 +2366,83 @@ void drawPortalStepRow(int stepNum, int y, const char *title, const char *highli
   }
 }
 
-void drawSetupPortalScreen(const String &apName, bool showTimeoutHint)
+void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
 {
-  drawModernHeader("Wi-Fi Setup Hotspot");
+  drawModernHeader("WiFi Setup");
 
-  // Left: Scannable Wi-Fi Auto-Join QR Code (y = 38..174)
-  String wifiQrPayload = "WIFI:T:nopass;S:" + apName + ";;";
-  drawQrCodeCard(10, 38, 136, wifiQrPayload);
+  // Left: Large, easy-to-scan QR code (x = 12..146, y = 44..178)
+  String qrData = "WIFI:T:nopass;S:" + apName + ";;";
+  drawQrCodeCard(12, 44, 134, qrData);
 
-  // Right: Step-by-Step Guide Card (x = 154..310)
-  tft.fillRoundRect(154, 38, 156, 136, 8, UI_CARD);
-  tft.drawRoundRect(154, 38, 156, 136, 8, UI_BORDER);
-
+  // Right: 3 clean lines in Font 2 (x = 158..310)
+  const int16_t rx = 158;
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
   tft.setTextSize(1);
   tft.setTextDatum(TL_DATUM);
 
-  // Step 1
-  tft.setTextColor(UI_ACCENT, UI_CARD);
-  tft.drawString("1. Scan QR to join", 163, 45, 2);
-  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Or Wi-Fi: " + apName, 163, 63, 1);
+  tft.setTextColor(UI_ACCENT, UI_BG);
+  tft.drawString("1. Scan QR to join", rx, 56, 2);
 
-  tft.drawFastHLine(162, 78, 140, UI_BORDER);
+  tft.setTextColor(TFT_WHITE, UI_BG);
+  tft.drawString(apName, rx, 98, 2);
 
-  // Step 2
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString("2. Open browser", 163, 85, 2);
-  tft.setTextColor(UI_ACCENT, UI_CARD);
-  tft.drawString("192.168.4.1", 163, 103, 1);
+  tft.setTextColor(UI_TEXT_MUTED, UI_BG);
+  tft.drawString("2. Open 192.168.4.1", rx, 140, 2);
 
-  tft.drawFastHLine(162, 118, 140, UI_BORDER);
-
-  // Step 3
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString("3. Configure WiFi", 163, 125, 2);
-  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Pick network & Save", 163, 143, 1);
-
-  // Shared Bottom Action Bar (y = 197..231)
-  tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
-
-  tft.fillRoundRect(10, 197, 206, 34, 7, UI_CARD);
-  tft.drawRoundRect(10, 197, 206, 34, 7, UI_BORDER);
-  if (showTimeoutHint)
+  // Bottom Cancel button matching ISS & Planets bottom-right blue Back button (hidden on first boot)
+  if (!isFirstBoot)
   {
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-    tft.drawString("Timeout: 10:00", 113, 214, 2);
-    tft.setTextDatum(TL_DATUM);
+    tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
+    drawModernButton(224, 197, 86, 34, "Cancel", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
   }
-
-  drawModernButton(224, 197, 86, 34, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
+  tft.setTextDatum(TL_DATUM);
 }
 
-bool runNonBlockingPortal(WiFiManager &wm, unsigned long durationMs = 600000UL, bool *wasCancelled = nullptr)
+bool runNonBlockingPortal(WiFiManager &wm, unsigned long timeoutMs, bool *outCancelled)
 {
-  if (wasCancelled != nullptr)
-  {
-    *wasCancelled = false;
-  }
+  if (outCancelled)
+    *outCancelled = false;
 
-  bool timedOut = false;
-  unsigned long portalStartMs = millis();
-  int lastSecShown = -1;
+  unsigned long startMs = millis();
   bool wasTouching = true;
+  uint16_t tx, ty;
 
-  while (wm.getConfigPortalActive())
+  const int16_t cancelX = 224;
+  const int16_t cancelY = 197;
+  const int16_t cancelW = 86;
+  const int16_t cancelH = 34;
+
+  while (millis() - startMs < timeoutMs)
   {
     wm.process();
+    LcarsAudio::update();
 
-    // Check for Cancel button tap (x = 224..310, y = 197..231)
-    uint16_t tx, ty;
+    if (WiFi.status() == WL_CONNECTED)
+    {
+      wm.stopConfigPortal();
+      return false; // Connected successfully
+    }
+
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching)
     {
-      if (tx >= 224 && tx <= 310 && ty >= 197 && ty <= 231)
+      if (tx >= cancelX && tx <= (cancelX + cancelW) &&
+          ty >= cancelY && ty <= (cancelY + cancelH))
       {
-        tone(AZTOUCH_BEEPER, 880, 60);
+        playBeep(440, 60);
         wm.stopConfigPortal();
-        if (wasCancelled != nullptr)
-        {
-          *wasCancelled = true;
-        }
-        return true;
+        if (outCancelled)
+          *outCancelled = true;
+        return false;
       }
     }
     wasTouching = touching;
-
-    unsigned long elapsed = millis() - portalStartMs;
-    int secsLeft = (elapsed < durationMs) ? (int)((durationMs - elapsed) / 1000) : 0;
-    if (secsLeft == 0)
-      timedOut = true;
-
-    if (secsLeft != lastSecShown)
-    {
-      lastSecShown = secsLeft;
-      int mins = secsLeft / 60;
-      int secs = secsLeft % 60;
-
-      char timerBuf[28];
-      snprintf(timerBuf, sizeof(timerBuf), "Expires in %02d:%02d", mins, secs);
-
-      // Update cleanly inside the left bottom timer pill
-      tft.fillRoundRect(12, 199, 202, 30, 5, UI_CARD);
-      tft.setTextDatum(MC_DATUM);
-      tft.setTextColor(secsLeft <= 30 ? UI_DANGER : UI_TEXT_MUTED, UI_CARD);
-      tft.drawString(timerBuf, 113, 214, 2);
-      tft.setTextDatum(TL_DATUM);
-    }
-
-    delay(10);
+    delay(25);
   }
 
-  return timedOut;
+  wm.stopConfigPortal();
+  return true; // Timed out silently after 10 minutes
 }
 
 
@@ -2743,6 +2680,9 @@ void openWifiSetupDirect(bool isArrived)
   playBeep(880, 60);
   otaServer.stop();
 
+  WiFi.disconnect(false);
+  delay(100);
+
   WiFiManager wifiManager;
   wifiManager.setDebugOutput(false);
   std::vector<const char *> wmMenu = {"wifi", "exit"};
@@ -2760,12 +2700,22 @@ void openWifiSetupDirect(bool isArrived)
   runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
 
   wifiManager.setConfigPortalBlocking(true);
-  otaServer.begin();
 
   if (!portalCancelled && WiFi.status() == WL_CONNECTED)
   {
     saveWifiSlot(WiFi.SSID(), WiFi.psk());
   }
+  else
+  {
+    WiFi.mode(WIFI_STA);
+    WiFiMulti wmReconnect;
+    String dummyLbl;
+    if (loadSavedWifiSlots(wmReconnect, dummyLbl) > 0)
+    {
+      wmReconnect.run(5000);
+    }
+  }
+  otaServer.begin();
 
   tft.fillScreen(TFT_BLACK);
   displaySSIDAndWhen();
@@ -2779,10 +2729,9 @@ void openWifiSetupDirect(bool isArrived)
   lastBacklightBoostMs = millis();
 }
 
-
 void openInAppSetup()
 {
-  tone(AZTOUCH_BEEPER, 880, 60);
+  playBeep(880, 60);
 
   bool wasWeatherEnabled = gWeatherEnabled;
   bool wasIslandPlusOne = gIslandPlusOne;
@@ -2791,6 +2740,8 @@ void openInAppSetup()
   while (areWeConfiguring(gMdnsOk))
   {
     otaServer.stop();
+    WiFi.disconnect(false);
+    delay(100);
 
     WiFiManager wifiManager;
     wifiManager.setDebugOutput(false);
@@ -2809,16 +2760,26 @@ void openInAppSetup()
     runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
 
     wifiManager.setConfigPortalBlocking(true);
-    otaServer.begin();
 
     if (!portalCancelled && WiFi.status() == WL_CONNECTED)
     {
       saveWifiSlot(WiFi.SSID(), WiFi.psk());
     }
+    else
+    {
+      WiFi.mode(WIFI_STA);
+      WiFiMulti wmReconnect;
+      String dummyLbl;
+      if (loadSavedWifiSlots(wmReconnect, dummyLbl) > 0)
+      {
+        wmReconnect.run(5000);
+      }
+    }
+    otaServer.begin();
 
     if (portalCancelled)
     {
-      continue; // Go back to the toggle buttons screen
+      continue; // Go back to Settings & Options screen
     }
     break;
   }
@@ -3135,12 +3096,8 @@ void setup()
   initHostname();
   initCpuTelemetry();
   WiFi.mode(WIFI_STA);
-  // Next 2 lines avoid shimmer, but less WiFi. AI says try _18_5dBm as an option
-  // if signal is too low. Previously, the following two lines weren't in the codebase.
-  // They are only to reduce shimmer of screen.
   WiFi.setSleep(false);                 // Stop periodic modem-sleep radio wake spikes
   WiFi.setTxPower(WIFI_POWER_17dBm);    // Trim peak TX current bursts (saves ~30% peak draw)
- 
   WiFiMulti wifiMulti;
   String savedLabel = "";
   int savedWifiCount = loadSavedWifiSlots(wifiMulti, savedLabel);
@@ -3155,6 +3112,7 @@ void setup()
 
   // 3. Load & validate saved holiday preferences (falls back to defaults if unset)
   readPreferences();
+  LcarsAudio::setEnabled(gSoundEnabled);
 
   WiFiManager wifiManager;
   wifiManager.setDebugOutput(false);
@@ -3222,7 +3180,7 @@ void setup()
 
   wifiManager.setConfigPortalBlocking(true);
   updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
-  // 5. Start OTA; only show the 10s Settings screen if user holds the screen at boot
+  // 5. Start OTA; only show the Settings screen if user holds the screen at boot
   gMdnsOk = setupOTA();
   bool mdnsOk = gMdnsOk;
 
@@ -3232,11 +3190,13 @@ void setup()
   checkAndPromptFirmwareUpdate();
   if (userHeldScreen)
   {
-    tone(AZTOUCH_BEEPER, 880, 60);
+    playBeep(880, 60);
 
     while (areWeConfiguring(mdnsOk))
     {
       otaServer.stop();
+      WiFi.disconnect(false);
+      delay(100);
 
       String apName = String(otaHostname);
       drawSetupPortalScreen(apName, false);
@@ -3248,12 +3208,22 @@ void setup()
       runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
 
       wifiManager.setConfigPortalBlocking(true);
-      otaServer.begin();
 
       if (!portalCancelled && WiFi.status() == WL_CONNECTED)
       {
         saveWifiSlot(WiFi.SSID(), WiFi.psk());
       }
+      else
+      {
+        WiFi.mode(WIFI_STA);
+        WiFiMulti wmReconnect;
+        String dummyLbl;
+        if (loadSavedWifiSlots(wmReconnect, dummyLbl) > 0)
+        {
+          wmReconnect.run(5000);
+        }
+      }
+      otaServer.begin();
 
       if (portalCancelled)
       {
@@ -3268,7 +3238,7 @@ void setup()
   }
   else
   {
-    Serial.println("No touch held at boot; skipping 10s boot config screen.");
+    Serial.println("No touch held at boot; skipping boot config screen.");
   }
 
   // 6. Sync NTP time on the boot screen, falling back to HTTPS Date header if NTP is blocked
