@@ -1433,9 +1433,44 @@ void showWebUpdateInfoScreen(bool mdnsOk)
   }
 }
 
+void drawWeather3WayTile(int16_t tileX, int16_t tileY, int16_t tileW, int16_t tileH)
+{
+  // Mode 0 = mm, Mode 1 = %, Mode 2 = Off
+  int mode = !gWeatherEnabled ? 2 : (gRainAsPercent ? 1 : 0);
 
-void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
-                          int16_t row1Y, int16_t row2Y, int16_t tileH,
+  uint16_t borderCol = (mode == 2) ? UI_BORDER : UI_ACCENT;
+  uint16_t valCol    = (mode == 2) ? UI_TEXT_MUTED : ((mode == 1) ? UI_ACCENT : UI_SUCCESS);
+  const char *valTxt = (mode == 2) ? "Off" : ((mode == 1) ? "%" : "mm");
+
+  tft.fillRoundRect(tileX, tileY, tileW, tileH, 7, UI_CARD);
+  tft.drawRoundRect(tileX, tileY, tileW, tileH, 7, borderCol);
+
+  tft.setFreeFont(nullptr);
+  tft.setTextFont(2);
+  tft.setTextSize(1);
+  tft.setTextDatum(ML_DATUM);
+
+  int16_t midY = tileY + (tileH / 2);
+  tft.setTextColor(TFT_WHITE, UI_CARD);
+  tft.drawString("Weather:", tileX + 10, midY, 2);
+
+  int lblW = tft.textWidth("Weather:", 2);
+  tft.setTextColor(valCol, UI_CARD);
+  tft.drawString(valTxt, tileX + 14 + lblW, midY, 2);
+
+  // Subtle right chevron ">" to indicate cycling on tap
+  tft.setTextDatum(MR_DATUM);
+  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
+  tft.drawString(">", tileX + tileW - 10, midY, 2);
+  tft.setTextDatum(TL_DATUM);
+}
+
+
+void drawConfigScreenBase(bool mdnsOk,
+                          int16_t wxX, int16_t wxW,
+                          int16_t issX, int16_t issW,
+                          int16_t plX, int16_t plW,
+                          int16_t rowY, int16_t rowH,
                           int16_t wifiX, int16_t wifiW,
                           int16_t webX, int16_t webW,
                           int16_t startX, int16_t startW,
@@ -1443,7 +1478,7 @@ void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
 {
   drawModernHeader("Settings & Options");
 
-  // Show current firmware version right-aligned in Font 2
+  // Firmware version right-aligned in header (Font 2)
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
   tft.setTextSize(1);
@@ -1451,56 +1486,82 @@ void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
   tft.drawString("v" + String(FW_VERSION), SCREEN_W - 10, 14, 2);
 
-  // Network info bar right underneath the header (y = 33..59) in crisp Font 2
-  const int16_t netY = 33;
-  const int16_t netH = 26;
-  tft.fillRoundRect(10, netY, SCREEN_W - 20, netH, 6, UI_CARD_ALT);
-  tft.drawRoundRect(10, netY, SCREEN_W - 20, netH, 6, UI_BORDER);
+  // Top Two-Column Summary Card (y = 33..137, 104px tall) — 100% Font 2
+  const int16_t cardX = 10;
+  const int16_t cardY = 33;
+  const int16_t cardW = SCREEN_W - 20;
+  const int16_t cardH = 104;
+  const int16_t midX  = 148;
 
-  bool wifiOk = (WiFi.status() == WL_CONNECTED);
-  tft.fillCircle(20, netY + (netH / 2), 3, wifiOk ? UI_SUCCESS : UI_DANGER);
+  tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, UI_CARD_ALT);
+  tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, UI_BORDER);
+  tft.drawFastVLine(midX, cardY + 8, cardH - 16, UI_BORDER);
 
-  String ipStr = wifiOk ? WiFi.localIP().toString() : "No IP";
-  tft.setTextDatum(MR_DATUM);
-  tft.setTextColor(UI_ACCENT, UI_CARD_ALT);
-  tft.drawString(ipStr, SCREEN_W - 18, netY + (netH / 2), 2);
-
-  String ssidStr = wifiOk ? WiFi.SSID() : "Disconnected";
-  int16_t maxSsidW = (SCREEN_W - 28) - tft.textWidth(ipStr, 2) - 24;
-  while (ssidStr.length() > 3 && tft.textWidth(ssidStr, 2) > maxSsidW)
-  {
-    ssidStr.remove(ssidStr.length() - 1);
-  }
+  tft.setTextFont(2);
+  tft.setTextSize(1);
   tft.setTextDatum(ML_DATUM);
+
+  const int16_t r1Y = cardY + 19;
+  const int16_t r2Y = cardY + 52;
+  const int16_t r3Y = cardY + 85;
+
+  auto fitStr2 = [&](String s, int16_t maxW) -> String {
+    if (tft.textWidth(s, 2) <= maxW) return s;
+    while (s.length() > 3 && tft.textWidth(s + "..", 2) > maxW)
+    {
+      s.remove(s.length() - 1);
+    }
+    return s + "..";
+  };
+
+  // Left Column: WiFi SSID, IP Address & .local Hostname (aligned cleanly on left margin)
+  bool wifiOk = (WiFi.status() == WL_CONNECTED);
+  const int16_t lx = cardX + 8;
+  const int16_t lMaxW = midX - lx - 6;
+
+  String ssidDisp = wifiOk ? ("WiFi: " + WiFi.SSID()) : "WiFi: Off";
   tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
-  tft.drawString(ssidStr, 29, netY + (netH / 2), 2);
-  tft.setTextDatum(TL_DATUM);
+  tft.drawString(fitStr2(ssidDisp, lMaxW), lx, r1Y, 2);
 
-  // Compact 2x2 Grid (y = 64..175): 3 Toggle Switches + Split ISS | Planets Buttons
-  drawToggleTile(col1X, row1Y, tileW, "Weather", gWeatherEnabled, "Active", "Off", false, tileH);
-  drawToggleTile(col2X, row1Y, tileW, "Resort +1hr", gIslandPlusOne, "Active", "Off", false, tileH);
-  drawToggleTile(col1X, row2Y, tileW, "Rain Units", gRainAsPercent, "Percent (%)", "Depth (mm)", true, tileH);
+  String ipDisp = wifiOk ? WiFi.localIP().toString() : "No IP";
+  tft.setTextColor(UI_ACCENT, UI_CARD_ALT);
+  tft.drawString(fitStr2(ipDisp, lMaxW), lx, r2Y, 2);
 
-  // Row 2 Right Split: "ISS" (left half) | "Planets" (right half)
-  const int16_t halfGap = 6;
-  const int16_t halfW = (tileW - halfGap) / 2; // 70px each
-  const int16_t rightHalfX = col2X + halfW + halfGap;
+  String hostDisp = mdnsOk ? (String(otaHostname) + ".local") : "mDNS disabled";
+  tft.setTextColor(UI_TEXT_MUTED, UI_CARD_ALT);
+  tft.drawString(fitStr2(hostDisp, lMaxW), lx, r3Y, 2);
 
-  tft.fillRoundRect(col2X, row2Y, halfW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(col2X, row2Y, halfW, tileH, 8, UI_ACCENT);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString("ISS", col2X + (halfW / 2), row2Y + (tileH / 2), 2);
+  // Right Column: Home Place, Destination Place & Departure Date/Time
+  const int16_t rx = midX + 8;
+  const int16_t rMaxW = (cardX + cardW) - rx - 6;
 
-  tft.fillRoundRect(rightHalfX, row2Y, halfW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(rightHalfX, row2Y, halfW, tileH, 8, UI_ACCENT);
-  tft.drawString("Planets", rightHalfX + (halfW / 2), row2Y + (tileH / 2), 2);
-  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(UI_TEXT_MUTED, UI_CARD_ALT);
+  tft.drawString("Home:", rx, r1Y, 2);
+  tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
+  tft.drawString(fitStr2(String(gHomeWhere), rMaxW - 40), rx + 40, r1Y, 2);
 
-  // Subtle divider above bottom action bar
+  tft.setTextColor(UI_TEXT_MUTED, UI_CARD_ALT);
+  tft.drawString("Dest:", rx, r2Y, 2);
+  tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
+  tft.drawString(fitStr2(String(gWhere), rMaxW - 40), rx + 40, r2Y, 2);
+
+  const char *monNames[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  int moIdx = constrain(atoi(gMonth) - 1, 0, 11);
+  char whenBuf[24];
+  snprintf(whenBuf, sizeof(whenBuf), "%02d %s %s:%s", atoi(gDay), monNames[moIdx], gHour, gMins);
+  tft.setTextColor(UI_TEXT_MUTED, UI_CARD_ALT);
+  tft.drawString("When:", rx, r3Y, 2);
+  tft.setTextColor(TFT_GOLD, UI_CARD_ALT);
+  tft.drawString(fitStr2(String(whenBuf), rMaxW - 40), rx + 40, r3Y, 2);
+
+  // Middle Action Row (y = 145..181, 36px tall): 3 Distinct Buttons
+  drawWeather3WayTile(wxX, rowY, wxW, rowH);
+  drawModernButton(issX, rowY, issW, rowH, "ISS", UI_CARD, UI_ACCENT, TFT_WHITE);
+  drawModernButton(plX, rowY, plW, rowH, "Planets", UI_CARD, UI_ACCENT, TFT_WHITE);
+
+  // Bottom Divider & 3-Button Action Bar (y = 197..231)
   tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
-
-  // Bottom 3-Button Action Bar (y = 197..231): Wi-Fi | All Settings | Start (10s)
   drawModernButton(wifiX, btnY, wifiW, btnH, "Wi-Fi", UI_CARD, UI_ACCENT, UI_ACCENT);
   drawModernButton(webX, btnY, webW, btnH, "All Settings", UI_CARD, UI_ACCENT, TFT_WHITE);
   drawModernButton(startX, btnY, startW, btnH, "Start (10s)", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
@@ -1660,16 +1721,14 @@ bool areWeConfiguring(bool mdnsOk)
   int lastSecsLeft = -1;
   bool wasTouching = true;
 
-  const int16_t col1X = 10;
-  const int16_t col2X = 164;
-  const int16_t tileW = 146;
-  const int16_t row1Y = 64;
-  const int16_t row2Y = 123;
-  const int16_t tileH = 52;
-
-  const int16_t halfGap = 6;
-  const int16_t halfW = (tileW - halfGap) / 2;
-  const int16_t rightHalfX = col2X + halfW + halfGap;
+  const int16_t wxX  = 10;
+  const int16_t wxW  = 146;
+  const int16_t issX = 162;
+  const int16_t issW = 71;
+  const int16_t plX  = 239;
+  const int16_t plW  = 71;
+  const int16_t rowY = 145;
+  const int16_t rowH = 36;
 
   const int16_t btnY   = 197;
   const int16_t btnH   = 34;
@@ -1680,7 +1739,7 @@ bool areWeConfiguring(bool mdnsOk)
   const int16_t startX = 216;
   const int16_t startW = 94;
 
-  drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+  drawConfigScreenBase(mdnsOk, wxX, wxW, issX, issW, plX, plW, rowY, rowH,
                        wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
 
   uint16_t tx, ty;
@@ -1711,71 +1770,57 @@ bool areWeConfiguring(bool mdnsOk)
       {
         playBeep(1319, 60);
         showSystemMonitorScreen();
-        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+        drawConfigScreenBase(mdnsOk, wxX, wxW, issX, issW, plX, plW, rowY, rowH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
         lastSecsLeft = -1;
         wasTouching = true;
       }
-      // Row 1 Left: Weather
-      else if (tx >= col1X && tx <= (col1X + tileW) && ty >= row1Y && ty <= (row1Y + tileH))
+      // 3-Way Weather Selector: mm -> % -> Off -> mm
+      else if (tx >= wxX && tx <= (wxX + wxW) && ty >= rowY && ty <= (rowY + rowH))
       {
-        gWeatherEnabled = !gWeatherEnabled;
+        if (gWeatherEnabled && !gRainAsPercent)
+        {
+          gRainAsPercent = true;       // mm -> %
+        }
+        else if (gWeatherEnabled && gRainAsPercent)
+        {
+          gWeatherEnabled = false;     // % -> Off
+        }
+        else
+        {
+          gWeatherEnabled = true;      // Off -> mm
+          gRainAsPercent = false;
+        }
+
         prefs.begin("hol", false);
         prefs.putBool("wxen", gWeatherEnabled);
+        prefs.putBool("rainpct", gRainAsPercent);
         prefs.end();
 
-        drawToggleTile(col1X, row1Y, tileW, "Weather", gWeatherEnabled, "Active", "Off", false, tileH);
+        drawWeather3WayTile(wxX, rowY, wxW, rowH);
         playBeep(gWeatherEnabled ? 880 : 440, 80);
 
         startAt = millis();
         lastSecsLeft = -1;
       }
-      // Row 1 Right: Resort +1hr
-      else if (tx >= col2X && tx <= (col2X + tileW) && ty >= row1Y && ty <= (row1Y + tileH))
-      {
-        gIslandPlusOne = !gIslandPlusOne;
-        prefs.begin("hol", false);
-        prefs.putBool("isl1h", gIslandPlusOne);
-        prefs.end();
-
-        drawToggleTile(col2X, row1Y, tileW, "Resort +1hr", gIslandPlusOne, "Active", "Off", false, tileH);
-        playBeep(gIslandPlusOne ? 880 : 440, 80);
-
-        startAt = millis();
-        lastSecsLeft = -1;
-      }
-      // Row 2 Left: Rain Units (% vs mm)
-      else if (tx >= col1X && tx <= (col1X + tileW) && ty >= row2Y && ty <= (row2Y + tileH))
-      {
-        gRainAsPercent = !gRainAsPercent;
-        prefs.begin("hol", false);
-        prefs.putBool("rainpct", gRainAsPercent);
-        prefs.end();
-
-        drawToggleTile(col1X, row2Y, tileW, "Rain Units", gRainAsPercent, "Percent (%)", "Depth (mm)", true, tileH);
-        playBeep(gRainAsPercent ? 880 : 440, 80);
-
-        startAt = millis();
-        lastSecsLeft = -1;
-      }
-      // Row 2 Right (Left Half): Launch Live ISS Tracker
-      else if (tx >= col2X && tx <= (col2X + halfW) && ty >= row2Y && ty <= (row2Y + tileH))
+      // Launch Live ISS Tracker
+      else if (tx >= issX && tx <= (issX + issW) && ty >= rowY && ty <= (rowY + rowH))
       {
         playBeep(1047, 60);
         openIssTrackerScreen();
-        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+        drawConfigScreenBase(mdnsOk, wxX, wxW, issX, issW, plX, plW, rowY, rowH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
         lastSecsLeft = -1;
         wasTouching = true;
       }
-      // Row 2 Right (Right Half): Launch Planets & Moon Tracker
-      else if (tx >= rightHalfX && tx <= (col2X + tileW) && ty >= row2Y && ty <= (row2Y + tileH))
+      // Launch Planets & Moon Tracker
+      else if (tx >= plX && tx <= (plX + plW) && ty >= rowY && ty <= (rowY + rowH))
       {
         playBeep(1175, 60);
         openPlanetsTrackerScreen();
-        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+        drawConfigScreenBase(mdnsOk, wxX, wxW, issX, issW, plX, plW, rowY, rowH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
         lastSecsLeft = -1;
@@ -1792,7 +1837,7 @@ bool areWeConfiguring(bool mdnsOk)
       {
         playBeep(880, 60);
         showWebUpdateInfoScreen(mdnsOk);
-        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+        drawConfigScreenBase(mdnsOk, wxX, wxW, issX, issW, plX, plW, rowY, rowH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
         lastSecsLeft = -1;
