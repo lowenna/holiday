@@ -930,7 +930,7 @@ void openIssTrackerScreen()
   topTimeSprite.deleteSprite();
   countdownFgSprite.deleteSprite();
 
-  drawModernHeader("Live ISS Tracker");
+  drawModernHeader("ISS Tracker");
 
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);

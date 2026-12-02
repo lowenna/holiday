@@ -1370,7 +1370,7 @@ void drawQrCodeCard(int16_t cardX, int16_t cardY, int16_t cardSize, const String
 
 void showWebUpdateInfoScreen(bool mdnsOk)
 {
-  drawModernHeader("All Settings");
+  drawModernHeader("Settings");
 
   String ipUrl = "http://" + WiFi.localIP().toString();
   String mdnsUrl = String(otaHostname) + ".local";
@@ -1725,7 +1725,7 @@ void showSystemMonitorScreen()
   tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-  tft.drawString("Live 1s ESP32 Telemetry", 12, 214, 2);
+  tft.drawString("Live Telemetry", 12, 214, 2);
   tft.setTextDatum(TL_DATUM);
 
   const int16_t backX = 224;
@@ -2493,7 +2493,7 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
   if (!isFirstBoot)
   {
     tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
-    drawModernButton(224, 197, 86, 34, "Cancel", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
+    drawModernButton(224, 197, 86, 34, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
   }
   tft.setTextDatum(TL_DATUM);
 }
