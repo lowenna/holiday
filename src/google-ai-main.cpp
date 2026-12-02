@@ -16,6 +16,7 @@
 #include <sys/time.h>
 #include "audio.h"
 #include "iss.h"
+#include "planets.h"
 #include "maldives.h" // Hexdump of 320x240 JPG background
 #include "NotoSansBold36.h"
 #include "fw_version.h"
@@ -634,6 +635,11 @@ bool setupOTA()
                {
     triggerOpenIssFromWeb = true;
     otaServer.send(200, "text/plain", "Opening ISS Tracker!"); });
+
+    otaServer.on("/openplanets", HTTP_POST, []()
+             {
+  triggerOpenPlanetsFromWeb = true;
+  otaServer.send(200, "text/plain", "Opening Planets & Moon!"); });
 
   // Proxy GitHub version.json check through the ESP32 to avoid browser CORS errors
   otaServer.on("/checkota", HTTP_GET, []()
@@ -1428,7 +1434,6 @@ void showWebUpdateInfoScreen(bool mdnsOk)
 }
 
 
-
 void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
                           int16_t row1Y, int16_t row2Y, int16_t tileH,
                           int16_t wifiX, int16_t wifiW,
@@ -1471,17 +1476,25 @@ void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
   tft.drawString(ssidStr, 29, netY + (netH / 2), 2);
   tft.setTextDatum(TL_DATUM);
 
-  // Compact 2x2 Grid (y = 64..175): 3 Toggle Switches + 1 Cohesive Action Card
+  // Compact 2x2 Grid (y = 64..175): 3 Toggle Switches + Split ISS | Planets Buttons
   drawToggleTile(col1X, row1Y, tileW, "Weather", gWeatherEnabled, "Active", "Off", false, tileH);
   drawToggleTile(col2X, row1Y, tileW, "Resort +1hr", gIslandPlusOne, "Active", "Off", false, tileH);
   drawToggleTile(col1X, row2Y, tileW, "Rain Units", gRainAsPercent, "Percent (%)", "Depth (mm)", true, tileH);
 
-  // Row 2 Right: Subtle dark-slate "ISS Tracker" button matching "All Settings"
-  tft.fillRoundRect(col2X, row2Y, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(col2X, row2Y, tileW, tileH, 8, UI_ACCENT);
+  // Row 2 Right Split: "ISS" (left half) | "Planets" (right half)
+  const int16_t halfGap = 6;
+  const int16_t halfW = (tileW - halfGap) / 2; // 70px each
+  const int16_t rightHalfX = col2X + halfW + halfGap;
+
+  tft.fillRoundRect(col2X, row2Y, halfW, tileH, 8, UI_CARD);
+  tft.drawRoundRect(col2X, row2Y, halfW, tileH, 8, UI_ACCENT);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString("ISS Tracker", col2X + (tileW / 2), row2Y + (tileH / 2), 2);
+  tft.drawString("ISS", col2X + (halfW / 2), row2Y + (tileH / 2), 2);
+
+  tft.fillRoundRect(rightHalfX, row2Y, halfW, tileH, 8, UI_CARD);
+  tft.drawRoundRect(rightHalfX, row2Y, halfW, tileH, 8, UI_ACCENT);
+  tft.drawString("Planets", rightHalfX + (halfW / 2), row2Y + (tileH / 2), 2);
   tft.setTextDatum(TL_DATUM);
 
   // Subtle divider above bottom action bar
@@ -1647,13 +1660,16 @@ bool areWeConfiguring(bool mdnsOk)
   int lastSecsLeft = -1;
   bool wasTouching = true;
 
-    const int16_t col1X = 10;
+  const int16_t col1X = 10;
   const int16_t col2X = 164;
   const int16_t tileW = 146;
   const int16_t row1Y = 64;
   const int16_t row2Y = 123;
   const int16_t tileH = 52;
 
+  const int16_t halfGap = 6;
+  const int16_t halfW = (tileW - halfGap) / 2;
+  const int16_t rightHalfX = col2X + halfW + halfGap;
 
   const int16_t btnY   = 197;
   const int16_t btnH   = 34;
@@ -1676,7 +1692,15 @@ bool areWeConfiguring(bool mdnsOk)
     if (secsLeft != lastSecsLeft)
     {
       lastSecsLeft = secsLeft;
-      drawModernButton(startX, btnY, startW, btnH, "Start (" + String(secsLeft) + "s)", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
+      tft.setFreeFont(nullptr);
+      tft.setTextFont(2);
+      tft.setTextSize(1);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextPadding(startW - 10);
+      tft.setTextColor(TFT_WHITE, UI_SUCCESS_DK);
+      tft.drawString("Start (" + String(secsLeft) + "s)", startX + (startW / 2), btnY + (btnH / 2), 2);
+      tft.setTextPadding(0);
+      tft.setTextDatum(TL_DATUM);
     }
 
     bool touching = getTouchPixel(tx, ty);
@@ -1685,7 +1709,7 @@ bool areWeConfiguring(bool mdnsOk)
       // Hidden Easter Egg: Tapping firmware version in top-right opens System Monitor
       if (tx >= 210 && ty <= 28)
       {
-        tone(AZTOUCH_BEEPER, 1319, 60);
+        playBeep(1319, 60);
         showSystemMonitorScreen();
         drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
@@ -1702,7 +1726,7 @@ bool areWeConfiguring(bool mdnsOk)
         prefs.end();
 
         drawToggleTile(col1X, row1Y, tileW, "Weather", gWeatherEnabled, "Active", "Off", false, tileH);
-        tone(AZTOUCH_BEEPER, gWeatherEnabled ? 880 : 440, 80);
+        playBeep(gWeatherEnabled ? 880 : 440, 80);
 
         startAt = millis();
         lastSecsLeft = -1;
@@ -1716,7 +1740,7 @@ bool areWeConfiguring(bool mdnsOk)
         prefs.end();
 
         drawToggleTile(col2X, row1Y, tileW, "Resort +1hr", gIslandPlusOne, "Active", "Off", false, tileH);
-        tone(AZTOUCH_BEEPER, gIslandPlusOne ? 880 : 440, 80);
+        playBeep(gIslandPlusOne ? 880 : 440, 80);
 
         startAt = millis();
         lastSecsLeft = -1;
@@ -1730,16 +1754,27 @@ bool areWeConfiguring(bool mdnsOk)
         prefs.end();
 
         drawToggleTile(col1X, row2Y, tileW, "Rain Units", gRainAsPercent, "Percent (%)", "Depth (mm)", true, tileH);
-        tone(AZTOUCH_BEEPER, gRainAsPercent ? 880 : 440, 80);
+        playBeep(gRainAsPercent ? 880 : 440, 80);
 
         startAt = millis();
         lastSecsLeft = -1;
       }
-      // Row 2 Right: Launch Live ISS Tracker
-      else if (tx >= col2X && tx <= (col2X + tileW) && ty >= row2Y && ty <= (row2Y + tileH))
+      // Row 2 Right (Left Half): Launch Live ISS Tracker
+      else if (tx >= col2X && tx <= (col2X + halfW) && ty >= row2Y && ty <= (row2Y + tileH))
       {
-        tone(AZTOUCH_BEEPER, 1047, 60);
+        playBeep(1047, 60);
         openIssTrackerScreen();
+        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+                             wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
+        startAt = millis();
+        lastSecsLeft = -1;
+        wasTouching = true;
+      }
+      // Row 2 Right (Right Half): Launch Planets & Moon Tracker
+      else if (tx >= rightHalfX && tx <= (col2X + tileW) && ty >= row2Y && ty <= (row2Y + tileH))
+      {
+        playBeep(1175, 60);
+        openPlanetsTrackerScreen();
         drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
@@ -1749,13 +1784,13 @@ bool areWeConfiguring(bool mdnsOk)
       // Button 1: Wi-Fi
       else if (tx >= wifiX && tx <= (wifiX + wifiW) && ty >= btnY && ty <= (btnY + btnH))
       {
-        tone(AZTOUCH_BEEPER, 880, 60);
+        playBeep(880, 60);
         triggered = true;
       }
       // Button 2: All Settings (Web QR Screen)
       else if (tx >= webX && tx <= (webX + webW) && ty >= btnY && ty <= (btnY + btnH))
       {
-        tone(AZTOUCH_BEEPER, 880, 60);
+        playBeep(880, 60);
         showWebUpdateInfoScreen(mdnsOk);
         drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
                              wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
@@ -1766,7 +1801,7 @@ bool areWeConfiguring(bool mdnsOk)
       // Button 3: Start
       else if (tx >= startX && tx <= (startX + startW) && ty >= btnY && ty <= (btnY + btnH))
       {
-        tone(AZTOUCH_BEEPER, 880, 60);
+        playBeep(880, 60);
         exitNow = true;
       }
     }
@@ -1777,7 +1812,6 @@ bool areWeConfiguring(bool mdnsOk)
   tft.fillScreen(TFT_BLACK);
   return triggered;
 }
-
 
 void drawStaticBackgroundImage()
 {
@@ -3403,6 +3437,31 @@ void loop()
     lastBacklightBoostMs = millis();
     lastRenderedSec = 0;
   }
+
+if (triggerOpenPlanetsFromWeb)
+{
+  triggerOpenPlanetsFromWeb = false;
+  isClockModePillVisible = false;
+  isForecastPillVisible = false;
+  isWeatherPopupOpen = false;
+  isBirthdayPopupOpen = false;
+  if (inScreenSaver)
+    wakeFromScreenSaver(isArrived);
+  if (inDimClockMode)
+    wakeFromDimClockMode(isArrived);
+  updateAutoBacklight(isArrived);
+  openPlanetsTrackerScreen();
+
+  tft.fillScreen(TFT_BLACK);
+  displaySSIDAndWhen();
+  drawStaticBackgroundImage();
+  drawWhere(isArrived);
+  drawWeatherBadge();
+  lastInteractionMillis = millis();
+  lastBacklightBoostMs = millis();
+  lastRenderedSec = 0;
+}
+
 
   if (pendingCloudOtaUrl.length() > 0)
   {

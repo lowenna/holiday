@@ -103,6 +103,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div id="ssaverStatus"></div>
       <button type="button" class="test-btn" id="openIssBtn" style="background:#0277bd;">Open Live ISS Tracker</button>
       <div id="issStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
+      <button type="button" class="test-btn" id="openPlanetsBtn" style="background:#4527a0;">Open Planets &amp; Moon</button>
+      <div id="planetsStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
     </div>
   </div>
 
@@ -121,7 +123,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <form id="otaForm">
         <label class="field" style="margin-top:0">Or upload manual .bin file:</label>
         <input type="file" id="fwFile" name="update" accept=".bin">
-        <button type="submit" class="ota-btn" id="uploadBtn">Install Local File</button>
+        <button type="submit" class="ota-btn" id="uploadBtn">Install</button>
       </form>
       <div id="progWrap"><div id="progBar"></div></div>
       <div id="otaStatus"></div>
@@ -343,6 +345,16 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         .then(function(txt) { st.textContent = txt; })
         .catch(function() { st.textContent = 'Triggered!'; });
     });
+
+document.getElementById('openPlanetsBtn').addEventListener('click', function() {
+  const st = document.getElementById('planetsStatus');
+  st.textContent = 'Opening Planets & Moon on screen...';
+  fetch('/openplanets', { method: 'POST' })
+    .then(function(r) { return r.text(); })
+    .then(function(txt) { st.textContent = txt; })
+    .catch(function() { st.textContent = 'Triggered!'; });
+});
+
 
     const fwInput = document.getElementById('fwFile'), statusEl = document.getElementById('otaStatus'), progWrap = document.getElementById('progWrap'), progBar = document.getElementById('progBar');
     document.getElementById('otaForm').addEventListener('submit', function(e) {
