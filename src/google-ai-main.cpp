@@ -1367,39 +1367,126 @@ void drawQrCodeCard(int16_t cardX, int16_t cardY, int16_t cardSize, const String
   }
 }
 
-
 void showWebUpdateInfoScreen(bool mdnsOk)
 {
   drawModernHeader("Settings");
 
   String ipUrl = "http://" + WiFi.localIP().toString();
-  String mdnsUrl = String(otaHostname) + ".local";
+  String mdnsUrl = "http://" + String(otaHostname) + ".local";
 
-  // Left: Large, easy-to-scan QR code (x = 12..146, y = 44..178)
-  drawQrCodeCard(12, 44, 134, ipUrl);
+  // Left: Crisp 104x104 QR code card (x = 10..114, y = 38..142)
+  drawQrCodeCard(10, 38, 104, ipUrl);
 
-  // Right: 3 clean lines in Font 2 (x = 158..310)
-  const int16_t rx = 158;
+  // Right: Word-wrapped paragraph + spacer + aligned cyan URLs with centered "or" (x = 124..312)
+  const int16_t rx = 124;
+  const int16_t maxW = SCREEN_W - rx - 8;
+
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
   tft.setTextSize(1);
   tft.setTextDatum(TL_DATUM);
-
-  tft.setTextColor(UI_ACCENT, UI_BG);
-  tft.drawString("Scan QR or browse:", rx, 56, 2);
-
   tft.setTextColor(TFT_WHITE, UI_BG);
-  tft.drawString(ipUrl, rx, 98, 2);
 
-  tft.setTextColor(mdnsOk ? UI_SUCCESS : UI_TEXT_MUTED, UI_BG);
-  tft.drawString(mdnsOk ? mdnsUrl : "(Use IP above)", rx, 140, 2);
+  String para = "To change settings, scan QR code, or browse to:";
+  int16_t curY = 38;
+  String line = "";
+  int start = 0;
+  while (start < (int)para.length())
+  {
+    int sp = para.indexOf(' ', start);
+    String word = (sp < 0) ? para.substring(start) : para.substring(start, sp);
+    String testLine = (line.length() == 0) ? word : (line + " " + word);
 
-  // Bottom Back button matching ISS & Planets bottom-right blue Back button
+    if (tft.textWidth(testLine, 2) <= maxW)
+    {
+      line = testLine;
+    }
+    else
+    {
+      tft.drawString(line, rx, curY, 2);
+      curY += 18;
+      line = word;
+    }
+    if (sp < 0) break;
+    start = sp + 1;
+  }
+  if (line.length() > 0)
+  {
+    tft.drawString(line, rx, curY, 2);
+    curY += 26; // Extra spacer between "or browse to:" and the URLs underneath
+  }
+
+  // Both hyperlinks left-aligned at urlX in sky-cyan; "or" centered between them
+  const int16_t urlX = rx + 8;
+  tft.setTextColor(UI_ACCENT, UI_BG);
+  tft.drawString(ipUrl, urlX, curY, 2);
+
+  if (mdnsOk)
+  {
+    int maxUrlW = max(tft.textWidth(ipUrl, 2), tft.textWidth(mdnsUrl, 2));
+    int16_t midUrlX = urlX + (maxUrlW / 2);
+
+    tft.setTextDatum(TC_DATUM);
+    tft.setTextColor(UI_TEXT_MUTED, UI_BG);
+    tft.drawString("or", midUrlX, curY + 18, 2);
+
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(UI_ACCENT, UI_BG);
+    tft.drawString(mdnsUrl, urlX, curY + 36, 2);
+  }
+
+  // Full-width Wi-Fi network requirement strip (y = 154..180, 26px tall)
+  const int16_t bannerY = 154;
+  const int16_t bannerH = 26;
+  tft.fillRoundRect(10, bannerY, SCREEN_W - 20, bannerH, 6, UI_CARD_ALT);
+  tft.drawRoundRect(10, bannerY, SCREEN_W - 20, bannerH, 6, UI_BORDER);
+
+  tft.fillCircle(20, bannerY + (bannerH / 2), 3, TFT_GOLD);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TFT_GOLD, UI_CARD_ALT);
+  const char *prefix = "Must be connected to WiFi: ";
+  tft.drawString(prefix, 29, bannerY + (bannerH / 2), 2);
+
+  int16_t ssidX = 29 + tft.textWidth(prefix, 2);
+  int16_t maxSsidW = (SCREEN_W - 16) - ssidX;
+  String ssidDisp = (WiFi.status() == WL_CONNECTED) ? WiFi.SSID() : "Not connected";
+  if (tft.textWidth(ssidDisp, 2) > maxSsidW)
+  {
+    while (ssidDisp.length() > 3 && tft.textWidth(ssidDisp + "..", 2) > maxSsidW)
+    {
+      ssidDisp.remove(ssidDisp.length() - 1);
+    }
+    ssidDisp += "..";
+  }
+  tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
+  tft.drawString(ssidDisp, ssidX, bannerY + (bannerH / 2), 2);
+  tft.setTextDatum(TL_DATUM);
+
+  // Bottom divider
   const int16_t backX = 224;
   const int16_t btnY  = 197;
   const int16_t backW = 86;
   const int16_t btnH  = 34;
   tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
+
+  // Bottom-left unboxed, greyed-out 8-tooth Settings cog aligned with Back button (cx = 24, cy = 214)
+  {
+    int16_t cx = 24;
+    int16_t cy = btnY + (btnH / 2);
+    for (int t = 0; t < 8; t++)
+    {
+      float rad = (t * 45.0f) * 0.01745329f;
+      int16_t tx = cx + (int16_t)roundf(cosf(rad) * 11.5f);
+      int16_t ty = cy + (int16_t)roundf(sinf(rad) * 11.5f);
+      tft.fillCircle(tx, ty, 3, UI_TEXT_MUTED);
+    }
+    tft.fillCircle(cx, cy, 10, UI_TEXT_MUTED);
+    tft.drawCircle(cx, cy, 7, UI_BORDER);
+    tft.fillCircle(cx, cy, 4, UI_BG);
+    tft.drawCircle(cx, cy, 4, UI_BORDER);
+  }
+
+  // Bottom-right Back button
   drawModernButton(backX, btnY, backW, btnH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
 
   unsigned long openedAt = millis();
@@ -1570,7 +1657,7 @@ void drawConfigScreenBase(bool mdnsOk,
                           int16_t rowY, int16_t tileW, int16_t tileH, int16_t gap,
                           int16_t startX, int16_t startW, int16_t btnY, int16_t btnH)
 {
-  drawModernHeader("Settings & Options");
+  drawModernHeader("Status");
 
   // Firmware version right-aligned in header (Font 2)
   tft.setFreeFont(nullptr);
@@ -2408,7 +2495,7 @@ void updateBootStepRow(int rowIndex, BootStepState state, const String &line1, c
 
 void drawBootWelcomeScreen(const String &savedSsid)
 {
-  drawModernHeader("Starting Up");
+  drawModernHeader("Startup");
 
   // Show current firmware version right-aligned in Font 2 (matching "Starting Up")
   tft.setFreeFont(nullptr);
@@ -3332,7 +3419,7 @@ void setup()
     }
 
     // Re-draw minimal boot screen with green Wi-Fi row before starting NTP sync
-    drawModernHeader("Starting Up");
+    drawModernHeader("Startup");
     updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
   }
   else

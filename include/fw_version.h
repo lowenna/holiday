@@ -1,2 +1,2 @@
 #pragma once
-#define FW_VERSION "2026.12.02.2120"
+#define FW_VERSION "2026.12.02.2241"
