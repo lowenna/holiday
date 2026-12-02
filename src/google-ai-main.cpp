@@ -728,8 +728,13 @@ bool setupOTA()
     prefs.putInt("bdayyr", -1);
     prefs.end();
 
-    String resp = "<html><body style='font-family:sans-serif;background:#111;color:#4dd0e1;text-align:center;padding:40px'>"
-                  "<h2>Settings Saved!</h2><p style='color:#eee'>Rebooting device now...</p></body></html>";
+    String resp = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
+                  "<body style='font-family:-apple-system,sans-serif;background:#111;color:#4dd0e1;text-align:center;padding:48px 20px'>"
+                  "<h2>Settings Saved!</h2>"
+                  "<p style='color:#eee'>Rebooting device now...</p>"
+                  "<p id='cd' style='color:#aaa;font-size:14px'>Reloading page in 8 seconds...</p>"
+                  "<script>let s=8;setInterval(()=>{s--;if(s>0){document.getElementById('cd').textContent='Reloading page in '+s+' seconds...';}else{window.location.href='/';}},1000);</script>"
+                  "</body></html>";
     otaServer.send(200, "text/html", resp);
     delay(400);
 
