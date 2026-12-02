@@ -7,6 +7,7 @@
 extern TFT_eSPI tft;
 extern TFT_eSprite countdownFgSprite;
 extern char gWhere[];
+extern char gHomeWhere[];
 extern bool gWeatherEnabled;
 extern bool gIslandPlusOne;
 extern bool gRainAsPercent;
@@ -33,6 +34,13 @@ bool hasDestUtcOffset = false;
 float cachedLat = 0.0f;
 float cachedLon = 0.0f;
 bool hasCachedCoords = false;
+bool weatherGeoFailed = false;
+bool homeGeoFailed = false;
+
+float homeLat = 51.3983f;
+float homeLon = -0.0756f;
+bool hasHomeCoords = false;
+
 unsigned long lastWeatherFetchMs = 0;
 unsigned long WEATHER_INTERVAL_MS = 1800000UL;
 
@@ -889,11 +897,47 @@ void drawWeatherBadge()
     drawHourlyForecastBar();
 }
 
+bool geocodePlaceName(WiFiClient &client, const char *placeName, float &outLat, float &outLon)
+{
+    String query = String(placeName);
+    query.trim();
+    if (query.length() == 0)
+        return false;
+
+    String lowerQ = query;
+    lowerQ.toLowerCase();
+    if (lowerQ == "se25" || lowerQ == "croydon" || lowerQ == "london")
+    {
+        outLat = 51.3983f;
+        outLon = -0.0756f;
+        return true;
+    }
+
+    query.replace(" ", "%20");
+    HTTPClient http;
+    http.setTimeout(6000);
+    String geoUrl = String("http://") + "geocoding-api." + "open-meteo.com" +
+                    "/v1/search?name=" + query + "&count=1&format=json";
+
+    bool ok = false;
+    if (http.begin(client, geoUrl))
+    {
+        if (http.GET() == HTTP_CODE_OK)
+        {
+            String geoPayload = http.getString();
+            if (extractJsonNumber(geoPayload, "latitude", outLat) &&
+                extractJsonNumber(geoPayload, "longitude", outLon))
+            {
+                ok = true;
+            }
+        }
+        http.end();
+    }
+    return ok;
+}
+
 void fetchDestinationWeather()
 {
-    if (!gWeatherEnabled)
-        return;
-
     if (WiFi.status() != WL_CONNECTED)
     {
         Serial.println("[WX] WiFi not connected");
@@ -901,44 +945,44 @@ void fetchDestinationWeather()
     }
 
     WiFiClient client;
-    HTTPClient http;
-    http.setTimeout(6000);
 
+ // 1. Geocode Home City if needed (for ISS Tracker)
+ if (!hasHomeCoords && strlen(gHomeWhere) > 0)
+ {
+     if (geocodePlaceName(client, gHomeWhere, homeLat, homeLon))
+     {
+         hasHomeCoords = true;
+         homeGeoFailed = false;
+         Serial.printf("[WX] Geocoded Home '%s' -> %.4f, %.4f\n", gHomeWhere, homeLat, homeLon);
+     }
+     else
+     {
+         homeGeoFailed = true;
+         Serial.printf("[WX] Could not geocode Home: '%s'\n", gHomeWhere);
+     }
+ }
+    // 2. Geocode Destination (even if weather display is off, so ISS Tracker works)
     if (!hasCachedCoords)
     {
-        String query = String(gWhere);
-        query.trim();
-        query.replace(" ", "%20");
-
-        String geoUrl = String("http://") + "geocoding-api." + "open-meteo.com" +
-                        "/v1/search?name=" + query + "&count=1&format=json";
-
-        if (http.begin(client, geoUrl))
+        if (geocodePlaceName(client, gWhere, cachedLat, cachedLon))
         {
-            int code = http.GET();
-            if (code == HTTP_CODE_OK)
-            {
-                int len = http.getSize();
-                String geoPayload;
-                geoPayload.reserve(len > 0 ? (len + 1) : 512);
-                geoPayload = http.getString();
-
-                if (extractJsonNumber(geoPayload, "latitude", cachedLat) &&
-                    extractJsonNumber(geoPayload, "longitude", cachedLon))
-                {
-                    hasCachedCoords = true;
-                    Serial.printf("[WX] Geocoded '%s' -> %.4f, %.4f\n", gWhere, cachedLat, cachedLon);
-                }
-            }
-            http.end();
+            hasCachedCoords = true;
+            weatherGeoFailed = false;
+            Serial.printf("[WX] Geocoded '%s' -> %.4f, %.4f\n", gWhere, cachedLat, cachedLon);
+        }
+        else
+        {
+            weatherGeoFailed = true;
+            Serial.printf("[WX] Could not geocode destination: '%s'\n", gWhere);
+            return;
         }
     }
 
-    if (!hasCachedCoords)
-    {
-        Serial.printf("[WX] Could not geocode destination: '%s'\n", gWhere);
+    if (!gWeatherEnabled || !hasCachedCoords)
         return;
-    }
+
+    HTTPClient http;
+    http.setTimeout(6000);
 
     const char *hourlyRainField = gRainAsPercent ? "precipitation_probability" : "precipitation";
     const char *dailyRainField  = gRainAsPercent ? "precipitation_probability_max" : "precipitation_sum";
@@ -967,7 +1011,6 @@ void fetchDestinationWeather()
                 hasDestUtcOffset = true;
             }
 
-            // 1. Parse current weather + extra metrics
             String curKey = String(char(34)) + "current" + String(char(34)) + ":{";
             int curIdx = wxPayload.indexOf(curKey);
             bool hasCurrent = false;
@@ -1006,7 +1049,6 @@ void fetchDestinationWeather()
                 if (extractJsonNumber(curSection, "surface_pressure", press))
                     weatherPressureHpa = (int)roundf(press);
             }
-            // 2. Parse next 24 hours (including active rain unit field)
             String hrKey = String(char(34)) + "hourly" + String(char(34)) + ":{";
             int hrIdx = wxPayload.indexOf(hrKey);
             if (hrIdx >= 0)
@@ -1050,7 +1092,6 @@ void fetchDestinationWeather()
                 }
             }
 
-            // 3. Parse up to 16 days
             String dyKey = String(char(34)) + "daily" + String(char(34)) + ":{";
             int dyIdx = wxPayload.indexOf(dyKey);
             if (dyIdx >= 0)
@@ -1105,8 +1146,6 @@ void fetchDestinationWeather()
         }
         http.end();
     }
-
-    // 4. Fetch Marine Data (Sea Surface Temp & Wave Height)
     String marineUrl = String("http://") + "marine-api." + "open-meteo.com" +
                        "/v1/marine?latitude=" + String(cachedLat, 4) +
                        "&longitude=" + String(cachedLon, 4) +
@@ -1141,3 +1180,4 @@ void fetchDestinationWeather()
         http.end();
     }
 }
+

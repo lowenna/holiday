@@ -10,9 +10,13 @@
 extern TFT_eSPI tft;
 extern WebServer otaServer;
 extern char gWhere[];
+extern char gHomeWhere[];
 extern float cachedLat;
 extern float cachedLon;
 extern bool hasCachedCoords;
+extern float homeLat;
+extern float homeLon;
+extern bool hasHomeCoords;
 
 extern void drawModernHeader(const char *title, const char *badgeText = nullptr);
 extern void drawModernButton(int16_t x, int16_t y, int16_t w, int16_t h,
@@ -29,10 +33,6 @@ static constexpr uint16_t ISS_ACCENT     = 0x067F;
 static constexpr uint16_t ISS_ACCENT_DK  = 0x02B0;
 static constexpr uint16_t ISS_SUCCESS    = 0x07E8;
 static constexpr uint16_t ISS_TEXT_MUTED = 0x9CD3;
-
-// Home coordinates (SE25 / Croydon, London, UK)
-static constexpr float HOME_LAT = 51.3983f;
-static constexpr float HOME_LON = -0.0756f;
 
 struct IssTelemetry
 {
@@ -628,7 +628,7 @@ static void renderIssScreen(bool focusAbroad)
   drawWorldContinents(mapX, mapY, mapW, mapH);
 
   int16_t hx, hy;
-  latLonToMapXY(HOME_LAT, HOME_LON, mapX, mapY, mapW, mapH, hx, hy);
+  latLonToMapXY(homeLat, homeLon, mapX, mapY, mapW, mapH, hx, hy);
   tft.fillCircle(hx, hy, 3, ISS_SUCCESS);
 
   int16_t ax = -1, ay = -1;
@@ -640,10 +640,8 @@ static void renderIssScreen(bool focusAbroad)
 
   if (snap.valid)
   {
-    // Clip trail & ISS marker strictly inside the map box so nothing bleeds over the border
     tft.setViewport(mapX + 1, mapY + 1, mapW - 2, mapH - 2, false);
 
-    // Draw historical breadcrumbs (break cleanly across the +/-180 deg Date Line)
     for (int i = 1; i < trailCount; i++)
     {
       int16_t x0, y0, x1, y1;
@@ -666,7 +664,6 @@ static void renderIssScreen(bool focusAbroad)
     int16_t ix, iy;
     latLonToMapXY(snap.lat, snap.lon, mapX, mapY, mapW, mapH, ix, iy);
 
-    // Connect newest breadcrumb directly to the live ISS position (unless wrapping Date Line)
     if (trailCount > 0)
     {
       int16_t lastX, lastY;
@@ -701,6 +698,7 @@ static void renderIssScreen(bool focusAbroad)
     tft.fillCircle(mapX + 52, mapY + 8, 2, TFT_GOLD);
     tft.drawString(String(gWhere), mapX + 58, mapY + 5, 1);
   }
+
   // Clear entire telemetry card cleanly before drawing text
   tft.fillRoundRect(10, 131, 300, 53, 7, ISS_CARD);
   tft.drawRoundRect(10, 131, 300, 53, 7, ISS_BORDER);
@@ -714,11 +712,11 @@ static void renderIssScreen(bool focusAbroad)
     return;
   }
 
-  float homeDistKm = calcDistanceKm(HOME_LAT, HOME_LON, snap.lat, snap.lon);
+  float homeDistKm = calcDistanceKm(homeLat, homeLon, snap.lat, snap.lon);
   float abroadDistKm = hasCachedCoords ? calcDistanceKm(cachedLat, cachedLon, snap.lat, snap.lon) : 0.0f;
 
-  float obsLat = (focusAbroad && hasCachedCoords) ? cachedLat : HOME_LAT;
-  float obsLon = (focusAbroad && hasCachedCoords) ? cachedLon : HOME_LON;
+  float obsLat = (focusAbroad && hasCachedCoords) ? cachedLat : homeLat;
+  float obsLon = (focusAbroad && hasCachedCoords) ? cachedLon : homeLon;
   float azDeg = 0.0f, elDeg = 0.0f;
   String compassDir = "N";
   calcAzimuthElevation(obsLat, obsLon, snap.lat, snap.lon, snap.altKm, azDeg, elDeg, compassDir);
@@ -782,7 +780,6 @@ static void renderIssScreen(bool focusAbroad)
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(pillText, pillBg);
   tft.drawString(visLabel, pillX + (pillW / 2), pillY + (pillH / 2), 1);
-
   // Draw Next Visible Pass pill in southern ocean strip (up to 72h lookahead)
   String passPre = "Next Pass: Calculating...";
   String passSuf = "";
@@ -826,6 +823,7 @@ static void renderIssScreen(bool focusAbroad)
       passPre = "Next Pass: None in 72h";
     }
   }
+
   int16_t botPillW = hasDegDot ? 256 : 196;
   int16_t botPillH = 13;
   int16_t botPillX = mapX + (mapW - botPillW) / 2;
@@ -855,7 +853,7 @@ static void renderIssScreen(bool focusAbroad)
   }
   tft.setTextDatum(TL_DATUM);
 
-  // Row 1 Left: Region (now has full width when below the horizon!)
+  // Row 1 Left: Region (full width when below the horizon!)
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(ISS_TEXT_MUTED, ISS_CARD);
   tft.drawString("Over:", 16, 136, 2);
@@ -872,11 +870,11 @@ static void renderIssScreen(bool focusAbroad)
   }
   tft.drawString(regDisp, 52, 136, 2);
 
-  // Row 1 Right: Only show "Dir 142° (SE) +21°" when the ISS is actually above the horizon!
+  // Row 1 Right: Only show "Dir 142° (SE) +21°" when the ISS is above the horizon
   if (aboveHorizon)
   {
     String elSign = (elRounded > 0) ? "+" : "";
-    String prefix = "Compass: " + String(azRounded);
+    String prefix = "Dir " + String(azRounded);
     String suffix = " (" + compassDir + ") " + elSign + String(elRounded);
 
     uint16_t lookCol = trulyVisible ? ISS_SUCCESS : TFT_GOLD;
@@ -894,10 +892,13 @@ static void renderIssScreen(bool focusAbroad)
     tft.drawCircle(300, 139, 2, lookCol);
   }
 
-  // Row 2: Distance to Home vs Abroad
+  // Row 2: Distance to Home City vs Abroad
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(ISS_SUCCESS, ISS_CARD);
-  tft.drawString("Home: " + String((int)roundf(homeDistKm)) + "km", 16, 158, 2);
+  String homeShort = String(gHomeWhere);
+  if (homeShort.length() > 8)
+    homeShort = homeShort.substring(0, 8);
+  tft.drawString(homeShort + ": " + String((int)roundf(homeDistKm)) + "km", 16, 158, 2);
 
   if (hasCachedCoords)
   {
@@ -917,7 +918,6 @@ static void renderIssScreen(bool focusAbroad)
 
   tft.setTextDatum(TL_DATUM);
 }
-
 extern TFT_eSprite topTimeSprite;
 extern TFT_eSprite countdownFgSprite;
 extern void initSprites();
@@ -940,13 +940,10 @@ void openIssTrackerScreen()
   tft.drawString("NORAD 25544", 310, 14, 2);
   tft.setTextDatum(TL_DATUM);
 
-  // Ensure destination coordinates are geocoded even if opened straight from boot Settings
-  if (!hasCachedCoords && strlen(gWhere) > 0 && WiFi.status() == WL_CONNECTED)
+  // Ensure both Home and Destination coordinates are geocoded
+  if ((!hasCachedCoords || !hasHomeCoords) && WiFi.status() == WL_CONNECTED)
   {
-    bool prevWx = gWeatherEnabled;
-    gWeatherEnabled = true;
     fetchDestinationWeather();
-    gWeatherEnabled = prevWx;
   }
 
   tft.drawFastHLine(10, 189, 300, ISS_BORDER);
@@ -957,9 +954,10 @@ void openIssTrackerScreen()
   const int16_t backW = 86;
   const int16_t btnH = 34;
 
+  String homeBtnLabel = "Focus: " + String(gHomeWhere);
   bool focusAbroad = hasCachedCoords;
   drawModernButton(focusX, btnY, focusW, btnH,
-                   focusAbroad ? ("Focus: " + String(gWhere)) : "Focus: Home (UK)",
+                   focusAbroad ? ("Focus: " + String(gWhere)) : homeBtnLabel,
                    ISS_CARD, ISS_BORDER, focusAbroad ? TFT_GOLD : ISS_SUCCESS);
   drawModernButton(backX, btnY, backW, btnH, "Back", ISS_ACCENT_DK, ISS_ACCENT, TFT_WHITE);
 
@@ -1010,7 +1008,7 @@ void openIssTrackerScreen()
           focusAbroad = !focusAbroad;
           LcarsAudio::beepHigh();
           drawModernButton(focusX, btnY, focusW, btnH,
-                           focusAbroad ? ("Focus: " + String(gWhere)) : "Focus: Home (UK)",
+                           focusAbroad ? ("Focus: " + String(gWhere)) : homeBtnLabel,
                            ISS_CARD, ISS_BORDER, focusAbroad ? TFT_GOLD : ISS_SUCCESS);
           renderIssScreen(focusAbroad);
         }

@@ -70,6 +70,9 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     <div class="card">
       <h2>Holiday Settings</h2>
       <form method="POST" action="/save">
+        <label class="field">Home City (for ISS Tracker)</label>
+        <input type="text" id="fHomeWhere" name="homewhere" maxlength="20" required>
+
         <label class="field">Destination</label>
         <input type="text" id="fWhere" name="where" maxlength="20" required>
 
@@ -89,6 +92,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           <label class="chk"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time +1h</label>
           <label class="chk"><input type="checkbox" id="cBdayen" name="bdayen" value="1">Birthday</label>
           <label class="chk"><input type="checkbox" id="cRainpct" name="rainpct" value="1">Rain Chance (%)</label>
+          <label class="chk"><input type="checkbox" id="cSound" name="sound" value="1">Sound</label>
         </div>
 
         <button type="submit">Save &amp; Restart</button>
@@ -187,6 +191,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
           if (!settingsLoaded) {
             settingsLoaded = true;
+            document.getElementById('fHomeWhere').value = d.homewhere || "London";
             document.getElementById('fWhere').value = d.where || "";
             document.getElementById('fDate').value = d.date || "";
             document.getElementById('fTime').value = d.time || "";
@@ -197,6 +202,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('cIsl1h').checked = !!d.isl1h;
             document.getElementById('cBdayen').checked = !!d.bdayen;
             document.getElementById('cRainpct').checked = !!d.rainpct;
+            document.getElementById('cSound').checked = (d.sound !== false);
           }
           pushHist(hist.cpu0, d.cpu0);
           pushHist(hist.cpu1, d.cpu1);

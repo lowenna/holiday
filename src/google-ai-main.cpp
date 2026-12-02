@@ -86,6 +86,9 @@ extern bool hasMarineData;                                        // weather.cpp
 extern String weatherTempStr;                                     // weather.cpp
 extern String weatherCondStr;                                     // weather.cpp
 extern bool hasCachedCoords;                                      // weather.cpp
+extern bool weatherGeoFailed;
+extern bool hasHomeCoords;
+extern bool homeGeoFailed;
 extern long destUtcOffsetSec;                                     // weather.cpp
 extern bool hasDestUtcOffset;                                     // weather.cpp
 // 0 = Time Left (DD.HH:MM:SS), 1 = Destination Local Time (HH:MM:SS), 2 = UK Local Time (HH:MM:SS)
@@ -172,6 +175,17 @@ char gDay[3] = "05";
 char gMonth[3] = "12";
 char gYear[5] = "2026";
 char gWhere[21] = "Horubadhoo";
+char gHomeWhere[21] = "Croydon";
+bool gSoundEnabled = true;
+
+void playBeep(uint16_t freq, uint16_t durMs)
+{
+  if (gSoundEnabled)
+  {
+    tone(AZTOUCH_BEEPER, freq, durMs);
+  }
+}
+
 bool gScreensaverEnabled = true;
 bool gWeatherEnabled = true;
 bool gDimmerEnabled = true;
@@ -536,12 +550,16 @@ bool setupOTA()
     snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", atoi(gHour), atoi(gMins));
     snprintf(bdayBuf, sizeof(bdayBuf), "%04d-%02d-%02d", atoi(gYear), gBdayMonth, gBdayDay);
 
+    String safeHome = String(gHomeWhere);
+    safeHome.replace("\\", "\\\\");
+    safeHome.replace("\"", "\\\"");
+
     String safeWhere = String(gWhere);
     safeWhere.replace("\\", "\\\\");
     safeWhere.replace("\"", "\\\"");
 
     String json;
-    json.reserve(1400);
+    json.reserve(1500);
     json = "{";
     json += "\"cpu0\":" + String(gCpu0LoadPct) + ",";
     json += "\"cpu1\":" + String(gCpu1LoadPct) + ",";
@@ -584,6 +602,7 @@ bool setupOTA()
     json += "\"destTz\":\"" + tzOffsetStr + "\",";
     json += "\"wxAge\":\"" + wxAgeStr + "\",";
     json += "\"marine\":" + String(hasMarineData ? "true" : "false") + ",";
+    json += "\"homewhere\":\"" + safeHome + "\",";
     json += "\"where\":\"" + safeWhere + "\",";
     json += "\"date\":\"" + String(dateBuf) + "\",";
     json += "\"time\":\"" + String(timeBuf) + "\",";
@@ -593,7 +612,8 @@ bool setupOTA()
     json += "\"wxen\":" + String(gWeatherEnabled ? "true" : "false") + ",";
     json += "\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") + ",";
     json += "\"bdayen\":" + String(gBirthdayEnabled ? "true" : "false") + ",";
-    json += "\"rainpct\":" + String(gRainAsPercent ? "true" : "false");
+    json += "\"rainpct\":" + String(gRainAsPercent ? "true" : "false") + ",";
+    json += "\"sound\":" + String(gSoundEnabled ? "true" : "false");
     json += "}";
 
     otaServer.send(200, "application/json", json); });
@@ -614,8 +634,8 @@ bool setupOTA()
                {
     triggerOpenIssFromWeb = true;
     otaServer.send(200, "text/plain", "Opening ISS Tracker!"); });
- 
-    // Proxy GitHub version.json check through the ESP32 to avoid browser CORS errors
+
+  // Proxy GitHub version.json check through the ESP32 to avoid browser CORS errors
   otaServer.on("/checkota", HTTP_GET, []()
                {
     String json = fetchRemoteVersionJson();
@@ -644,6 +664,13 @@ bool setupOTA()
   // Handle Browser Settings Form Submission
   otaServer.on("/save", HTTP_POST, []()
                {
+    String homeWhere = otaServer.arg("homewhere");
+    homeWhere.trim();
+    if (homeWhere.length() > 0)
+    {
+      strlcpy(gHomeWhere, homeWhere.c_str(), sizeof(gHomeWhere));
+    }
+
     String where = otaServer.arg("where");
     String dateStr = otaServer.arg("date"); // Expected format: YYYY-MM-DD
     String timeStr = otaServer.arg("time"); // Expected format: HH:MM
@@ -673,6 +700,8 @@ bool setupOTA()
     gIslandPlusOne = otaServer.hasArg("isl1h");
     gBirthdayEnabled = otaServer.hasArg("bdayen");
     gRainAsPercent = otaServer.hasArg("rainpct");
+    gSoundEnabled = otaServer.hasArg("sound");
+    LcarsAudio::setEnabled(gSoundEnabled);
 
     if (bdayStr.length() >= 10)
     {
@@ -686,12 +715,14 @@ bool setupOTA()
     }
 
     prefs.begin("hol", false);
+    prefs.putString("homewhere", String(gHomeWhere));
     prefs.putBool("ssaver", gScreensaverEnabled);
     prefs.putBool("dim", gDimmerEnabled);
     prefs.putBool("wxen", gWeatherEnabled);
     prefs.putBool("isl1h", gIslandPlusOne);
     prefs.putBool("bdayen", gBirthdayEnabled);
     prefs.putBool("rainpct", gRainAsPercent);
+    prefs.putBool("sound", gSoundEnabled);
     prefs.putInt("bdaym", gBdayMonth);
     prefs.putInt("bdayd", gBdayDay);
     prefs.putInt("bdayyr", -1);
@@ -1091,6 +1122,7 @@ void closeBirthdayCelebration(bool isArrived)
   drawWhere(isArrived);
   drawWeatherBadge();
 }
+
 void displayCurrentTimeSprite(time_t rawLocal)
 {
   // 1. Decode the top 24px slice of the Maldives sky
@@ -1111,7 +1143,6 @@ void displayCurrentTimeSprite(time_t rawLocal)
   const int16_t midY = TOP_BAR_H / 2;
   drawWifiSignalBars(5, midY - 7);
 
-  // Crisp built-in Font 2 matching the pills and UI headers
   topTimeSprite.setFreeFont(nullptr);
   topTimeSprite.setTextFont(2);
   topTimeSprite.setTextSize(1);
@@ -1148,8 +1179,17 @@ void displayCurrentTimeSprite(time_t rawLocal)
       }
     }
 
-    // 2. Followed by clean "29°C Mainly Sunny" weather summary
-    if (gWeatherEnabled && weatherTempStr.length() > 0 && x < maxTextX)
+    // 2. Warn immediately if Home or Destination geocoding failed
+    if ((weatherGeoFailed || homeGeoFailed) && x < maxTextX)
+    {
+      String errLbl = weatherGeoFailed ? "Destination not found" : "Home not found";
+      topTimeSprite.setTextColor(TFT_NAVY);
+      topTimeSprite.drawString(errLbl, x + 1, midY + 1, 2);
+      topTimeSprite.setTextColor(TFT_ORANGE);
+      topTimeSprite.drawString(errLbl, x, midY, 2);
+    }
+    // 3. Otherwise show clean "29°C Mainly Sunny" weather summary
+    else if (gWeatherEnabled && weatherTempStr.length() > 0 && x < maxTextX)
     {
       topTimeSprite.setTextColor(TFT_NAVY);
       topTimeSprite.drawString(weatherTempStr, x + 1, midY + 1, 2);
@@ -1196,10 +1236,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
   }
 
   topTimeSprite.setTextDatum(TL_DATUM);
-
-  // Upgraded settings gear icon on the far right
   drawSettingsGearIcon(topTimeSprite, SCREEN_W - 13, midY, TFT_WHITE);
-
   topTimeSprite.pushSprite(0, 0);
 }
 
@@ -1944,9 +1981,9 @@ bool isValidDateTime(int hour, int mins, int day, int month, int year)
     return false;
   return true;
 }
+
 void readPreferences()
 {
-  // Open in read/write mode (false) so NVS doesn't fail if the namespace hasn't been initialized yet
   prefs.begin("hol", false);
   String lHour = prefs.getString("hour", "");
   String lMins = prefs.getString("mins", "");
@@ -1954,16 +1991,25 @@ void readPreferences()
   String lMonth = prefs.getString("month", "");
   String lYear = prefs.getString("year", "");
   String lWhere = prefs.getString("where", "");
+  String lHomeWhere = prefs.getString("homewhere", "");
   gScreensaverEnabled = prefs.getBool("ssaver", true);
   gWeatherEnabled = prefs.getBool("wxen", true);
   gDimmerEnabled = prefs.getBool("dim", true);
   gIslandPlusOne = prefs.getBool("isl1h", false);
   gRainAsPercent = prefs.getBool("rainpct", false);
+  gSoundEnabled = prefs.getBool("sound", true);
   gBirthdayEnabled = prefs.getBool("bdayen", false);
   gBdayMonth = prefs.getInt("bdaym", 1);
   gBdayDay = prefs.getInt("bdayd", 1);
   gLastCelebratedBdayYear = prefs.getInt("bdayyr", -1);
   prefs.end();
+
+  LcarsAudio::setEnabled(gSoundEnabled);
+
+  if (lHomeWhere.length() > 0)
+  {
+    strlcpy(gHomeWhere, lHomeWhere.c_str(), sizeof(gHomeWhere));
+  }
 
   if (lHour.length() == 0 && lMins.length() == 0 && lDay.length() == 0 &&
       lMonth.length() == 0 && lYear.length() == 0 && lWhere.length() == 0)
@@ -1993,7 +2039,7 @@ void readPreferences()
   }
 
   gPrefStatus = PREF_VALID;
-  Serial.printf("Pref: At %s:%s on %s/%s/%s - %s\n", gHour, gMins, gDay, gMonth, gYear, gWhere);
+  Serial.printf("Pref: At %s:%s on %s/%s/%s - %s (Home: %s)\n", gHour, gMins, gDay, gMonth, gYear, gWhere, gHomeWhere);
 }
 
 constexpr int MAX_WIFI_SLOTS = 5;
@@ -2387,6 +2433,7 @@ void configModeCallback(WiFiManager *myWiFiManager)
 }
 
 
+
 void writePreferences(String hour, String mins, String day,
                       String month, String year, String where)
 {
@@ -2423,15 +2470,16 @@ void writePreferences(String hour, String mins, String day,
   prefs.putString("year", year);
   prefs.putString("where", where.length() > 0 ? where : "Holiday");
   prefs.end();
-  hasCachedCoords = false; // Force re-geocoding if destination changed
 
-  // Confirm save visually using the unified dark-slate card design
+  hasCachedCoords = false;
+  hasHomeCoords = false;
+  weatherGeoFailed = false;
+
   drawModernHeader("Settings Saved");
 
   tft.fillRoundRect(12, 44, SCREEN_W - 24, 148, 8, UI_CARD);
   tft.drawRoundRect(12, 44, SCREEN_W - 24, 148, 8, UI_SUCCESS_DK);
 
-  // Green checkmark badge
   int16_t cx = SCREEN_W / 2;
   int16_t cy = 76;
   tft.fillCircle(cx, cy, 16, UI_SUCCESS_DK);
@@ -2458,6 +2506,7 @@ void writePreferences(String hour, String mins, String day,
   delay(2000);
   ESP.restart();
 }
+
 void drawWifiSignalBars(int x, int y)
 {
   int32_t rssi = WiFi.RSSI();
@@ -2604,6 +2653,46 @@ void updateAutoBacklight(bool isArrived)
     currentBacklightLevel = targetLevel;
     ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel);
   }
+}
+void openWifiSetupDirect(bool isArrived)
+{
+  playBeep(880, 60);
+  otaServer.stop();
+
+  WiFiManager wifiManager;
+  wifiManager.setDebugOutput(false);
+  std::vector<const char *> wmMenu = {"wifi", "exit"};
+  wifiManager.setMenu(wmMenu);
+  wifiManager.setBreakAfterConfig(true);
+  wifiManager.setConfigPortalTimeout(600);
+
+  String apName = String(otaHostname);
+  drawSetupPortalScreen(apName, false);
+
+  wifiManager.setConfigPortalBlocking(false);
+  wifiManager.startConfigPortal(apName.c_str());
+
+  bool portalCancelled = false;
+  runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
+
+  wifiManager.setConfigPortalBlocking(true);
+  otaServer.begin();
+
+  if (!portalCancelled && WiFi.status() == WL_CONNECTED)
+  {
+    saveWifiSlot(WiFi.SSID(), WiFi.psk());
+  }
+
+  tft.fillScreen(TFT_BLACK);
+  displaySSIDAndWhen();
+  drawStaticBackgroundImage();
+  drawWhere(isArrived);
+  if (gWeatherEnabled)
+  {
+    drawWeatherBadge();
+  }
+  lastInteractionMillis = millis();
+  lastBacklightBoostMs = millis();
 }
 
 
@@ -3231,7 +3320,6 @@ void loop()
     lastBacklightBoostMs = millis();
   }
 
-  // Auto-hide the clock mode pill after 2.5 seconds
   if (isClockModePillVisible && (millis() - clockModePillShownMs >= CLOCK_MODE_PILL_MS))
   {
     if (!isWeatherPopupOpen && !isBirthdayPopupOpen)
@@ -3244,7 +3332,6 @@ void loop()
     }
   }
 
-  // Auto-hide the weather forecast pill after 2.5 seconds
   if (isForecastPillVisible && (millis() - forecastPillShownMs >= 2500UL))
   {
     if (!inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen)
@@ -3257,7 +3344,6 @@ void loop()
     }
   }
 
-  // Handle web dashboard "Test Birthday Celebration" button
   if (triggerTestBirthday)
   {
     triggerTestBirthday = false;
@@ -3266,19 +3352,14 @@ void loop()
     lastInteractionMillis = millis();
     lastBacklightBoostMs = millis();
     if (inScreenSaver)
-    {
       wakeFromScreenSaver(isArrived);
-    }
     if (inDimClockMode)
-    {
       wakeFromDimClockMode(isArrived);
-    }
     updateAutoBacklight(isArrived);
     triggerBirthdayCelebration(true);
     lastRenderedSec = 0;
   }
 
-  // Handle web dashboard "Test Screensaver" button
   if (triggerTestScreensaver)
   {
     triggerTestScreensaver = false;
@@ -3289,12 +3370,11 @@ void loop()
     inDimClockMode = false;
     inScreenSaver = true;
     updateScreenSaverEyes(true);
-    lastRenderedSec = 0; // Force immediate LED clock draw on screensaver start
+    lastRenderedSec = 0;
     yield();
     return;
   }
 
-  // Handle web dashboard "Open Live ISS Tracker" button
   if (triggerOpenIssFromWeb)
   {
     triggerOpenIssFromWeb = false;
@@ -3303,13 +3383,9 @@ void loop()
     isWeatherPopupOpen = false;
     isBirthdayPopupOpen = false;
     if (inScreenSaver)
-    {
       wakeFromScreenSaver(isArrived);
-    }
     if (inDimClockMode)
-    {
       wakeFromDimClockMode(isArrived);
-    }
     updateAutoBacklight(isArrived);
     openIssTrackerScreen();
 
@@ -3323,14 +3399,13 @@ void loop()
     lastRenderedSec = 0;
   }
 
-  // Handle web dashboard "Install Cloud Update" button
   if (pendingCloudOtaUrl.length() > 0)
   {
     String url = pendingCloudOtaUrl;
     pendingCloudOtaUrl = "";
     triggerCloudOTAFromWeb(url);
   }
-  // Automatic 08:30 destination local time birthday celebration (once per year)
+
   if (gBirthdayEnabled && isBirthdayToday(rawlocal))
   {
     struct tm localTm = getActiveLocalTm(rawlocal);
@@ -3349,23 +3424,17 @@ void loop()
       lastInteractionMillis = millis();
       lastBacklightBoostMs = millis();
       if (inScreenSaver)
-      {
         wakeFromScreenSaver(isArrived);
-      }
       if (inDimClockMode)
-      {
         wakeFromDimClockMode(isArrived);
-      }
       updateAutoBacklight(isArrived);
       triggerBirthdayCelebration(true);
       lastRenderedSec = 0;
     }
   }
 
-  // Smoothly update PWM backlight & clock-only dim mode every loop tick (~40 Hz)
   updateAutoBacklight(isArrived);
 
-  // Refresh destination weather every 30 minutes (even while screensaver or dim clock is active)
   if (gWeatherEnabled && (millis() - lastWeatherFetchMs >= WEATHER_INTERVAL_MS))
   {
     lastWeatherFetchMs = millis();
@@ -3374,32 +3443,28 @@ void loop()
     {
       drawWeatherBadge();
     }
-  }
-
-  if (inScreenSaver)
+  }  if (inScreenSaver)
   {
     if (freshTap)
     {
-      // Tapping the 7-segment LED clock in the night sky cycles clock modes
       if (ty <= 78)
       {
         cycleCountdownClockMode(isArrived);
-        lastRenderedSec = 0; // Force immediate clock redraw below
+        lastRenderedSec = 0;
       }
       else if (handleScreenSaverTap())
       {
         isClockModePillVisible = false;
         isForecastPillVisible = false;
-        tone(AZTOUCH_BEEPER, 1047, 50);
+        playBeep(1047, 50);
         wakeFromScreenSaver(isArrived);
         lastRenderedSec = 0;
       }
       else
       {
-        // Cute startled "bloop" chirp when crab ducks into its shell
-        tone(AZTOUCH_BEEPER, 520, 45);
+        playBeep(520, 45);
         delay(50);
-        tone(AZTOUCH_BEEPER, 330, 70);
+        playBeep(330, 70);
         updateScreenSaverEyes(false);
         yield();
         return;
@@ -3411,7 +3476,6 @@ void loop()
     }
   }
 
-  // Wake from clock-only dim mode on any tap, absorbing the wake-up tap
   if (inDimClockMode && freshTap)
   {
     isClockModePillVisible = false;
@@ -3421,7 +3485,6 @@ void loop()
     freshTap = false;
   }
 
-  // Close birthday popup on any tap or automatically after 20 seconds
   if (isBirthdayPopupOpen)
   {
     if (freshTap || (millis() - birthdayPopupOpenedMs >= 20000UL))
@@ -3432,22 +3495,31 @@ void loop()
     }
   }
 
-  // Auto-close weather detail popup after 15 seconds
   if (isWeatherPopupOpen && (millis() - weatherPopupOpenedMs >= 15000UL))
   {
     closeWeatherDetailPopup(isArrived);
     lastRenderedSec = 0;
   }
+
   // Top bar touch handling:
-  // 1. Top-right gear icon zone (x >= 255, y <= 40) opens setup
-  // 2. On your birthday, tapping the top bar replays the celebration
+  // 1. Top-left Wi-Fi bars (x <= 36) open Wi-Fi setup directly
+  // 2. Top-right gear icon (x >= 255) opens Settings
+  // 3. On your birthday, tapping the middle of the top bar replays the celebration
   if (freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen && ty <= 40)
   {
-    if (tx >= 255)
+    if (tx <= 36)
     {
       isClockModePillVisible = false;
       isForecastPillVisible = false;
-      tone(AZTOUCH_BEEPER, 880, 60);
+      openWifiSetupDirect(isArrived);
+      lastRenderedSec = 0;
+      return;
+    }
+    else if (tx >= 255)
+    {
+      isClockModePillVisible = false;
+      isForecastPillVisible = false;
+      playBeep(880, 60);
       openInAppSetup();
       lastRenderedSec = 0;
       return;
@@ -3486,13 +3558,11 @@ void loop()
     {
       hideClockModePill();
     }
-    tone(AZTOUCH_BEEPER, 880, 45);
+    playBeep(880, 45);
     lastRenderedSec = 0;
     freshTap = false;
   }
 
-  // Main countdown area touch handling:
-  // Cycles between Time Left (before arrival), Destination local time, and UK local time
   if (freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen &&
       ty >= COUNTDOWN_Y && ty <= (COUNTDOWN_Y + COUNTDOWN_H))
   {
@@ -3517,13 +3587,9 @@ void loop()
         isWeatherPopupOpen = false;
         isBirthdayPopupOpen = false;
         if (inDimClockMode)
-        {
           wakeFromDimClockMode(true);
-        }
         else if (inScreenSaver)
-        {
           wakeFromScreenSaver(true);
-        }
         else
         {
           drawWhere(true);
@@ -3565,3 +3631,4 @@ void loop()
 
   delay(25);
 }
+
