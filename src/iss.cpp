@@ -46,10 +46,7 @@ struct IssTelemetry
 };
 
 static IssTelemetry gIss;
-static constexpr int TRAIL_MAX = 18;
-static float trailLat[TRAIL_MAX];
-static float trailLon[TRAIL_MAX];
-static int trailCount = 0;
+
 
 static String parseJsonStr(const String &json, const String &key)
 {
@@ -152,6 +149,14 @@ static bool isIssInSunlight(float issLatDeg, float issLonDeg, time_t nowUtc)
   return (psiDeg < 110.0f);
 }
 
+static constexpr int TRAIL_MAX = 140;           // 140 points x 30s = 70 mins (~3/4 of one orbit, never overlaps)
+static constexpr unsigned long TRAIL_STEP_MS = 30000UL;
+static constexpr unsigned long TRAIL_MAX_AGE_MS = 4200000UL; // 70 minutes
+static float trailLat[TRAIL_MAX];
+static float trailLon[TRAIL_MAX];
+static unsigned long trailMs[TRAIL_MAX];
+static int trailCount = 0;
+
 static bool applyIssCoords(float lat, float lon, float alt, float vel, const String &apiVis)
 {
   gIss.lat = lat;
@@ -170,21 +175,47 @@ static bool applyIssCoords(float lat, float lon, float alt, float vel, const Str
   }
   gIss.valid = true;
 
-  if (trailCount < TRAIL_MAX)
+  unsigned long now = millis();
+
+  // Prune points older than 70 minutes so the trail never wraps over a previous orbit
+  int dropCount = 0;
+  while (dropCount < trailCount && (now - trailMs[dropCount] > TRAIL_MAX_AGE_MS))
   {
-    trailLat[trailCount] = lat;
-    trailLon[trailCount] = lon;
-    trailCount++;
+    dropCount++;
   }
-  else
+  if (dropCount > 0)
   {
-    for (int i = 1; i < TRAIL_MAX; i++)
+    for (int i = dropCount; i < trailCount; i++)
     {
-      trailLat[i - 1] = trailLat[i];
-      trailLon[i - 1] = trailLon[i];
+      trailLat[i - dropCount] = trailLat[i];
+      trailLon[i - dropCount] = trailLon[i];
+      trailMs[i - dropCount] = trailMs[i];
     }
-    trailLat[TRAIL_MAX - 1] = lat;
-    trailLon[TRAIL_MAX - 1] = lon;
+    trailCount -= dropCount;
+  }
+
+  // Record a new breadcrumb every 30s (live tip still connects smoothly every 10s)
+  if (trailCount == 0 || (now - trailMs[trailCount - 1] >= TRAIL_STEP_MS))
+  {
+    if (trailCount < TRAIL_MAX)
+    {
+      trailLat[trailCount] = lat;
+      trailLon[trailCount] = lon;
+      trailMs[trailCount] = now;
+      trailCount++;
+    }
+    else
+    {
+      for (int i = 1; i < TRAIL_MAX; i++)
+      {
+        trailLat[i - 1] = trailLat[i];
+        trailLon[i - 1] = trailLon[i];
+        trailMs[i - 1] = trailMs[i];
+      }
+      trailLat[TRAIL_MAX - 1] = lat;
+      trailLon[TRAIL_MAX - 1] = lon;
+      trailMs[TRAIL_MAX - 1] = now;
+    }
   }
 
   if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)
@@ -297,10 +328,10 @@ static bool fetchIssLive()
   return false;
 }
 
-
 // ============================================================================
 // Non-Blocking Core 0 Background Fetcher (keeps UI & Touch 100% instant)
 // ============================================================================
+static portMUX_TYPE gIssMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool gIssTaskActive = false;
 static volatile bool gIssTaskShouldRun = false;
 static volatile bool gIssNeedsRedraw = false;
@@ -494,6 +525,11 @@ static void drawWorldContinents(int16_t mx, int16_t my, int16_t mw, int16_t mh)
 
 static void renderIssScreen(bool focusAbroad)
 {
+  // Snapshot telemetry safely so Core 0 never mutates Strings mid-draw
+  taskENTER_CRITICAL(&gIssMux);
+  IssTelemetry snap = gIss;
+  taskEXIT_CRITICAL(&gIssMux);
+
   const int16_t mapX = 10;
   const int16_t mapY = 34;
   const int16_t mapW = 300;
@@ -520,21 +556,54 @@ static void renderIssScreen(bool focusAbroad)
     tft.fillCircle(ax, ay, 3, TFT_GOLD);
   }
 
-  if (gIss.valid)
+  if (snap.valid)
   {
+    auto drawOrbitSeg = [&](int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t col) {
+      if (abs(x1 - x0) < 150)
+      {
+        tft.drawLine(x0, y0, x1, y1, col);
+      }
+      else
+      {
+        int16_t midY = (y0 + y1) / 2;
+        if (x0 > x1)
+        {
+          tft.drawLine(x0, y0, mapX + mapW - 3, midY, col);
+          tft.drawLine(mapX + 2, midY, x1, y1, col);
+        }
+        else
+        {
+          tft.drawLine(x0, y0, mapX + 2, midY, col);
+          tft.drawLine(mapX + mapW - 3, midY, x1, y1, col);
+        }
+      }
+    };
+
     for (int i = 1; i < trailCount; i++)
     {
       int16_t x0, y0, x1, y1;
       latLonToMapXY(trailLat[i - 1], trailLon[i - 1], mapX, mapY, mapW, mapH, x0, y0);
       latLonToMapXY(trailLat[i], trailLon[i], mapX, mapY, mapW, mapH, x1, y1);
-      if (abs(x1 - x0) < 120)
+
+      uint8_t alpha = (uint8_t)map(i, 1, max(2, trailCount), 45, 220);
+      uint16_t segCol = tft.alphaBlend(alpha, ISS_ACCENT, ISS_CARD_ALT);
+      drawOrbitSeg(x0, y0, x1, y1, segCol);
+
+      if (i % 10 == 0)
       {
-        tft.drawLine(x0, y0, x1, y1, ISS_ACCENT_DK);
+        tft.drawPixel(x1, y1, segCol);
       }
     }
 
     int16_t ix, iy;
-    latLonToMapXY(gIss.lat, gIss.lon, mapX, mapY, mapW, mapH, ix, iy);
+    latLonToMapXY(snap.lat, snap.lon, mapX, mapY, mapW, mapH, ix, iy);
+
+    if (trailCount > 0)
+    {
+      int16_t lastX, lastY;
+      latLonToMapXY(trailLat[trailCount - 1], trailLon[trailCount - 1], mapX, mapY, mapW, mapH, lastX, lastY);
+      drawOrbitSeg(lastX, lastY, ix, iy, ISS_ACCENT);
+    }
 
     if (focusAbroad && hasCachedCoords)
       tft.drawLine(ix, iy, ax, ay, TFT_GOLD);
@@ -559,10 +628,11 @@ static void renderIssScreen(bool focusAbroad)
     tft.drawString(String(gWhere), mapX + 58, mapY + 5, 1);
   }
 
+  // Clear entire telemetry card cleanly before drawing text
   tft.fillRoundRect(10, 131, 300, 53, 7, ISS_CARD);
   tft.drawRoundRect(10, 131, 300, 53, 7, ISS_BORDER);
 
-  if (!gIss.valid)
+  if (!snap.valid)
   {
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(ISS_ACCENT, ISS_CARD);
@@ -571,24 +641,23 @@ static void renderIssScreen(bool focusAbroad)
     return;
   }
 
-  float homeDistKm = calcDistanceKm(HOME_LAT, HOME_LON, gIss.lat, gIss.lon);
-  float abroadDistKm = hasCachedCoords ? calcDistanceKm(cachedLat, cachedLon, gIss.lat, gIss.lon) : 0.0f;
+  float homeDistKm = calcDistanceKm(HOME_LAT, HOME_LON, snap.lat, snap.lon);
+  float abroadDistKm = hasCachedCoords ? calcDistanceKm(cachedLat, cachedLon, snap.lat, snap.lon) : 0.0f;
 
   float obsLat = (focusAbroad && hasCachedCoords) ? cachedLat : HOME_LAT;
   float obsLon = (focusAbroad && hasCachedCoords) ? cachedLon : HOME_LON;
   float azDeg = 0.0f, elDeg = 0.0f;
   String compassDir = "N";
-  calcAzimuthElevation(obsLat, obsLon, gIss.lat, gIss.lon, gIss.altKm, azDeg, elDeg, compassDir);
+  calcAzimuthElevation(obsLat, obsLon, snap.lat, snap.lon, snap.altKm, azDeg, elDeg, compassDir);
 
   int azRounded = ((int)roundf(azDeg)) % 360;
   int elRounded = (int)roundf(elDeg);
   bool aboveHorizon = (elRounded > 0);
-  bool issSunlit = (gIss.visibility == "daylight");
+  bool issSunlit = (snap.visibility == "daylight");
   float obsSunEl = calcSunElevationDeg(obsLat, obsLon, time(nullptr));
   bool skyDark = (obsSunEl <= -6.0f);
   bool trulyVisible = (aboveHorizon && issSunlit && skyDark);
 
-  // Draw Visibility Status Badge in top-right corner of the map
   String visLabel = "Not Visible";
   uint16_t pillBg = ISS_CARD;
   uint16_t pillBorder = ISS_BORDER;
@@ -597,14 +666,14 @@ static void renderIssScreen(bool focusAbroad)
   if (trulyVisible)
   {
     visLabel = "VISIBLE NOW!";
-    pillBg = 0x0386;      // Deep emerald fill
+    pillBg = 0x0386;
     pillBorder = ISS_SUCCESS;
     pillText = TFT_WHITE;
   }
   else if (aboveHorizon && issSunlit && !skyDark)
   {
     visLabel = "Too Bright";
-    pillBg = 0x4200;      // Warm amber fill
+    pillBg = 0x4200;
     pillBorder = TFT_GOLD;
     pillText = TFT_GOLD;
   }
@@ -628,12 +697,12 @@ static void renderIssScreen(bool focusAbroad)
   tft.setTextDatum(TL_DATUM);
 
   String elSign = (elRounded > 0) ? "+" : "";
-  String prefix = "Compass: " + String(azRounded);
+  String prefix = "Dir " + String(azRounded);
   String suffix = " (" + compassDir + ") " + elSign + String(elRounded);
 
   uint16_t lookCol = trulyVisible ? ISS_SUCCESS : (aboveHorizon ? TFT_GOLD : ISS_ACCENT);
 
-  // Row 1 Right: "Look 338° (NNW) -18°" with crisp degree circles
+  // Row 1 Right: "Dir 338° (NNW) -18°" with crisp degree circles (plenty of clearance from left)
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(lookCol, ISS_CARD);
   int sufW = tft.textWidth(suffix, 2);
@@ -646,11 +715,11 @@ static void renderIssScreen(bool focusAbroad)
   tft.drawString(suffix, sufX, 136, 2);
   tft.drawCircle(300, 139, 2, lookCol);
 
-  // Row 1 Left: Region (shortened so it never overlaps Look readout)
+  // Row 1 Left: Region
   tft.setTextColor(ISS_TEXT_MUTED, ISS_CARD);
   tft.drawString("Over:", 16, 136, 2);
   tft.setTextColor(TFT_WHITE, ISS_CARD);
-  String regShort = gIss.overRegion;
+  String regShort = snap.overRegion;
   if (regShort == "North America") regShort = "N. America";
   else if (regShort == "South America") regShort = "S. America";
   else if (regShort == "Atlantic Ocean") regShort = "Atlantic";
@@ -676,7 +745,7 @@ static void renderIssScreen(bool focusAbroad)
   {
     tft.setTextDatum(TR_DATUM);
     tft.setTextColor(ISS_TEXT_MUTED, ISS_CARD);
-    tft.drawString("Alt: " + String((int)roundf(gIss.altKm)) + "km", 302, 158, 2);
+    tft.drawString("Alt: " + String((int)roundf(snap.altKm)) + "km", 302, 158, 2);
   }
 
   tft.setTextDatum(TL_DATUM);

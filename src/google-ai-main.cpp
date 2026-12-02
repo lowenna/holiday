@@ -33,6 +33,7 @@
  ones for now can be at
 
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/google-ai-main.cpp
+ https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/iss.cpp
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/weather.cpp
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/audio.cpp
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/eyes.cpp
@@ -41,6 +42,7 @@
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/platformio.ini
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/ota_updater.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/otawebpage.h
+ https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/iss.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/audio.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/FreeSans7pt7b.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/fw_version.h
