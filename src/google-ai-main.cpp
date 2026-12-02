@@ -1277,8 +1277,8 @@ void drawToggleTile(int16_t tileX, int16_t tileY, int16_t tileW, const char *lab
   tft.fillRoundRect(tileX, tileY, tileW, tileH, 8, UI_CARD);
   tft.drawRoundRect(tileX, tileY, tileW, tileH, 8, cardBorder);
 
-  int16_t topPad = (tileH > 50) ? 11 : 5;
-  int16_t subY   = tileY + tileH - 19;
+  int16_t topPad = (tileH > 50) ? 7 : 5;
+  int16_t subY   = tileY + tileH - 17;
 
   // Feature title (top-left)
   tft.setFreeFont(nullptr);
@@ -1406,6 +1406,7 @@ void showWebUpdateInfoScreen(bool mdnsOk)
 }
 
 
+
 void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
                           int16_t row1Y, int16_t row2Y, int16_t tileH,
                           int16_t wifiX, int16_t wifiW,
@@ -1422,14 +1423,44 @@ void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
   tft.setTextDatum(MR_DATUM);
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
   tft.drawString("v" + String(FW_VERSION), SCREEN_W - 10, 14, 2);
+
+  // Network info bar right underneath the header (y = 33..59) in crisp Font 2
+  const int16_t netY = 33;
+  const int16_t netH = 26;
+  tft.fillRoundRect(10, netY, SCREEN_W - 20, netH, 6, UI_CARD_ALT);
+  tft.drawRoundRect(10, netY, SCREEN_W - 20, netH, 6, UI_BORDER);
+
+  bool wifiOk = (WiFi.status() == WL_CONNECTED);
+  tft.fillCircle(20, netY + (netH / 2), 3, wifiOk ? UI_SUCCESS : UI_DANGER);
+
+  String ipStr = wifiOk ? WiFi.localIP().toString() : "No IP";
+  tft.setTextDatum(MR_DATUM);
+  tft.setTextColor(UI_ACCENT, UI_CARD_ALT);
+  tft.drawString(ipStr, SCREEN_W - 18, netY + (netH / 2), 2);
+
+  String ssidStr = wifiOk ? WiFi.SSID() : "Disconnected";
+  int16_t maxSsidW = (SCREEN_W - 28) - tft.textWidth(ipStr, 2) - 24;
+  while (ssidStr.length() > 3 && tft.textWidth(ssidStr, 2) > maxSsidW)
+  {
+    ssidStr.remove(ssidStr.length() - 1);
+  }
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
+  tft.drawString(ssidStr, 29, netY + (netH / 2), 2);
   tft.setTextDatum(TL_DATUM);
 
-  // 2x2 Elevated Tall Toggle Cards (y = 36..178)
+  // Compact 2x2 Grid (y = 64..175): 3 Toggle Switches + 1 Cohesive Action Card
   drawToggleTile(col1X, row1Y, tileW, "Weather", gWeatherEnabled, "Active", "Off", false, tileH);
   drawToggleTile(col2X, row1Y, tileW, "Resort +1hr", gIslandPlusOne, "Active", "Off", false, tileH);
-
   drawToggleTile(col1X, row2Y, tileW, "Rain Units", gRainAsPercent, "Percent (%)", "Depth (mm)", true, tileH);
-  drawToggleTile(col2X, row2Y, tileW, "ISS Tracker", true, "Tap to Launch", "Tap to Launch", true, tileH);
+
+  // Row 2 Right: Subtle dark-slate "ISS Tracker" button matching "All Settings"
+  tft.fillRoundRect(col2X, row2Y, tileW, tileH, 8, UI_CARD);
+  tft.drawRoundRect(col2X, row2Y, tileW, tileH, 8, UI_ACCENT);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, UI_CARD);
+  tft.drawString("ISS Tracker", col2X + (tileW / 2), row2Y + (tileH / 2), 2);
+  tft.setTextDatum(TL_DATUM);
 
   // Subtle divider above bottom action bar
   tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
@@ -1594,12 +1625,13 @@ bool areWeConfiguring(bool mdnsOk)
   int lastSecsLeft = -1;
   bool wasTouching = true;
 
-  const int16_t col1X = 10;
+    const int16_t col1X = 10;
   const int16_t col2X = 164;
   const int16_t tileW = 146;
-  const int16_t row1Y = 36;
-  const int16_t row2Y = 111;
-  const int16_t tileH = 67;
+  const int16_t row1Y = 64;
+  const int16_t row2Y = 123;
+  const int16_t tileH = 52;
+
 
   const int16_t btnY   = 197;
   const int16_t btnH   = 34;
