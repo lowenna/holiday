@@ -2786,6 +2786,7 @@ void openInAppSetup()
 
   bool wasWeatherEnabled = gWeatherEnabled;
   bool wasIslandPlusOne = gIslandPlusOne;
+  bool wasRainAsPercent = gRainAsPercent;
 
   while (areWeConfiguring(gMdnsOk))
   {
@@ -2827,7 +2828,7 @@ void openInAppSetup()
   drawStaticBackgroundImage();
   drawWhere(false);
 
-  if (gWeatherEnabled && (!wasWeatherEnabled || gIslandPlusOne != wasIslandPlusOne))
+  if (gWeatherEnabled && (!wasWeatherEnabled || gIslandPlusOne != wasIslandPlusOne || gRainAsPercent != wasRainAsPercent))
   {
     fetchDestinationWeather();
     lastWeatherFetchMs = millis();
