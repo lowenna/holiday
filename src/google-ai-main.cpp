@@ -185,9 +185,6 @@ unsigned long birthdayPopupOpenedMs = 0;
 bool triggerTestBirthday = false;
 bool triggerTestScreensaver = false;
 String pendingCloudOtaUrl = "";
-String incomingScreenNote = "";
-String activeScreenNote = "";
-bool isNotePopupOpen = false;
 bool gUsedHttpTimeFallback = false;
 
 time_t rawhol = 0;
@@ -617,25 +614,7 @@ bool setupOTA()
     triggerOpenIssFromWeb = true;
     otaServer.send(200, "text/plain", "Opening ISS Tracker!"); });
  
-  // Push a pop-up message from phone/PC onto the display
-  otaServer.on("/sendnote", HTTP_POST, []()
-               {
-    if (otaServer.hasArg("msg"))
-    {
-      String msg = otaServer.arg("msg");
-      msg.trim();
-      if (msg.length() > 0)
-      {
-        if (msg.length() > 90)
-          msg = msg.substring(0, 90);
-        incomingScreenNote = msg;
-        otaServer.send(200, "text/plain", "Message sent to screen!");
-        return;
-      }
-    }
-    otaServer.send(400, "text/plain", "Empty message"); });
-
-  // Proxy GitHub version.json check through the ESP32 to avoid browser CORS errors
+    // Proxy GitHub version.json check through the ESP32 to avoid browser CORS errors
   otaServer.on("/checkota", HTTP_GET, []()
                {
     String json = fetchRemoteVersionJson();
@@ -2549,81 +2528,6 @@ void updateAutoBacklight(bool isArrived)
     ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel);
   }
 }
-void drawScreenNotePopup(const String &noteText)
-{
-  const int16_t popW = 292;
-  const int16_t popH = 152;
-  const int16_t popX = (SCREEN_W - popW) / 2;
-  const int16_t popY = 42;
-
-  // Elevated dark-slate card with sky-cyan border
-  tft.fillRoundRect(popX, popY, popW, popH, 8, UI_CARD);
-  tft.drawRoundRect(popX, popY, popW, popH, 8, UI_ACCENT);
-
-  // Header strip
-  tft.fillRoundRect(popX + 1, popY + 1, popW - 2, 26, 7, UI_CARD_ALT);
-  tft.fillRect(popX + 1, popY + 18, popW - 2, 9, UI_CARD_ALT);
-  tft.drawFastHLine(popX + 1, popY + 27, popW - 2, UI_BORDER);
-  tft.fillRoundRect(popX + 8, popY + 6, 4, 15, 2, UI_ACCENT);
-
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
-  tft.drawString("Message for You", popX + 18, popY + 14, 2);
-
-  // Word-wrap note across up to 3 centered lines
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-
-  String remaining = noteText;
-  remaining.trim();
-  const int maxChars = 32;
-  int16_t lineY = popY + 52;
-
-  for (int lineIdx = 0; lineIdx < 3 && remaining.length() > 0; lineIdx++)
-  {
-    String line;
-    if ((int)remaining.length() <= maxChars || lineIdx == 2)
-    {
-      line = remaining;
-      if ((int)line.length() > maxChars)
-      {
-        line = line.substring(0, maxChars - 3) + "...";
-      }
-      remaining = "";
-    }
-    else
-    {
-      int splitAt = remaining.lastIndexOf(' ', maxChars);
-      if (splitAt <= 0)
-        splitAt = maxChars;
-      line = remaining.substring(0, splitAt);
-      remaining = remaining.substring(splitAt);
-      remaining.trim();
-    }
-    tft.drawString(line, popX + (popW / 2), lineY, 2);
-    lineY += 22;
-  }
-
-  // Footer dismiss hint
-  tft.drawFastHLine(popX + 12, popY + popH - 22, popW - 24, UI_BORDER);
-  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Tap anywhere to dismiss", popX + (popW / 2), popY + popH - 11, 1);
-  tft.setTextDatum(TL_DATUM);
-}
-
-void closeScreenNotePopup(bool isArrived)
-{
-  isNotePopupOpen = false;
-  activeScreenNote = "";
-  tft.fillScreen(TFT_BLACK);
-  displaySSIDAndWhen();
-  drawStaticBackgroundImage();
-  drawWhere(isArrived);
-  drawWeatherBadge();
-}
 void openInAppSetup()
 {
   tone(AZTOUCH_BEEPER, 880, 60);
@@ -3221,7 +3125,7 @@ void loop()
   // Auto-hide the clock mode pill after 2.5 seconds
   if (isClockModePillVisible && (millis() - clockModePillShownMs >= CLOCK_MODE_PILL_MS))
   {
-    if (!isWeatherPopupOpen && !isBirthdayPopupOpen && !isNotePopupOpen)
+    if (!isWeatherPopupOpen && !isBirthdayPopupOpen)
     {
       hideClockModePill();
     }
@@ -3234,7 +3138,7 @@ void loop()
   // Auto-hide the weather forecast pill after 2.5 seconds
   if (isForecastPillVisible && (millis() - forecastPillShownMs >= 2500UL))
   {
-    if (!inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen && !isNotePopupOpen)
+    if (!inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen)
     {
       hideForecastPill();
     }
@@ -3273,7 +3177,6 @@ void loop()
     isForecastPillVisible = false;
     isWeatherPopupOpen = false;
     isBirthdayPopupOpen = false;
-    isNotePopupOpen = false;
     inDimClockMode = false;
     inScreenSaver = true;
     updateScreenSaverEyes(true);
@@ -3282,7 +3185,7 @@ void loop()
     return;
   }
 
-    // Handle web dashboard "Open Live ISS Tracker" button
+  // Handle web dashboard "Open Live ISS Tracker" button
   if (triggerOpenIssFromWeb)
   {
     triggerOpenIssFromWeb = false;
@@ -3290,7 +3193,6 @@ void loop()
     isForecastPillVisible = false;
     isWeatherPopupOpen = false;
     isBirthdayPopupOpen = false;
-    isNotePopupOpen = false;
     if (inScreenSaver)
     {
       wakeFromScreenSaver(isArrived);
@@ -3319,44 +3221,6 @@ void loop()
     pendingCloudOtaUrl = "";
     triggerCloudOTAFromWeb(url);
   }
-
-  // Handle incoming pop-up note sent from phone/PC
-  if (incomingScreenNote.length() > 0)
-  {
-    activeScreenNote = incomingScreenNote;
-    incomingScreenNote = "";
-    isClockModePillVisible = false;
-    isForecastPillVisible = false;
-    lastInteractionMillis = millis();
-    lastBacklightBoostMs = millis();
-
-    if (inScreenSaver)
-    {
-      wakeFromScreenSaver(isArrived);
-    }
-    if (inDimClockMode)
-    {
-      wakeFromDimClockMode(isArrived);
-    }
-    if (isWeatherPopupOpen)
-    {
-      closeWeatherDetailPopup(isArrived);
-    }
-    if (isBirthdayPopupOpen)
-    {
-      closeBirthdayCelebration(isArrived);
-    }
-
-    updateAutoBacklight(isArrived);
-    tone(AZTOUCH_BEEPER, 880, 60);
-    delay(65);
-    tone(AZTOUCH_BEEPER, 1175, 90);
-
-    isNotePopupOpen = true;
-    drawScreenNotePopup(activeScreenNote);
-    lastRenderedSec = 0;
-  }
-
   // Automatic 08:30 destination local time birthday celebration (once per year)
   if (gBirthdayEnabled && isBirthdayToday(rawlocal))
   {
@@ -3388,6 +3252,7 @@ void loop()
       lastRenderedSec = 0;
     }
   }
+
   // Smoothly update PWM backlight & clock-only dim mode every loop tick (~40 Hz)
   updateAutoBacklight(isArrived);
 
@@ -3396,7 +3261,7 @@ void loop()
   {
     lastWeatherFetchMs = millis();
     fetchDestinationWeather();
-    if (!inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen && !isNotePopupOpen)
+    if (!inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen)
     {
       drawWeatherBadge();
     }
@@ -3458,26 +3323,16 @@ void loop()
     }
   }
 
-  // Dismiss active screen note on any tap
-  if (isNotePopupOpen && freshTap)
-  {
-    tone(AZTOUCH_BEEPER, 880, 50);
-    closeScreenNotePopup(isArrived);
-    lastRenderedSec = 0;
-    freshTap = false;
-  }
-
   // Auto-close weather detail popup after 15 seconds
   if (isWeatherPopupOpen && (millis() - weatherPopupOpenedMs >= 15000UL))
   {
     closeWeatherDetailPopup(isArrived);
     lastRenderedSec = 0;
   }
-
   // Top bar touch handling:
   // 1. Top-right gear icon zone (x >= 255, y <= 40) opens setup
   // 2. On your birthday, tapping the top bar replays the celebration
-  if (freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen && !isNotePopupOpen && ty <= 40)
+  if (freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen && ty <= 40)
   {
     if (tx >= 255)
     {
@@ -3498,7 +3353,7 @@ void loop()
     }
   }
 
-  if (gScreensaverEnabled && !inScreenSaver && !isNotePopupOpen && (millis() - lastInteractionMillis >= SCREENSAVER_TIMEOUT_MS))
+  if (gScreensaverEnabled && !inScreenSaver && (millis() - lastInteractionMillis >= SCREENSAVER_TIMEOUT_MS))
   {
     isClockModePillVisible = false;
     isForecastPillVisible = false;
@@ -3512,7 +3367,7 @@ void loop()
     return;
   }
 
-  if (freshTap && !inScreenSaver && !inDimClockMode && !isBirthdayPopupOpen && !isNotePopupOpen && handleWeatherForecastTouch(tx, ty))
+  if (freshTap && !inScreenSaver && !inDimClockMode && !isBirthdayPopupOpen && handleWeatherForecastTouch(tx, ty))
   {
     if (isWeatherPopupOpen)
     {
@@ -3529,7 +3384,7 @@ void loop()
 
   // Main countdown area touch handling:
   // Cycles between Time Left (before arrival), Destination local time, and UK local time
-  if (freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen && !isNotePopupOpen &&
+  if (freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen &&
       ty >= COUNTDOWN_Y && ty <= (COUNTDOWN_Y + COUNTDOWN_H))
   {
     cycleCountdownClockMode(isArrived);
@@ -3552,7 +3407,6 @@ void loop()
         isForecastPillVisible = false;
         isWeatherPopupOpen = false;
         isBirthdayPopupOpen = false;
-        isNotePopupOpen = false;
         if (inDimClockMode)
         {
           wakeFromDimClockMode(true);
@@ -3576,7 +3430,7 @@ void loop()
     int diffMins = (totalSecs % 3600) / 60;
     int remSecs = totalSecs % 60;
 
-    if (!isWeatherPopupOpen && !isBirthdayPopupOpen && !isNotePopupOpen)
+    if (!isWeatherPopupOpen && !isBirthdayPopupOpen)
     {
       if (inScreenSaver)
       {

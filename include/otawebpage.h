@@ -45,7 +45,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     }
     #progWrap { display: none; margin-top: 14px; background: #2c2c2e; border-radius: 8px; overflow: hidden; height: 22px; }
     #progBar { width: 0%; height: 100%; background: #00acc1; transition: width 0.2s; }
-    #otaStatus, #bdayStatus, #ssaverStatus, #noteStatus { font-size: 13px; color: #aaa; margin-top: 8px; text-align: center; }
+    #otaStatus, #bdayStatus, #ssaverStatus { font-size: 13px; color: #aaa; margin-top: 8px; text-align: center; }
     .info-row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #2c2c2e; font-size: 13px; }
     .info-row:last-child { border-bottom: none; }
     .info-k { color: #aaa; }
@@ -63,9 +63,9 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 <body>
   <div class="tabs">
     <button type="button" class="tab-btn active" data-tab="settingsTab">Settings</button>
+    <button type="button" class="tab-btn" data-tab="updateTab">Update</button>
     <button type="button" class="tab-btn" data-tab="infoTab">Device Info</button>
   </div>
-
   <div id="settingsTab" class="tab-panel active">
     <div class="card">
       <h2>Holiday Settings</h2>
@@ -100,15 +100,9 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <button type="button" class="test-btn" id="openIssBtn" style="background:#0277bd;">Open Live ISS Tracker</button>
       <div id="issStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
     </div>
+  </div>
 
-    <div class="card">
-      <h2>Send Note to Display</h2>
-      <p style="font-size:13px;color:#aaa;margin:0 0 10px 0">Pop up a message on the screen right now:</p>
-      <input type="text" id="noteText" maxlength="90" placeholder="e.g. Don't forget passports!">
-      <button type="button" id="sendNoteBtn" style="margin-top:12px;">Send to Screen</button>
-      <div id="noteStatus"></div>
-    </div>
-
+  <div id="updateTab" class="tab-panel">
     <div class="card">
       <h2>Software Update</h2>
       <p style="font-size:13px;color:#aaa;margin:0 0 6px 0">Device: <b id="devHost">...</b></p>
@@ -295,17 +289,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     document.getElementById('autoRefreshChk').addEventListener('change', function() {
       if (this.checked) loadSysInfo(true);
       syncAutoRefresh();
-    });
-    document.getElementById('sendNoteBtn').addEventListener('click', function() {
-      const inp = document.getElementById('noteText');
-      const nStatus = document.getElementById('noteStatus');
-      const msg = inp.value.trim();
-      if (!msg) { nStatus.style.color = '#ff8a80'; nStatus.textContent = 'Type a short message first.'; return; }
-      nStatus.style.color = '#aaa'; nStatus.textContent = 'Sending to display...';
-      fetch('/sendnote?msg=' + encodeURIComponent(msg), { method: 'POST' })
-        .then(function(r) { return r.text(); })
-        .then(function(txt) { nStatus.style.color = '#69f0ae'; nStatus.textContent = txt; inp.value = ''; })
-        .catch(function() { nStatus.style.color = '#ff8a80'; nStatus.textContent = 'Could not send note.'; });
     });
 
     document.getElementById('checkGhBtn').addEventListener('click', function() {
