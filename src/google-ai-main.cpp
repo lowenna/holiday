@@ -14,6 +14,7 @@
 #include <WiFiClientSecure.h>
 #include <sys/time.h>
 #include "audio.h"
+#include "iss.h"
 #include "maldives.h" // Hexdump of 320x240 JPG background
 #include "NotoSansBold36.h"
 #include "fw_version.h"
@@ -608,6 +609,12 @@ bool setupOTA()
     triggerTestScreensaver = true;
     otaServer.send(200, "text/plain", "Screensaver triggered!"); });
 
+  // Open Live ISS Tracker on the display from the web dashboard
+  otaServer.on("/openiss", HTTP_POST, []()
+               {
+    triggerOpenIssFromWeb = true;
+    otaServer.send(200, "text/plain", "Opening ISS Tracker!"); });
+ 
   // Push a pop-up message from phone/PC onto the display
   otaServer.on("/sendnote", HTTP_POST, []()
                {
@@ -1259,31 +1266,34 @@ void drawModernButton(int16_t x, int16_t y, int16_t w, int16_t h,
   tft.drawString(label, x + (w / 2), y + (h / 2), 2);
   tft.setTextDatum(TL_DATUM);
 }
-void drawToggleTile(int16_t tileX, int16_t tileY, int16_t tileW, const char *label, bool isEnabled,
-                    const char *onText = "Active", const char *offText = "Off", bool isModeSelector = false)
-{
-  const int16_t tileH = 44;
 
+void drawToggleTile(int16_t tileX, int16_t tileY, int16_t tileW, const char *label, bool isEnabled,
+                    const char *onText = "Active", const char *offText = "Off", bool isModeSelector = false,
+                    int16_t tileH = 44)
+{
   uint16_t cardBorder = isModeSelector ? UI_ACCENT_DK : (isEnabled ? UI_SUCCESS_DK : UI_BORDER);
   tft.fillRoundRect(tileX, tileY, tileW, tileH, 8, UI_CARD);
   tft.drawRoundRect(tileX, tileY, tileW, tileH, 8, cardBorder);
+
+  int16_t topPad = (tileH > 50) ? 11 : 5;
+  int16_t subY   = tileY + tileH - 19;
 
   // Feature title (top-left)
   tft.setFreeFont(nullptr);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString(label, tileX + 10, tileY + 5, 2);
+  tft.drawString(label, tileX + 10, tileY + topPad, 2);
 
   // State sub-label (bottom-left)
   uint16_t stateCol = isModeSelector ? UI_ACCENT : (isEnabled ? UI_SUCCESS : UI_TEXT_MUTED);
   tft.setTextColor(stateCol, UI_CARD);
-  tft.drawString(isEnabled ? onText : offText, tileX + 10, tileY + 24, 1);
+  tft.drawString(isEnabled ? onText : offText, tileX + 10, subY, 1);
 
   // Modern iOS-style pill toggle switch (bottom-right: 40x18)
   const int16_t swW = 40;
   const int16_t swH = 18;
   const int16_t swX = tileX + tileW - swW - 9;
-  const int16_t swY = tileY + 20;
+  const int16_t swY = tileY + tileH - swH - 6;
 
   uint16_t trackCol  = isModeSelector ? UI_ACCENT_DK : (isEnabled ? UI_SUCCESS_DK : UI_CARD_ALT);
   uint16_t trackEdge = isModeSelector ? UI_ACCENT    : (isEnabled ? UI_SUCCESS    : UI_BORDER);
@@ -1296,6 +1306,7 @@ void drawToggleTile(int16_t tileX, int16_t tileY, int16_t tileW, const char *lab
   int16_t knobX = isEnabled ? (swX + swW - knobR - 3) : (swX + knobR + 3);
   tft.fillCircle(knobX, knobY, knobR, TFT_WHITE);
 }
+
 void drawQrCodeCard(int16_t cardX, int16_t cardY, int16_t cardSize, const String &payload)
 {
   QRCode qrcode;
@@ -1326,81 +1337,6 @@ void drawQrCodeCard(int16_t cardX, int16_t cardY, int16_t cardSize, const String
   }
 }
 
-void showTouchHelpScreen()
-{
-  drawModernHeader("Touch Guide");
-
-  // Elevated dark-slate card containing the 5 interactive touch zones (y = 35..183)
-  tft.fillRoundRect(10, 35, SCREEN_W - 20, 148, 8, UI_CARD);
-  tft.drawRoundRect(10, 35, SCREEN_W - 20, 148, 8, UI_BORDER);
-
-  struct HelpRow
-  {
-    const char *zone;
-    const char *action;
-    uint16_t badgeCol;
-  };
-
-  const HelpRow rows[] = {
-      {"Settings Gear", "Open Wi-Fi & Display options", UI_SUCCESS},
-      {"Forecast Bar", "Cycle 24h & 16-day views", UI_ACCENT},
-      {"Countdown", "Cycle Left / Resort / UK time", TFT_CYAN},
-      {"Top Weather", "Open Marine & Sky details", TFT_GOLD},
-      {"Crab Screen", "Tap crab to hide, sky to wake", UI_DANGER}};
-
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-
-  int16_t rowY = 42;
-  const int16_t rowStep = 28;
-
-  for (int i = 0; i < 5; i++)
-  {
-    // Colored indicator dot on left
-    tft.fillCircle(22, rowY + 8, 4, rows[i].badgeCol);
-
-    // Zone name (bold-ish white) + offset action description
-    tft.setTextDatum(TL_DATUM);
-    tft.setTextColor(TFT_WHITE, UI_CARD);
-    tft.drawString(rows[i].zone, 33, rowY, 2);
-
-    tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-    tft.drawString(rows[i].action, 118, rowY, 2);
-
-    if (i < 4)
-    {
-      tft.drawFastHLine(20, rowY + 22, SCREEN_W - 40, UI_BORDER);
-    }
-    rowY += rowStep;
-  }
-
-  // Shared Bottom Action Bar (y = 197..231) - Right-aligned "Back" button matching subscreens
-  tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
-  const int16_t backX = 224;
-  const int16_t backY = 197;
-  const int16_t backW = 86;
-  const int16_t backH = 34;
-  drawModernButton(backX, backY, backW, backH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
-
-  bool wasTouching = true;
-  uint16_t tx, ty;
-  while (true)
-  {
-    otaServer.handleClient();
-    bool touching = getTouchPixel(tx, ty);
-    if (touching && !wasTouching)
-    {
-      if (tx >= backX && tx <= (backX + backW) && ty >= backY && ty <= (backY + backH))
-      {
-        tone(AZTOUCH_BEEPER, 880, 60);
-        break;
-      }
-    }
-    wasTouching = touching;
-    delay(25);
-  }
-}
 
 void showWebUpdateInfoScreen(bool mdnsOk)
 {
@@ -1469,13 +1405,15 @@ void showWebUpdateInfoScreen(bool mdnsOk)
 
 
 void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
-                          int16_t row1Y, int16_t row2Y, int16_t row3Y,
-                          int16_t setupX, int16_t updateX, int16_t helpX, int16_t startX,
-                          int16_t btnY, int16_t btnW, int16_t startW, int16_t btnH)
+                          int16_t row1Y, int16_t row2Y, int16_t tileH,
+                          int16_t wifiX, int16_t wifiW,
+                          int16_t webX, int16_t webW,
+                          int16_t startX, int16_t startW,
+                          int16_t btnY, int16_t btnH)
 {
   drawModernHeader("Settings & Options");
 
-  // Show current firmware version right-aligned in Font 2 (matching "Starting Up")
+  // Show current firmware version right-aligned in Font 2
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
   tft.setTextSize(1);
@@ -1484,23 +1422,19 @@ void drawConfigScreenBase(int16_t col1X, int16_t col2X, int16_t tileW,
   tft.drawString("v" + String(FW_VERSION), SCREEN_W - 10, 14, 2);
   tft.setTextDatum(TL_DATUM);
 
-  // 2x3 Elevated Toggle Cards (y = 36..180)
-  drawToggleTile(col1X, row1Y, tileW, "Screensaver", gScreensaverEnabled);
-  drawToggleTile(col2X, row1Y, tileW, "Auto-Dimmer", gDimmerEnabled);
+  // 2x2 Elevated Tall Toggle Cards (y = 36..178)
+  drawToggleTile(col1X, row1Y, tileW, "Weather", gWeatherEnabled, "Active", "Off", false, tileH);
+  drawToggleTile(col2X, row1Y, tileW, "Resort +1hr", gIslandPlusOne, "Active", "Off", false, tileH);
 
-  drawToggleTile(col1X, row2Y, tileW, "Weather", gWeatherEnabled);
-  drawToggleTile(col2X, row2Y, tileW, "Resort +1hr", gIslandPlusOne);
-
-  drawToggleTile(col1X, row3Y, tileW, "Birthday", gBirthdayEnabled);
-  drawToggleTile(col2X, row3Y, tileW, "Rain Units", gRainAsPercent, "Percent (%)", "Depth (mm)", true);
+  drawToggleTile(col1X, row2Y, tileW, "Rain Units", gRainAsPercent, "Percent (%)", "Depth (mm)", true, tileH);
+  drawToggleTile(col2X, row2Y, tileW, "ISS Tracker", true, "Tap to Launch", "Tap to Launch", true, tileH);
 
   // Subtle divider above bottom action bar
   tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
 
-  // Bottom 4-Button Action Bar (y = 197..231): Wi-Fi | Web | Help | Start (10s)
-  drawModernButton(setupX, btnY, btnW, btnH, "Wi-Fi", UI_CARD, UI_ACCENT, UI_ACCENT);
-  drawModernButton(updateX, btnY, btnW, btnH, "Web", UI_CARD, UI_ACCENT, TFT_WHITE);
-  drawModernButton(helpX, btnY, btnW, btnH, "Help", UI_CARD, UI_ACCENT, TFT_WHITE);
+  // Bottom 3-Button Action Bar (y = 197..231): Wi-Fi | All Settings | Start (10s)
+  drawModernButton(wifiX, btnY, wifiW, btnH, "Wi-Fi", UI_CARD, UI_ACCENT, UI_ACCENT);
+  drawModernButton(webX, btnY, webW, btnH, "All Settings", UI_CARD, UI_ACCENT, TFT_WHITE);
   drawModernButton(startX, btnY, startW, btnH, "Start (10s)", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
 }
 
@@ -1662,21 +1596,20 @@ bool areWeConfiguring(bool mdnsOk)
   const int16_t col2X = 164;
   const int16_t tileW = 146;
   const int16_t row1Y = 36;
-  const int16_t row2Y = 86;
-  const int16_t row3Y = 136;
-  const int16_t tileH = 44;
+  const int16_t row2Y = 111;
+  const int16_t tileH = 67;
 
-  const int16_t btnY = 197;
-  const int16_t btnH = 34;
-  const int16_t btnW = 66;
-  const int16_t startW = 87;
-  const int16_t setupX = 10;
-  const int16_t updateX = 81;
-  const int16_t helpX = 152;
-  const int16_t startX = 223;
+  const int16_t btnY   = 197;
+  const int16_t btnH   = 34;
+  const int16_t wifiX  = 10;
+  const int16_t wifiW  = 74;
+  const int16_t webX   = 91;
+  const int16_t webW   = 118;
+  const int16_t startX = 216;
+  const int16_t startW = 94;
 
-  drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, row3Y,
-                       setupX, updateX, helpX, startX, btnY, btnW, startW, btnH);
+  drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+                       wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
 
   uint16_t tx, ty;
   while ((millis() - startAt < 10000) && !triggered && !exitNow)
@@ -1693,130 +1626,88 @@ bool areWeConfiguring(bool mdnsOk)
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching)
     {
-      // Hidden Easter Egg: Tapping the firmware version in top-right opens System Monitor
+      // Hidden Easter Egg: Tapping firmware version in top-right opens System Monitor
       if (tx >= 210 && ty <= 28)
       {
         tone(AZTOUCH_BEEPER, 1319, 60);
         showSystemMonitorScreen();
-        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, row3Y,
-                             setupX, updateX, helpX, startX, btnY, btnW, startW, btnH);
+        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+                             wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
         lastSecsLeft = -1;
         wasTouching = true;
       }
-      // Row 1 Left: Screensaver
+      // Row 1 Left: Weather
       else if (tx >= col1X && tx <= (col1X + tileW) && ty >= row1Y && ty <= (row1Y + tileH))
-      {
-        gScreensaverEnabled = !gScreensaverEnabled;
-        prefs.begin("hol", false);
-        prefs.putBool("ssaver", gScreensaverEnabled);
-        prefs.end();
-
-        drawToggleTile(col1X, row1Y, tileW, "Screensaver", gScreensaverEnabled);
-        tone(AZTOUCH_BEEPER, gScreensaverEnabled ? 880 : 440, 80);
-
-        startAt = millis();
-        lastSecsLeft = -1;
-      }
-      // Row 1 Right: Auto-Dimmer
-      else if (tx >= col2X && tx <= (col2X + tileW) && ty >= row1Y && ty <= (row1Y + tileH))
-      {
-        gDimmerEnabled = !gDimmerEnabled;
-        prefs.begin("hol", false);
-        prefs.putBool("dim", gDimmerEnabled);
-        prefs.end();
-
-        drawToggleTile(col2X, row1Y, tileW, "Auto-Dimmer", gDimmerEnabled);
-        tone(AZTOUCH_BEEPER, gDimmerEnabled ? 880 : 440, 80);
-
-        startAt = millis();
-        lastSecsLeft = -1;
-      }
-      // Row 2 Left: Weather
-      else if (tx >= col1X && tx <= (col1X + tileW) && ty >= row2Y && ty <= (row2Y + tileH))
       {
         gWeatherEnabled = !gWeatherEnabled;
         prefs.begin("hol", false);
         prefs.putBool("wxen", gWeatherEnabled);
         prefs.end();
 
-        drawToggleTile(col1X, row2Y, tileW, "Weather", gWeatherEnabled);
+        drawToggleTile(col1X, row1Y, tileW, "Weather", gWeatherEnabled, "Active", "Off", false, tileH);
         tone(AZTOUCH_BEEPER, gWeatherEnabled ? 880 : 440, 80);
 
         startAt = millis();
         lastSecsLeft = -1;
       }
-      // Row 2 Right: Resort +1hr
-      else if (tx >= col2X && tx <= (col2X + tileW) && ty >= row2Y && ty <= (row2Y + tileH))
+      // Row 1 Right: Resort +1hr
+      else if (tx >= col2X && tx <= (col2X + tileW) && ty >= row1Y && ty <= (row1Y + tileH))
       {
         gIslandPlusOne = !gIslandPlusOne;
         prefs.begin("hol", false);
         prefs.putBool("isl1h", gIslandPlusOne);
         prefs.end();
 
-        drawToggleTile(col2X, row2Y, tileW, "Resort +1hr", gIslandPlusOne);
+        drawToggleTile(col2X, row1Y, tileW, "Resort +1hr", gIslandPlusOne, "Active", "Off", false, tileH);
         tone(AZTOUCH_BEEPER, gIslandPlusOne ? 880 : 440, 80);
 
         startAt = millis();
         lastSecsLeft = -1;
       }
-      // Row 3 Left: Birthday
-      else if (tx >= col1X && tx <= (col1X + tileW) && ty >= row3Y && ty <= (row3Y + tileH))
-      {
-        gBirthdayEnabled = !gBirthdayEnabled;
-        prefs.begin("hol", false);
-        prefs.putBool("bdayen", gBirthdayEnabled);
-        prefs.end();
-
-        drawToggleTile(col1X, row3Y, tileW, "Birthday", gBirthdayEnabled);
-        tone(AZTOUCH_BEEPER, gBirthdayEnabled ? 880 : 440, 80);
-
-        startAt = millis();
-        lastSecsLeft = -1;
-      }
-      // Row 3 Right: Rain Units (% vs mm)
-      else if (tx >= col2X && tx <= (col2X + tileW) && ty >= row3Y && ty <= (row3Y + tileH))
+      // Row 2 Left: Rain Units (% vs mm)
+      else if (tx >= col1X && tx <= (col1X + tileW) && ty >= row2Y && ty <= (row2Y + tileH))
       {
         gRainAsPercent = !gRainAsPercent;
         prefs.begin("hol", false);
         prefs.putBool("rainpct", gRainAsPercent);
         prefs.end();
 
-        drawToggleTile(col2X, row3Y, tileW, "Rain Units", gRainAsPercent, "Percent (%)", "Depth (mm)", true);
+        drawToggleTile(col1X, row2Y, tileW, "Rain Units", gRainAsPercent, "Percent (%)", "Depth (mm)", true, tileH);
         tone(AZTOUCH_BEEPER, gRainAsPercent ? 880 : 440, 80);
 
         startAt = millis();
         lastSecsLeft = -1;
       }
+      // Row 2 Right: Launch Live ISS Tracker
+      else if (tx >= col2X && tx <= (col2X + tileW) && ty >= row2Y && ty <= (row2Y + tileH))
+      {
+        tone(AZTOUCH_BEEPER, 1047, 60);
+        openIssTrackerScreen();
+        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+                             wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
+        startAt = millis();
+        lastSecsLeft = -1;
+        wasTouching = true;
+      }
       // Button 1: Wi-Fi
-      else if (tx >= setupX && tx <= (setupX + btnW) && ty >= btnY && ty <= (btnY + btnH))
+      else if (tx >= wifiX && tx <= (wifiX + wifiW) && ty >= btnY && ty <= (btnY + btnH))
       {
         tone(AZTOUCH_BEEPER, 880, 60);
         triggered = true;
       }
-      // Button 2: Web Setup
-      else if (tx >= updateX && tx <= (updateX + btnW) && ty >= btnY && ty <= (btnY + btnH))
+      // Button 2: All Settings (Web QR Screen)
+      else if (tx >= webX && tx <= (webX + webW) && ty >= btnY && ty <= (btnY + btnH))
       {
         tone(AZTOUCH_BEEPER, 880, 60);
         showWebUpdateInfoScreen(mdnsOk);
-        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, row3Y,
-                             setupX, updateX, helpX, startX, btnY, btnW, startW, btnH);
+        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, tileH,
+                             wifiX, wifiW, webX, webW, startX, startW, btnY, btnH);
         startAt = millis();
         lastSecsLeft = -1;
         wasTouching = true;
       }
-      // Button 3: Touch Help Guide
-      else if (tx >= helpX && tx <= (helpX + btnW) && ty >= btnY && ty <= (btnY + btnH))
-      {
-        tone(AZTOUCH_BEEPER, 880, 60);
-        showTouchHelpScreen();
-        drawConfigScreenBase(col1X, col2X, tileW, row1Y, row2Y, row3Y,
-                             setupX, updateX, helpX, startX, btnY, btnW, startW, btnH);
-        startAt = millis();
-        lastSecsLeft = -1;
-        wasTouching = true;
-      }
-      // Button 4: Start
+      // Button 3: Start
       else if (tx >= startX && tx <= (startX + startW) && ty >= btnY && ty <= (btnY + btnH))
       {
         tone(AZTOUCH_BEEPER, 880, 60);
@@ -3355,6 +3246,36 @@ void loop()
     lastRenderedSec = 0; // Force immediate LED clock draw on screensaver start
     yield();
     return;
+  }
+
+    // Handle web dashboard "Open Live ISS Tracker" button
+  if (triggerOpenIssFromWeb)
+  {
+    triggerOpenIssFromWeb = false;
+    isClockModePillVisible = false;
+    isForecastPillVisible = false;
+    isWeatherPopupOpen = false;
+    isBirthdayPopupOpen = false;
+    isNotePopupOpen = false;
+    if (inScreenSaver)
+    {
+      wakeFromScreenSaver(isArrived);
+    }
+    if (inDimClockMode)
+    {
+      wakeFromDimClockMode(isArrived);
+    }
+    updateAutoBacklight(isArrived);
+    openIssTrackerScreen();
+
+    tft.fillScreen(TFT_BLACK);
+    displaySSIDAndWhen();
+    drawStaticBackgroundImage();
+    drawWhere(isArrived);
+    drawWeatherBadge();
+    lastInteractionMillis = millis();
+    lastBacklightBoostMs = millis();
+    lastRenderedSec = 0;
   }
 
   // Handle web dashboard "Install Cloud Update" button

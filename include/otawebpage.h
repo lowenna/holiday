@@ -97,6 +97,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div id="bdayStatus"></div>
       <button type="button" class="test-btn" id="testSsaverBtn" style="background:#00695c;">Preview Screensaver</button>
       <div id="ssaverStatus"></div>
+      <button type="button" class="test-btn" id="openIssBtn" style="background:#0277bd;">Open Live ISS Tracker</button>
+      <div id="issStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
     </div>
 
     <div class="card">
@@ -342,6 +344,15 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     document.getElementById('testSsaverBtn').addEventListener('click', function() {
       const sStatus = document.getElementById('ssaverStatus'); sStatus.textContent = 'Starting hermit crab screensaver...';
       fetch('/testssaver', { method: 'POST' }).then(function(r) { return r.text(); }).then(function(txt) { sStatus.textContent = txt; }).catch(function() { sStatus.textContent = 'Triggered!'; });
+    });
+
+    document.getElementById('openIssBtn').addEventListener('click', function() {
+      const st = document.getElementById('issStatus');
+      st.textContent = 'Opening ISS Tracker on screen...';
+      fetch('/openiss', { method: 'POST' })
+        .then(function(r) { return r.text(); })
+        .then(function(txt) { st.textContent = txt; })
+        .catch(function() { st.textContent = 'Triggered!'; });
     });
 
     const fwInput = document.getElementById('fwFile'), statusEl = document.getElementById('otaStatus'), progWrap = document.getElementById('progWrap'), progBar = document.getElementById('progBar');
