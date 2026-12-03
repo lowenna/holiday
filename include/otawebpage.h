@@ -8,28 +8,33 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Holiday Countdown</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #111; color: #eee; margin: 0; padding: 16px; }
-    .tabs { display: flex; max-width: 420px; margin: 0 auto 16px auto; background: #1c1c1e; padding: 4px; border-radius: 10px; border: 1px solid #2c2c2e; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #111; color: #eee; margin: 0; padding: 14px; }
+    .tabs { display: flex; max-width: 420px; margin: 0 auto 14px auto; background: #1c1c1e; padding: 4px; border-radius: 10px; border: 1px solid #2c2c2e; }
     .tab-btn { flex: 1; margin: 0; padding: 10px; background: transparent; color: #aaa; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; }
     .tab-btn.active { background: #00acc1; color: #fff; }
     .tab-btn:hover:not(.active) { background: #2c2c2e; color: #fff; }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
-    .card { background: #1c1c1e; max-width: 420px; margin: 0 auto 18px auto; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
-    h2 { color: #4dd0e1; margin: 0 0 14px 0; font-size: 20px; }
+    .card { background: #1c1c1e; max-width: 420px; margin: 0 auto 12px auto; padding: 16px 18px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.45); border: 1px solid #28282b; }
+    .save-card { padding: 12px 18px; }
+    h2 { color: #4dd0e1; margin: 0 0 10px 0; font-size: 15px; text-transform: uppercase; letter-spacing: 0.7px; }
     h3 { color: #4dd0e1; margin: 18px 0 8px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.6px; }
-    label.field { display: block; text-align: left; font-size: 13px; color: #aaa; margin: 12px 0 4px 0; }
+    label.field { display: block; text-align: left; font-size: 12px; color: #aaa; margin: 10px 0 4px 0; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .row-2 .field { margin-top: 0; }
     input[type=text], input[type=date], input[type=time] {
-      width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px;
-      border: 1px solid #333; background: #2c2c2e; color: #fff; font-size: 16px;
+      width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px;
+      border: 1px solid #333; background: #2c2c2e; color: #fff; font-size: 15px;
     }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; text-align: left; }
-    .chk { background: #2c2c2e; padding: 10px 12px; border-radius: 8px; display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
-    input[type=checkbox] { width: 18px; height: 18px; accent-color: #00acc1; }
-    button { width: 100%; margin-top: 18px; background: #00acc1; color: #fff; border: none; padding: 12px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; }
+    .chk { background: #2c2c2e; padding: 9px 10px; border-radius: 8px; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+    input[type=checkbox] { width: 17px; height: 17px; accent-color: #00acc1; flex-shrink: 0; }
+    button { width: 100%; margin-top: 14px; background: #00acc1; color: #fff; border: none; padding: 11px; font-size: 15px; font-weight: bold; border-radius: 8px; cursor: pointer; }
     button:hover { background: #00838f; }
-    .test-btn { background: #6a1b9a; margin-top: 10px; }
-    .test-btn:hover { background: #4a148c; }
+    .save-btn { margin-top: 0; background: #00acc1; font-size: 16px; padding: 12px; }
+    .test-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .test-btn { margin-top: 0; padding: 10px 8px; font-size: 13px; font-weight: 600; line-height: 1.25; }
+    .test-btn:hover { filter: brightness(0.9); }
     .ota-btn { background: #37474f; }
     .ota-btn:hover { background: #455a64; }
     input[type=file] {
@@ -45,7 +50,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     }
     #progWrap { display: none; margin-top: 14px; background: #2c2c2e; border-radius: 8px; overflow: hidden; height: 22px; }
     #progBar { width: 0%; height: 100%; background: #00acc1; transition: width 0.2s; }
-    #otaStatus, #bdayStatus, #ssaverStatus { font-size: 13px; color: #aaa; margin-top: 8px; text-align: center; }
+    #otaStatus, #testStatus { font-size: 12px; color: #aaa; margin-top: 8px; text-align: center; min-height: 16px; }
     .info-row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #2c2c2e; font-size: 13px; }
     .info-row:last-child { border-bottom: none; }
     .info-k { color: #aaa; }
@@ -67,24 +72,40 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     <button type="button" class="tab-btn" data-tab="infoTab">Device Info</button>
   </div>
   <div id="settingsTab" class="tab-panel active">
-    <div class="card">
-      <h2>Holiday Settings</h2>
-      <form method="POST" action="/save">
-        <label class="field">Home City (for ISS Tracker)</label>
-        <input type="text" id="fHomeWhere" name="homewhere" maxlength="20" required>
-
-        <label class="field">Destination</label>
+    <form method="POST" action="/save">
+      <div class="card">
+        <h2>Holiday Settings</h2>
+        <label class="field" style="margin-top:0">Destination</label>
         <input type="text" id="fWhere" name="where" maxlength="20" required>
 
-        <label class="field">Departure Date</label>
-        <input type="date" id="fDate" name="date" required>
+        <div class="row-2">
+          <div>
+            <label class="field">Departure Date</label>
+            <input type="date" id="fDate" name="date" required>
+          </div>
+          <div>
+            <label class="field">Departure Time (UK)</label>
+            <input type="time" id="fTime" name="time" required>
+          </div>
+        </div>
+      </div>
 
-        <label class="field">Departure Time (UK)</label>
-        <input type="time" id="fTime" name="time" required>
+      <div class="card">
+        <h2>You</h2>
+        <div class="row-2" style="margin-top:0">
+          <div>
+            <label class="field">Home City</label>
+            <input type="text" id="fHomeWhere" name="homewhere" maxlength="20" required>
+          </div>
+          <div>
+            <label class="field">Birthday</label>
+            <input type="date" id="fBday" name="bday">
+          </div>
+        </div>
+      </div>
 
-        <label class="field">Birthday (Day &amp; Month)</label>
-        <input type="date" id="fBday" name="bday">
-
+      <div class="card">
+        <h2>Options</h2>
         <div class="grid">
           <label class="chk"><input type="checkbox" id="cSsaver" name="ssaver" value="1">Screensaver</label>
           <label class="chk"><input type="checkbox" id="cDim" name="dim" value="1">Auto-Dim</label>
@@ -94,23 +115,28 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           <label class="chk"><input type="checkbox" id="cRainpct" name="rainpct" value="1">Rain Chance (%)</label>
           <label class="chk"><input type="checkbox" id="cSound" name="sound" value="1">Sound</label>
         </div>
+      </div>
 
-        <button type="submit">Save &amp; Restart</button>
-      </form>
-      <button type="button" class="test-btn" id="testBdayBtn">Preview Birthday Screen</button>
-      <div id="bdayStatus"></div>
-      <button type="button" class="test-btn" id="testSsaverBtn" style="background:#00695c;">Preview Screensaver</button>
-      <div id="ssaverStatus"></div>
-      <button type="button" class="test-btn" id="openIssBtn" style="background:#0277bd;">Open Live ISS Tracker</button>
-      <div id="issStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
-      <button type="button" class="test-btn" id="openPlanetsBtn" style="background:#4527a0;">Open Planets &amp; Moon</button>
-      <div id="planetsStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
+      <div class="card save-card">
+        <button type="submit" class="save-btn">Save &amp; Restart</button>
+      </div>
+    </form>
+
+    <div class="card">
+      <h2>Test &amp; Live Views</h2>
+      <div class="test-grid">
+        <button type="button" class="test-btn" id="testBdayBtn" style="background:#6a1b9a;">Preview Birthday</button>
+        <button type="button" class="test-btn" id="testSsaverBtn" style="background:#00695c;">Preview Screensaver</button>
+        <button type="button" class="test-btn" id="openIssBtn" style="background:#0277bd;">Live ISS Tracker</button>
+        <button type="button" class="test-btn" id="openPlanetsBtn" style="background:#4527a0;">Planets &amp; Moon</button>
+      </div>
+      <div id="testStatus"></div>
     </div>
   </div>
 
   <div id="updateTab" class="tab-panel">
     <div class="card">
-      <h2>Software Update</h2>
+      <h2 style="font-size:18px;text-transform:none;letter-spacing:0;">Software Update</h2>
       <p style="font-size:13px;color:#aaa;margin:0 0 6px 0">Device: <b id="devHost">...</b></p>
       <p style="font-size:13px;color:#4dd0e1;margin:0 0 14px 0">Installed: <b id="devVer">...</b></p>
 
@@ -132,7 +158,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
   <div id="infoTab" class="tab-panel">
     <div class="card">
-      <h2>Device Info</h2>
+      <h2 style="font-size:18px;text-transform:none;letter-spacing:0;">Device Info</h2>
       <div id="infoContent" style="font-size:14px;color:#aaa;">Tap to load diagnostics...</div>
       <div class="info-actions">
         <button type="button" id="refreshInfoBtn" style="background:#37474f;">Refresh</button>
@@ -206,6 +232,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('cRainpct').checked = !!d.rainpct;
             document.getElementById('cSound').checked = (d.sound !== false);
           }
+
           pushHist(hist.cpu0, d.cpu0);
           pushHist(hist.cpu1, d.cpu1);
           pushHist(hist.heap, +(d.heapFree / 1024).toFixed(1));
@@ -225,6 +252,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             'Deep Sleep', 'Brownout', 'SDIO'
           ];
           const rstTxt = resetReasons[d.resetReason] || ('Code ' + d.resetReason);
+
           box.innerHTML =
             '<h3>Dual-Core CPU &amp; Loop Timing</h3>' +
             '<div class="spark-box"><div class="spark-hdr"><span>Core 0 (Wi-Fi/TCP): <b style="color:#4dd0e1">' + d.cpu0 + '%</b></span>' +
@@ -327,34 +355,19 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         .catch(function() { ghStatus.textContent = 'Update triggered! Reloading in 15s...'; setTimeout(function() { location.reload(); }, 15000); });
     });
 
-    document.getElementById('testBdayBtn').addEventListener('click', function() {
-      const bStatus = document.getElementById('bdayStatus'); bStatus.textContent = 'Showing birthday preview on screen...';
-      fetch('/testbday', { method: 'POST' }).then(function(r) { return r.text(); }).then(function(txt) { bStatus.textContent = txt; }).catch(function() { bStatus.textContent = 'Triggered!'; });
-    });
-
-    document.getElementById('testSsaverBtn').addEventListener('click', function() {
-      const sStatus = document.getElementById('ssaverStatus'); sStatus.textContent = 'Starting hermit crab screensaver...';
-      fetch('/testssaver', { method: 'POST' }).then(function(r) { return r.text(); }).then(function(txt) { sStatus.textContent = txt; }).catch(function() { sStatus.textContent = 'Triggered!'; });
-    });
-
-    document.getElementById('openIssBtn').addEventListener('click', function() {
-      const st = document.getElementById('issStatus');
-      st.textContent = 'Opening ISS Tracker on screen...';
-      fetch('/openiss', { method: 'POST' })
+    function triggerAction(url, pendingMsg) {
+      const st = document.getElementById('testStatus');
+      st.textContent = pendingMsg;
+      fetch(url, { method: 'POST' })
         .then(function(r) { return r.text(); })
         .then(function(txt) { st.textContent = txt; })
         .catch(function() { st.textContent = 'Triggered!'; });
-    });
+    }
 
-document.getElementById('openPlanetsBtn').addEventListener('click', function() {
-  const st = document.getElementById('planetsStatus');
-  st.textContent = 'Opening Planets & Moon on screen...';
-  fetch('/openplanets', { method: 'POST' })
-    .then(function(r) { return r.text(); })
-    .then(function(txt) { st.textContent = txt; })
-    .catch(function() { st.textContent = 'Triggered!'; });
-});
-
+    document.getElementById('testBdayBtn').addEventListener('click', function() { triggerAction('/testbday', 'Showing birthday preview on screen...'); });
+    document.getElementById('testSsaverBtn').addEventListener('click', function() { triggerAction('/testssaver', 'Starting hermit crab screensaver...'); });
+    document.getElementById('openIssBtn').addEventListener('click', function() { triggerAction('/openiss', 'Opening ISS Tracker on screen...'); });
+    document.getElementById('openPlanetsBtn').addEventListener('click', function() { triggerAction('/openplanets', 'Opening Planets & Moon on screen...'); });
 
     const fwInput = document.getElementById('fwFile'), statusEl = document.getElementById('otaStatus'), progWrap = document.getElementById('progWrap'), progBar = document.getElementById('progBar');
     document.getElementById('otaForm').addEventListener('submit', function(e) {

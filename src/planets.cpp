@@ -496,7 +496,7 @@ void openPlanetsTrackerScreen()
   }
 
   drawModernButton(focusX, btnY, focusW, btnH,
-                   focusAbroad ? ("In " + String(gWhere)) : homeBtnLabel,
+                   focusAbroad ? (String(gWhere)) : homeBtnLabel,
                    PL_CARD, PL_BORDER, focusAbroad ? TFT_GOLD : PL_SUCCESS);
   drawModernButton(backX, btnY, backW, btnH, "Back", PL_ACCENT_DK, PL_ACCENT, TFT_WHITE);
 
