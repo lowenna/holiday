@@ -1526,7 +1526,7 @@ void drawWeather3WayTile(int16_t x, int16_t y, int16_t w, int16_t h)
   uint16_t borderCol = (mode == 2) ? UI_BORDER : UI_ACCENT;
   uint16_t badgeCol  = (mode == 2) ? UI_TEXT_MUTED : ((mode == 1) ? UI_ACCENT : UI_SUCCESS);
   uint16_t dropCol   = (mode == 2) ? UI_TEXT_MUTED : UI_ACCENT;
-  const char *badge  = (mode == 2) ? "OFF" : ((mode == 1) ? "%" : "mm");
+  const char *badge  = (mode == 2) ? "Off" : ((mode == 1) ? "%" : "mm");
 
   tft.fillRoundRect(x, y, w, h, 8, UI_CARD);
   tft.drawRoundRect(x, y, w, h, 8, borderCol);
@@ -1603,7 +1603,7 @@ void drawAudioToggleTile(int16_t x, int16_t y, int16_t w, int16_t h)
   tft.setTextSize(1);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(badgeCol, UI_CARD);
-  tft.drawString(gSoundEnabled ? "ON" : "OFF", cx, y + h - 9, 2);
+  tft.drawString(gSoundEnabled ? "On" : "Muted", cx, y + h - 9, 2);
   tft.setTextDatum(TL_DATUM);
 }
 void drawSystemMonitorTile(int16_t x, int16_t y, int16_t w, int16_t h)
