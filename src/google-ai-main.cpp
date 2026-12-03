@@ -2661,7 +2661,7 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
     return curY;
   };
 
-  String p1 = "1. Scan QR code or join WiFI network " + apName + " on your phone or PC.";
+  String p1 = "1. Scan QR code or join WiFi network " + apName + " on your phone or PC.";
   int16_t nextY = drawParaWithHighlight(p1, apName, 38);
 
   nextY += 8; // Matching 8px spacer between paragraphs
