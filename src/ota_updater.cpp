@@ -157,7 +157,7 @@ void checkAndPromptFirmwareUpdate()
   if (WiFi.status() != WL_CONNECTED)
     return;
 
-  Serial.printf("[OTA] Current version: %s. Checking GitHub...\n", FW_VERSION);
+  Serial.printf("[OTA] Current version: %s. Checking for updates...\n", FW_VERSION);
 
   WiFiClientSecure client;
   client.setInsecure();

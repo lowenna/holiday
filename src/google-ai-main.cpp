@@ -1375,7 +1375,7 @@ void showWebUpdateInfoScreen(bool mdnsOk)
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(TFT_WHITE, UI_BG);
 
-  String para = "Scan QR code, or browse to one of the following URLs on your PC/Phone:";
+  String para = "Scan QR, or browse to one of the following URLs on your PC/Phone:";
   int16_t curY = 38;
   String line = "";
   int start = 0;
@@ -1416,11 +1416,10 @@ void showWebUpdateInfoScreen(bool mdnsOk)
 
     tft.setTextDatum(TC_DATUM);
     tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-    tft.drawString("or", midUrlX, curY + 18, 2);
 
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(UI_ACCENT, UI_BG);
-    tft.drawString(mdnsUrl, urlX, curY + 36, 2);
+    tft.drawString(mdnsUrl, urlX, curY + 18, 2);
   }
 
   // Full-width Wi-Fi network requirement strip (y = 154..180, 26px tall)
