@@ -71,6 +71,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     <button type="button" class="tab-btn" data-tab="updateTab">Update</button>
     <button type="button" class="tab-btn" data-tab="infoTab">Device Info</button>
   </div>
+
   <div id="settingsTab" class="tab-panel active">
     <form method="POST" action="/save">
       <div class="card">
@@ -113,7 +114,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           <label class="chk"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time +1h</label>
           <label class="chk"><input type="checkbox" id="cBdayen" name="bdayen" value="1">Birthday</label>
           <label class="chk"><input type="checkbox" id="cRainpct" name="rainpct" value="1">Rain Chance (%)</label>
-          <label class="chk"><input type="checkbox" id="cSound" name="sound" value="1">Sound</label>
         </div>
       </div>
 
@@ -133,7 +133,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div id="testStatus"></div>
     </div>
   </div>
-
   <div id="updateTab" class="tab-panel">
     <div class="card">
       <h2 style="font-size:18px;text-transform:none;letter-spacing:0;">Software Update</h2>
@@ -230,7 +229,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('cIsl1h').checked = !!d.isl1h;
             document.getElementById('cBdayen').checked = !!d.bdayen;
             document.getElementById('cRainpct').checked = !!d.rainpct;
-            document.getElementById('cSound').checked = (d.sound !== false);
           }
 
           pushHist(hist.cpu0, d.cpu0);

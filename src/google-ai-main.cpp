@@ -728,7 +728,7 @@ bool setupOTA()
     prefs.putBool("isl1h", gIslandPlusOne);
     prefs.putBool("bdayen", gBirthdayEnabled);
     prefs.putBool("rainpct", gRainAsPercent);
-    prefs.putBool("sound", gSoundEnabled);
+//    prefs.putBool("sound", gSoundEnabled);
     prefs.putInt("bdaym", gBdayMonth);
     prefs.putInt("bdayd", gBdayDay);
     prefs.putInt("bdayyr", -1);
@@ -849,6 +849,9 @@ bool getTouchPixel(uint16_t &x, uint16_t &y)
 
 void playHolidayFanfare()
 {
+  if (!gSoundEnabled)
+    return;
+
   LcarsAudio::beepBoot();
   unsigned long start = millis();
   while (millis() - start < 450)
@@ -975,7 +978,9 @@ bool isBirthdayToday(time_t rawLocal)
 
 void playBirthdayTune()
 {
-  // Classic "Happy Birthday" melody (notes in Hz & durations in ms)
+  if (!gSoundEnabled)
+    return;
+
   const int notes[] = {
       262, 262, 294, 262, 349, 330,
       262, 262, 294, 262, 392, 349,
@@ -1520,65 +1525,186 @@ void drawWeather3WayTile(int16_t x, int16_t y, int16_t w, int16_t h)
   int mode = !gWeatherEnabled ? 2 : (gRainAsPercent ? 1 : 0);
   uint16_t borderCol = (mode == 2) ? UI_BORDER : UI_ACCENT;
   uint16_t badgeCol  = (mode == 2) ? UI_TEXT_MUTED : ((mode == 1) ? UI_ACCENT : UI_SUCCESS);
+  uint16_t dropCol   = (mode == 2) ? UI_TEXT_MUTED : UI_ACCENT;
   const char *badge  = (mode == 2) ? "OFF" : ((mode == 1) ? "%" : "mm");
 
   tft.fillRoundRect(x, y, w, h, 8, UI_CARD);
   tft.drawRoundRect(x, y, w, h, 8, borderCol);
 
   int16_t cx = x + (w / 2);
-  int16_t iy = y + 15;
+  int16_t tipY = y + 4;
+  int16_t bulbY = y + 17;
+  int16_t r = 6;
+
+  // Large crisp raindrop (no sun)
+  tft.fillTriangle(cx, tipY, cx - r, bulbY - 1, cx + r, bulbY - 1, dropCol);
+  tft.fillCircle(cx, bulbY, r, dropCol);
 
   if (mode == 2)
   {
-    // Dimmed sun + raindrop with red slash when Off
-    tft.fillCircle(cx - 5, iy - 1, 5, UI_TEXT_MUTED);
-    tft.fillTriangle(cx + 6, iy - 5, cx + 2, iy + 2, cx + 10, iy + 2, UI_TEXT_MUTED);
-    tft.fillCircle(cx + 6, iy + 2, 4, UI_TEXT_MUTED);
-    tft.drawLine(x + 12, y + 6, x + w - 12, y + 25, UI_DANGER);
-    tft.drawLine(x + 13, y + 6, x + w - 11, y + 25, UI_DANGER);
+    tft.drawLine(x + 14, y + 5, x + w - 14, y + 23, UI_DANGER);
+    tft.drawLine(x + 15, y + 5, x + w - 13, y + 23, UI_DANGER);
   }
   else
   {
-    // Bright gold sun with rays + vivid sky-cyan raindrop
-    int16_t sx = cx - 6;
-    int16_t sy = iy - 1;
-    tft.fillCircle(sx, sy, 5, TFT_GOLD);
-    tft.drawLine(sx, sy - 8, sx, sy - 7, TFT_GOLD);
-    tft.drawLine(sx, sy + 7, sx, sy + 8, TFT_GOLD);
-    tft.drawLine(sx - 8, sy, sx - 7, sy, TFT_GOLD);
-    tft.drawLine(sx - 6, sy - 6, sx - 5, sy - 5, TFT_GOLD);
-    tft.drawLine(sx - 6, sy + 6, sx - 5, sy + 5, TFT_GOLD);
-
-    int16_t dx = cx + 7;
-    int16_t dy = iy + 2;
-    tft.fillTriangle(dx, dy - 7, dx - 4, dy, dx + 4, dy, UI_ACCENT);
-    tft.fillCircle(dx, dy, 4, UI_ACCENT);
-    tft.drawPixel(dx - 1, dy - 1, TFT_WHITE);
+    tft.fillCircle(cx - 2, bulbY - 1, 1, TFT_WHITE);
+    tft.drawPixel(cx - 2, bulbY - 3, TFT_WHITE);
   }
 
   tft.setFreeFont(nullptr);
-  tft.setTextFont(1);
+  tft.setTextFont(2);
   tft.setTextSize(1);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(badgeCol, UI_CARD);
-  tft.drawString(badge, cx, y + h - 8, 1);
+  tft.drawString(badge, cx, y + h - 9, 2);
   tft.setTextDatum(TL_DATUM);
 }
-
-void drawSettingsIconRow(int16_t rowY, int16_t tileW, int16_t tileH, int16_t gap)
+void drawAudioToggleTile(int16_t x, int16_t y, int16_t w, int16_t h)
 {
-  const int16_t x0 = 10;
-  const int16_t x1 = x0 + (tileW + gap) * 1;
-  const int16_t x2 = x0 + (tileW + gap) * 2;
-  const int16_t x3 = x0 + (tileW + gap) * 3;
-  const int16_t x4 = x0 + (tileW + gap) * 4;
+  uint16_t borderCol = gSoundEnabled ? UI_ACCENT : UI_BORDER;
+  uint16_t badgeCol  = gSoundEnabled ? UI_SUCCESS : UI_TEXT_MUTED;
+  uint16_t spkCol    = gSoundEnabled ? TFT_WHITE : UI_TEXT_MUTED;
 
-  // 1. Wi-Fi Setup Tile (3 crisp concentric signal arcs + dot)
-  tft.fillRoundRect(x0, rowY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(x0, rowY, tileW, tileH, 8, UI_ACCENT);
+  tft.fillRoundRect(x, y, w, h, 8, UI_CARD);
+  tft.drawRoundRect(x, y, w, h, 8, borderCol);
+
+  int16_t cx = x + (w / 2);
+  int16_t cy = y + 14;
+
+  tft.fillRect(cx - 11, cy - 3, 5, 7, spkCol);
+  tft.fillTriangle(cx - 6, cy - 3, cx - 6, cy + 3, cx - 1, cy - 8, spkCol);
+  tft.fillTriangle(cx - 6, cy + 3, cx - 1, cy - 8, cx - 1, cy + 8, spkCol);
+
+  if (gSoundEnabled)
   {
-    int16_t cx = x0 + (tileW / 2);
-    int16_t by = rowY + tileH - 11;
+    for (int r = 5; r <= 11; r += 3)
+    {
+      uint16_t arcCol = (r == 8) ? TFT_WHITE : UI_ACCENT;
+      for (int deg = -42; deg <= 42; deg += 4)
+      {
+        float rad = deg * 0.01745329f;
+        int16_t px = (cx - 1) + (int16_t)roundf(cosf(rad) * r);
+        int16_t py = cy + (int16_t)roundf(sinf(rad) * r);
+        tft.drawPixel(px, py, arcCol);
+        tft.drawPixel(px + 1, py, arcCol);
+      }
+    }
+  }
+  else
+  {
+    tft.drawLine(cx + 3, cy - 4, cx + 10, cy + 4, UI_DANGER);
+    tft.drawLine(cx + 4, cy - 4, cx + 11, cy + 4, UI_DANGER);
+    tft.drawLine(cx + 3, cy + 4, cx + 10, cy - 4, UI_DANGER);
+    tft.drawLine(cx + 4, cy + 4, cx + 11, cy - 4, UI_DANGER);
+  }
+
+  tft.setFreeFont(nullptr);
+  tft.setTextFont(2);
+  tft.setTextSize(1);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(badgeCol, UI_CARD);
+  tft.drawString(gSoundEnabled ? "ON" : "OFF", cx, y + h - 9, 2);
+  tft.setTextDatum(TL_DATUM);
+}
+void drawSystemMonitorTile(int16_t x, int16_t y, int16_t w, int16_t h)
+{
+  tft.fillRoundRect(x, y, w, h, 8, UI_CARD);
+  tft.drawRoundRect(x, y, w, h, 8, UI_ACCENT);
+
+  const int16_t padX = 6, padY = 5, gap = 2;
+  const int16_t pw = (w - (padX * 2) - gap) / 2;
+  const int16_t ph = (h - (padY * 2) - gap) / 2;
+
+  const uint16_t cols[4] = {UI_ACCENT, TFT_GOLD, UI_SUCCESS, TFT_MAGENTA};
+  const int8_t waves[4][6] = {
+    {3, 7, 4, 11, 6, 9},
+    {2, 4, 9, 5, 10, 7},
+    {8, 9, 7, 10, 9, 11},
+    {4, 3, 6, 4, 8, 5}
+  };
+
+  for (int idx = 0; idx < 4; idx++)
+  {
+    int16_t bx = x + padX + (idx % 2) * (pw + gap);
+    int16_t by = y + padY + (idx / 2) * (ph + gap);
+
+    tft.fillRect(bx, by, pw, ph, UI_CARD_ALT);
+    tft.drawRect(bx, by, pw, ph, UI_BORDER);
+    tft.drawFastHLine(bx + 1, by + (ph / 2), pw - 2, 0x2104);
+    tft.drawFastVLine(bx + (pw / 2), by + 1, ph - 2, 0x2104);
+
+    for (int s = 0; s < 5; s++)
+    {
+      int16_t x0 = bx + 2 + (s * (pw - 4)) / 5;
+      int16_t x1 = bx + 2 + ((s + 1) * (pw - 4)) / 5;
+      tft.drawLine(x0, (by + ph - 2) - waves[idx][s], x1, (by + ph - 2) - waves[idx][s + 1], cols[idx]);
+    }
+  }
+}
+void drawSettingsIconRows(int16_t topRowY, int16_t botRowY, int16_t tileW, int16_t tileH, int16_t gap)
+{
+  const int16_t c0 = 10;
+  const int16_t c1 = c0 + (tileW + gap) * 1;
+  const int16_t c2 = c0 + (tileW + gap) * 2;
+  const int16_t c3 = c0 + (tileW + gap) * 3;
+
+  // Top Col 0: Rain / Weather
+  drawWeather3WayTile(c0, topRowY, tileW, tileH);
+
+  // Top Col 1: ISS Tracker
+  tft.fillRoundRect(c1, topRowY, tileW, tileH, 8, UI_CARD);
+  tft.drawRoundRect(c1, topRowY, tileW, tileH, 8, UI_ACCENT);
+  {
+    int16_t cx = c1 + (tileW / 2), cy = topRowY + (tileH / 2);
+    tft.drawFastHLine(cx - 18, cy, 37, TFT_WHITE);
+    tft.drawFastHLine(cx - 18, cy + 1, 37, TFT_WHITE);
+    tft.fillRect(cx - 16, cy - 10, 5, 8, UI_ACCENT);
+    tft.fillRect(cx - 16, cy + 3,  5, 8, UI_ACCENT);
+    tft.fillRect(cx - 9,  cy - 10, 5, 8, UI_ACCENT);
+    tft.fillRect(cx - 9,  cy + 3,  5, 8, UI_ACCENT);
+    tft.fillRect(cx + 5,  cy - 10, 5, 8, UI_ACCENT);
+    tft.fillRect(cx + 5,  cy + 3,  5, 8, UI_ACCENT);
+    tft.fillRect(cx + 12, cy - 10, 5, 8, UI_ACCENT);
+    tft.fillRect(cx + 12, cy + 3,  5, 8, UI_ACCENT);
+    tft.fillRoundRect(cx - 2, cy - 5, 5, 11, 2, TFT_GOLD);
+  }
+
+  // Top Col 2: Planets & Moon
+  tft.fillRoundRect(c2, topRowY, tileW, tileH, 8, UI_CARD);
+  tft.drawRoundRect(c2, topRowY, tileW, tileH, 8, UI_ACCENT);
+  {
+    int16_t cx = c2 + (tileW / 2) - 2, cy = topRowY + (tileH / 2) + 1;
+    tft.drawLine(cx - 15, cy + 5, cx + 15, cy - 5, UI_ACCENT);
+    tft.fillCircle(cx, cy, 8, TFT_GOLD);
+    tft.drawCircle(cx, cy, 8, 0xFD40);
+    tft.drawLine(cx - 16, cy + 6, cx + 16, cy - 4, TFT_WHITE);
+    tft.drawLine(cx - 15, cy + 7, cx + 15, cy - 3, UI_ACCENT);
+    tft.fillCircle(cx + 13, cy - 11, 3, TFT_WHITE);
+  }
+
+  // Top Col 3: Audio On/Off
+  drawAudioToggleTile(c3, topRowY, tileW, tileH);
+  // Bottom Col 0: Setup Cog
+  tft.fillRoundRect(c0, botRowY, tileW, tileH, 8, UI_CARD);
+  tft.drawRoundRect(c0, botRowY, tileW, tileH, 8, UI_ACCENT);
+  {
+    int16_t cx = c0 + (tileW / 2), cy = botRowY + (tileH / 2);
+    for (int t = 0; t < 8; t++)
+    {
+      float rad = (t * 45.0f) * 0.01745329f;
+      tft.fillCircle(cx + (int16_t)roundf(cosf(rad) * 11.5f), cy + (int16_t)roundf(sinf(rad) * 11.5f), 3, TFT_WHITE);
+    }
+    tft.fillCircle(cx, cy, 10, TFT_WHITE);
+    tft.drawCircle(cx, cy, 7, UI_ACCENT);
+    tft.fillCircle(cx, cy, 4, UI_CARD);
+    tft.drawCircle(cx, cy, 4, UI_ACCENT);
+  }
+
+  // Bottom Col 1: Wi-Fi Setup
+  tft.fillRoundRect(c1, botRowY, tileW, tileH, 8, UI_CARD);
+  tft.drawRoundRect(c1, botRowY, tileW, tileH, 8, UI_ACCENT);
+  {
+    int16_t cx = c1 + (tileW / 2), by = botRowY + tileH - 11;
     tft.fillCircle(cx, by, 2, TFT_WHITE);
     for (int r = 7; r <= 17; r += 5)
     {
@@ -1594,72 +1720,15 @@ void drawSettingsIconRow(int16_t rowY, int16_t tileW, int16_t tileH, int16_t gap
     }
   }
 
-  // 2. All Settings Tile (Bold 8-Tooth Mechanical Cog)
-  tft.fillRoundRect(x1, rowY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(x1, rowY, tileW, tileH, 8, UI_ACCENT);
-  {
-    int16_t cx = x1 + (tileW / 2);
-    int16_t cy = rowY + (tileH / 2);
-
-    for (int t = 0; t < 8; t++)
-    {
-      float rad = (t * 45.0f) * 0.01745329f;
-      int16_t tx = cx + (int16_t)roundf(cosf(rad) * 11.5f);
-      int16_t ty = cy + (int16_t)roundf(sinf(rad) * 11.5f);
-      tft.fillCircle(tx, ty, 3, TFT_WHITE);
-    }
-
-    tft.fillCircle(cx, cy, 10, TFT_WHITE);
-    tft.drawCircle(cx, cy, 7, UI_ACCENT);
-    tft.fillCircle(cx, cy, 4, UI_CARD);
-    tft.drawCircle(cx, cy, 4, UI_ACCENT);
-  }
-
-  // 3. Rain / Weather 3-Way Tile (mm / % / OFF)
-  drawWeather3WayTile(x2, rowY, tileW, tileH);
-
-  // 4. ISS Tracker Tile (Bright solar wings + gold truss)
-  tft.fillRoundRect(x3, rowY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(x3, rowY, tileW, tileH, 8, UI_ACCENT);
-  {
-    int16_t cx = x3 + (tileW / 2);
-    int16_t cy = rowY + (tileH / 2);
-    tft.drawFastHLine(cx - 18, cy, 37, TFT_WHITE);
-    tft.drawFastHLine(cx - 18, cy + 1, 37, TFT_WHITE);
-    tft.fillRect(cx - 16, cy - 10, 5, 8, UI_ACCENT);
-    tft.fillRect(cx - 16, cy + 3,  5, 8, UI_ACCENT);
-    tft.fillRect(cx - 9,  cy - 10, 5, 8, UI_ACCENT);
-    tft.fillRect(cx - 9,  cy + 3,  5, 8, UI_ACCENT);
-
-    tft.fillRect(cx + 5,  cy - 10, 5, 8, UI_ACCENT);
-    tft.fillRect(cx + 5,  cy + 3,  5, 8, UI_ACCENT);
-    tft.fillRect(cx + 12, cy - 10, 5, 8, UI_ACCENT);
-    tft.fillRect(cx + 12, cy + 3,  5, 8, UI_ACCENT);
-    tft.fillRoundRect(cx - 2, cy - 5, 5, 11, 2, TFT_GOLD);
-  }
-
-  // 5. Planets & Moon Tile (Gold Saturn + bright ring + crescent)
-  tft.fillRoundRect(x4, rowY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(x4, rowY, tileW, tileH, 8, UI_ACCENT);
-  {
-    int16_t cx = x4 + (tileW / 2) - 2;
-    int16_t cy = rowY + (tileH / 2) + 1;
-    tft.drawLine(cx - 15, cy + 5, cx + 15, cy - 5, UI_ACCENT);
-    tft.fillCircle(cx, cy, 8, TFT_GOLD);
-    tft.drawCircle(cx, cy, 8, 0xFD40);
-    tft.drawLine(cx - 16, cy + 6, cx + 16, cy - 4, TFT_WHITE);
-    tft.drawLine(cx - 15, cy + 7, cx + 15, cy - 3, UI_ACCENT);
-    tft.fillCircle(cx + 13, cy - 11, 3, TFT_WHITE);
-  }
+  // Bottom Col 2: System Monitor
+  drawSystemMonitorTile(c2, botRowY, tileW, tileH);
 }
-
 void drawConfigScreenBase(bool mdnsOk,
-                          int16_t rowY, int16_t tileW, int16_t tileH, int16_t gap,
+                          int16_t topRowY, int16_t botRowY, int16_t tileW, int16_t tileH, int16_t gap,
                           int16_t startX, int16_t startW, int16_t btnY, int16_t btnH)
 {
   drawModernHeader("Status");
 
-  // Firmware version right-aligned in header (Font 2)
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
   tft.setTextSize(1);
@@ -1667,13 +1736,7 @@ void drawConfigScreenBase(bool mdnsOk,
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
   tft.drawString("v" + String(FW_VERSION), SCREEN_W - 10, 14, 2);
 
-  // Top Two-Column Summary Card (y = 33..133, 100px tall) — 100% Font 2
-  const int16_t cardX = 10;
-  const int16_t cardY = 33;
-  const int16_t cardW = SCREEN_W - 20;
-  const int16_t cardH = 100;
-  const int16_t midX  = 148;
-
+  const int16_t cardX = 10, cardY = 33, cardW = SCREEN_W - 20, cardH = 98, midX = 148;
   tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, UI_CARD_ALT);
   tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, UI_BORDER);
   tft.drawFastVLine(midX, cardY + 8, cardH - 16, UI_BORDER);
@@ -1682,40 +1745,23 @@ void drawConfigScreenBase(bool mdnsOk,
   tft.setTextSize(1);
   tft.setTextDatum(ML_DATUM);
 
-  const int16_t r1Y = cardY + 18;
-  const int16_t r2Y = cardY + 50;
-  const int16_t r3Y = cardY + 82;
-
+  const int16_t r1Y = cardY + 18, r2Y = cardY + 49, r3Y = cardY + 80;
   auto fitStr2 = [&](String s, int16_t maxW) -> String {
     if (tft.textWidth(s, 2) <= maxW) return s;
-    while (s.length() > 3 && tft.textWidth(s + "..", 2) > maxW)
-    {
-      s.remove(s.length() - 1);
-    }
+    while (s.length() > 3 && tft.textWidth(s + "..", 2) > maxW) s.remove(s.length() - 1);
     return s + "..";
   };
-
-  // Left Column: WiFi SSID, IP Address & .local Hostname
   bool wifiOk = (WiFi.status() == WL_CONNECTED);
-  const int16_t lx = cardX + 8;
-  const int16_t lMaxW = midX - lx - 6;
+  const int16_t lx = cardX + 8, lMaxW = midX - lx - 6;
 
-  String ssidDisp = wifiOk ? ("WiFi: " + WiFi.SSID()) : "WiFi: Off";
   tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
-  tft.drawString(fitStr2(ssidDisp, lMaxW), lx, r1Y, 2);
-
-  String ipDisp = wifiOk ? WiFi.localIP().toString() : "No IP";
+  tft.drawString(fitStr2(wifiOk ? ("WiFi: " + WiFi.SSID()) : "WiFi: Off", lMaxW), lx, r1Y, 2);
   tft.setTextColor(UI_ACCENT, UI_CARD_ALT);
-  tft.drawString(fitStr2(ipDisp, lMaxW), lx, r2Y, 2);
-
-  String hostDisp = mdnsOk ? (String(otaHostname) + ".local") : "mDNS disabled";
+  tft.drawString(fitStr2(wifiOk ? WiFi.localIP().toString() : "No IP", lMaxW), lx, r2Y, 2);
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD_ALT);
-  tft.drawString(fitStr2(hostDisp, lMaxW), lx, r3Y, 2);
+  tft.drawString(fitStr2(mdnsOk ? (String(otaHostname) + ".local") : "mDNS disabled", lMaxW), lx, r3Y, 2);
 
-  // Right Column: Home Place, Destination Place & Departure Date/Time
-  const int16_t rx = midX + 8;
-  const int16_t rMaxW = (cardX + cardW) - rx - 6;
-
+  const int16_t rx = midX + 8, rMaxW = (cardX + cardW) - rx - 6;
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD_ALT);
   tft.drawString("Home:", rx, r1Y, 2);
   tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
@@ -1726,21 +1772,15 @@ void drawConfigScreenBase(bool mdnsOk,
   tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
   tft.drawString(fitStr2(String(gWhere), rMaxW - 40), rx + 40, r2Y, 2);
 
-  const char *monNames[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-  int moIdx = constrain(atoi(gMonth) - 1, 0, 11);
+  const char *monNames[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
   char whenBuf[24];
-  snprintf(whenBuf, sizeof(whenBuf), "%02d %s %s:%s", atoi(gDay), monNames[moIdx], gHour, gMins);
+  snprintf(whenBuf, sizeof(whenBuf), "%02d %s %s:%s", atoi(gDay), monNames[constrain(atoi(gMonth) - 1, 0, 11)], gHour, gMins);
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD_ALT);
   tft.drawString("When:", rx, r3Y, 2);
   tft.setTextColor(TFT_GOLD, UI_CARD_ALT);
   tft.drawString(fitStr2(String(whenBuf), rMaxW - 40), rx + 40, r3Y, 2);
 
-  // Middle Row: 5 Bold Icon Tiles (y = 140..184)
-  drawSettingsIconRow(rowY, tileW, tileH, gap);
-
-  // Bottom Divider & Clean Right-Aligned Green Start Button (y = 197..231)
-  tft.drawFastHLine(10, 190, SCREEN_W - 20, UI_BORDER);
+  drawSettingsIconRows(topRowY, botRowY, tileW, tileH, gap);
   drawModernButton(startX, btnY, startW, btnH, "Start", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
   tft.setTextDatum(TL_DATUM);
 }
@@ -1890,7 +1930,6 @@ void showSystemMonitorScreen()
       localPeakMs = elapsedMs;
   }
 }
-
 bool areWeConfiguring(bool mdnsOk)
 {
   unsigned long startAt = millis();
@@ -1898,20 +1937,13 @@ bool areWeConfiguring(bool mdnsOk)
   bool exitNow = false;
   bool wasTouching = true;
 
-  const int16_t tileW = 54;
-  const int16_t tileH = 44;
-  const int16_t gap   = 7; // (54 * 5) + (7 * 4) = 298px centered across 300px
-  const int16_t rowY  = 140;
+  const int16_t tileW = 54, tileH = 44, gap = 7;
+  const int16_t topRowY = 138, botRowY = 188;
+  const int16_t startX = 193, startW = 115, btnY = 191, btnH = 38;
 
-  const int16_t startX = 216;
-  const int16_t startW = 94;
-  const int16_t btnY   = 197;
-  const int16_t btnH   = 34;
-
-  drawConfigScreenBase(mdnsOk, rowY, tileW, tileH, gap, startX, startW, btnY, btnH);
+  drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
 
   uint16_t tx, ty;
-  // Silent 2-minute (120,000 ms) timeout before automatically starting
   while ((millis() - startAt < 120000UL) && !triggered && !exitNow)
   {
     otaServer.handleClient();
@@ -1920,95 +1952,95 @@ bool areWeConfiguring(bool mdnsOk)
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching)
     {
-      // Hidden Easter Egg: Tapping firmware version in top-right opens System Monitor
-      if (tx >= 210 && ty <= 28)
+      if (ty >= topRowY && ty <= (topRowY + tileH))
       {
-        playBeep(1319, 60);
-        showSystemMonitorScreen();
-        drawConfigScreenBase(mdnsOk, rowY, tileW, tileH, gap, startX, startW, btnY, btnH);
-        startAt = millis();
-        wasTouching = true;
-      }
-      // 5-Icon Action Row (y = 140..184): Wi-Fi | Settings | Rain | ISS | Planets
-      else if (ty >= rowY && ty <= (rowY + tileH))
-      {
-        int iconIdx = -1;
-        for (int i = 0; i < 5; i++)
+        int colIdx = -1;
+        for (int i = 0; i < 4; i++)
         {
           int16_t ix = 10 + i * (tileW + gap);
-          if (tx >= ix && tx <= (ix + tileW))
-          {
-            iconIdx = i;
-            break;
-          }
+          if (tx >= ix && tx <= (ix + tileW)) { colIdx = i; break; }
         }
 
-        if (iconIdx == 0)
+        if (colIdx == 0)
         {
-          // Icon 1: Wi-Fi Setup
-          playBeep(880, 60);
-          triggered = true;
-        }
-        else if (iconIdx == 1)
-        {
-          // Icon 2: All Settings (Web QR Screen)
-          playBeep(880, 60);
-          showWebUpdateInfoScreen(mdnsOk);
-          drawConfigScreenBase(mdnsOk, rowY, tileW, tileH, gap, startX, startW, btnY, btnH);
-          startAt = millis();
-          wasTouching = true;
-        }
-        else if (iconIdx == 2)
-        {
-          // Icon 3: 3-Way Rain / Weather Toggle (mm -> % -> Off -> mm)
-          if (gWeatherEnabled && !gRainAsPercent)
-          {
-            gRainAsPercent = true;
-          }
-          else if (gWeatherEnabled && gRainAsPercent)
-          {
-            gWeatherEnabled = false;
-          }
-          else
-          {
-            gWeatherEnabled = true;
-            gRainAsPercent = false;
-          }
+          if (gWeatherEnabled && !gRainAsPercent) gRainAsPercent = true;
+          else if (gWeatherEnabled && gRainAsPercent) gWeatherEnabled = false;
+          else { gWeatherEnabled = true; gRainAsPercent = false; }
 
           prefs.begin("hol", false);
           prefs.putBool("wxen", gWeatherEnabled);
           prefs.putBool("rainpct", gRainAsPercent);
           prefs.end();
 
-          int16_t rainX = 10 + 2 * (tileW + gap);
-          drawWeather3WayTile(rainX, rowY, tileW, tileH);
+          drawWeather3WayTile(10, topRowY, tileW, tileH);
           playBeep(gWeatherEnabled ? 880 : 440, 80);
           startAt = millis();
         }
-        else if (iconIdx == 3)
+        else if (colIdx == 1)
         {
-          // Icon 4: Live ISS Tracker
           playBeep(1047, 60);
           openIssTrackerScreen();
-          drawConfigScreenBase(mdnsOk, rowY, tileW, tileH, gap, startX, startW, btnY, btnH);
+          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
           startAt = millis();
           wasTouching = true;
         }
-        else if (iconIdx == 4)
+        else if (colIdx == 2)
         {
-          // Icon 5: Planets & Moon Tracker
           playBeep(1175, 60);
           openPlanetsTrackerScreen();
-          drawConfigScreenBase(mdnsOk, rowY, tileW, tileH, gap, startX, startW, btnY, btnH);
+          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
           startAt = millis();
           wasTouching = true;
         }
+        else if (colIdx == 3)
+        {
+          gSoundEnabled = !gSoundEnabled;
+          LcarsAudio::setEnabled(gSoundEnabled);
+
+          prefs.begin("hol", false);
+          prefs.putBool("sound", gSoundEnabled);
+          prefs.end();
+
+          drawAudioToggleTile(10 + 3 * (tileW + gap), topRowY, tileW, tileH);
+          if (gSoundEnabled) playBeep(1047, 70);
+          startAt = millis();
+        }
       }
-      // Green Start Button
-      else if (tx >= startX && tx <= (startX + startW) && ty >= btnY && ty <= (btnY + btnH))
+      else if (ty >= botRowY && ty <= (botRowY + tileH))
       {
-        playBeep(880, 60);
-        exitNow = true;
+        int colIdx = -1;
+        for (int i = 0; i < 3; i++)
+        {
+          int16_t ix = 10 + i * (tileW + gap);
+          if (tx >= ix && tx <= (ix + tileW)) { colIdx = i; break; }
+        }
+
+        if (colIdx == 0)
+        {
+          playBeep(880, 60);
+          showWebUpdateInfoScreen(mdnsOk);
+          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
+          startAt = millis();
+          wasTouching = true;
+        }
+        else if (colIdx == 1)
+        {
+          playBeep(880, 60);
+          triggered = true;
+        }
+        else if (colIdx == 2)
+        {
+          playBeep(1319, 60);
+          showSystemMonitorScreen();
+          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
+          startAt = millis();
+          wasTouching = true;
+        }
+        else if (tx >= startX && tx <= (startX + startW) && ty >= btnY && ty <= (btnY + btnH))
+        {
+          playBeep(880, 60);
+          exitNow = true;
+        }
       }
     }
     wasTouching = touching;
@@ -3322,14 +3354,11 @@ void cycleCountdownClockMode(bool isArrived)
 {
   if (isArrived)
   {
-    // Once arrived, toggle only between Destination (1) and UK (2)
     countdownClockMode = (countdownClockMode == 2) ? 1 : 2;
   }
   else
   {
-    // Before arrival: 0 (Time Left) -> 1 (Destination) -> 2 (UK) -> 0
     countdownClockMode = (countdownClockMode + 1) % 3;
-    // Skip Destination mode if UTC offset hasn't been fetched yet
     if (countdownClockMode == 1 && !hasDestUtcOffset)
     {
       countdownClockMode = 2;
@@ -3337,7 +3366,7 @@ void cycleCountdownClockMode(bool isArrived)
   }
 
   const int beeps[] = {784, 1047, 1319};
-  tone(AZTOUCH_BEEPER, beeps[countdownClockMode], 45);
+  playBeep(beeps[countdownClockMode], 45);
   showClockModePill(isArrived);
 }
 
