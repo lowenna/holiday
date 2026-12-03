@@ -452,11 +452,9 @@ bool setupOTA()
   const char *headerKeys[] = {"Content-Length"};
   otaServer.collectHeaders(headerKeys, 1);
 
-  // Serve the entire Web Dashboard straight from Flash (PROGMEM) with zero heap spike
   otaServer.on("/", HTTP_GET, []()
                { otaServer.send_P(200, "text/html", OTA_PAGE_HTML); });
 
-  // Return live ESP32 hardware, memory, network, app diagnostics & current settings as JSON
   otaServer.on("/sysinfo", HTTP_GET, []()
                {
     unsigned long upSec = millis() / 1000UL;
@@ -615,19 +613,17 @@ bool setupOTA()
     json += "}";
 
     otaServer.send(200, "application/json", json); });
-  // Trigger an immediate Birthday Celebration test on the display
+
   otaServer.on("/testbday", HTTP_POST, []()
                {
     triggerTestBirthday = true;
     otaServer.send(200, "text/plain", "Birthday celebration triggered!"); });
 
-  // Trigger an immediate Screensaver test on the display
   otaServer.on("/testssaver", HTTP_POST, []()
                {
     triggerTestScreensaver = true;
     otaServer.send(200, "text/plain", "Screensaver triggered!"); });
 
-  // Open Live ISS Tracker on the display from the web dashboard
   otaServer.on("/openiss", HTTP_POST, []()
                {
     triggerOpenIssFromWeb = true;
@@ -638,7 +634,6 @@ bool setupOTA()
     triggerOpenPlanetsFromWeb = true;
     otaServer.send(200, "text/plain", "Opening Planets & Moon!"); });
 
-  // Proxy GitHub version.json check through the ESP32 to avoid browser CORS errors
   otaServer.on("/checkota", HTTP_GET, []()
                {
     String json = fetchRemoteVersionJson();
@@ -651,7 +646,6 @@ bool setupOTA()
       otaServer.send(502, "text/plain", "GitHub unreachable");
     } });
 
-  // Trigger a Cloud OTA update from GitHub
   otaServer.on("/cloudota", HTTP_POST, []()
                {
     if (otaServer.hasArg("url"))
@@ -663,7 +657,6 @@ bool setupOTA()
     {
       otaServer.send(400, "text/plain", "Missing url");
     } });
-  // Handle Browser Settings Form Submission
   otaServer.on("/save", HTTP_POST, []()
                {
     String homeWhere = otaServer.arg("homewhere");
@@ -674,9 +667,9 @@ bool setupOTA()
     }
 
     String where = otaServer.arg("where");
-    String dateStr = otaServer.arg("date"); // Expected format: YYYY-MM-DD
-    String timeStr = otaServer.arg("time"); // Expected format: HH:MM
-    String bdayStr = otaServer.arg("bday"); // Expected format: YYYY-MM-DD
+    String dateStr = otaServer.arg("date");
+    String timeStr = otaServer.arg("time");
+    String bdayStr = otaServer.arg("bday");
 
     if (dateStr.length() < 10 || timeStr.length() < 5)
     {
@@ -1382,7 +1375,7 @@ void showWebUpdateInfoScreen(bool mdnsOk)
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(TFT_WHITE, UI_BG);
 
-  String para = "Scan QR code, or go to:";
+  String para = "Scan QR code, or browse to one of the following URLs on your PC/Phone:";
   int16_t curY = 38;
   String line = "";
   int start = 0;
@@ -1436,10 +1429,10 @@ void showWebUpdateInfoScreen(bool mdnsOk)
   tft.fillRoundRect(10, bannerY, SCREEN_W - 20, bannerH, 6, UI_CARD_ALT);
   tft.drawRoundRect(10, bannerY, SCREEN_W - 20, bannerH, 6, UI_BORDER);
 
-  tft.fillCircle(20, bannerY + (bannerH / 2), 3, TFT_GOLD);
+//  tft.fillCircle(20, bannerY + (bannerH / 2), 3, TFT_GOLD);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TFT_GOLD, UI_CARD_ALT);
-  const char *prefix = "Must be connected to WiFi: ";
+  const char *prefix = "WiFi must be connected to ";
   tft.drawString(prefix, 29, bannerY + (bannerH / 2), 2);
 
   int16_t ssidX = 29 + tft.textWidth(prefix, 2);
@@ -2651,7 +2644,7 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
     return curY;
   };
 
-  String p1 = "Scan QR, or connect WiFi to " + apName + " on your phone or PC.";
+  String p1 = "Scan QR, or connect to " + apName + " on your phone/PCs WiFi.";
   int16_t nextY = drawParaWithHighlight(p1, apName, 38);
 
   nextY += 8; // Matching 8px spacer between paragraphs

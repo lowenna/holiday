@@ -71,7 +71,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     <button type="button" class="tab-btn" data-tab="updateTab">Update</button>
     <button type="button" class="tab-btn" data-tab="infoTab">Device Info</button>
   </div>
-
   <div id="settingsTab" class="tab-panel active">
     <form method="POST" action="/save">
       <div class="card">
@@ -89,6 +88,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             <input type="time" id="fTime" name="time" required>
           </div>
         </div>
+
+        <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time is +1h (Common in Maldives)</label>
       </div>
 
       <div class="card">
@@ -110,10 +111,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         <div class="grid">
           <label class="chk"><input type="checkbox" id="cSsaver" name="ssaver" value="1">Screensaver</label>
           <label class="chk"><input type="checkbox" id="cDim" name="dim" value="1">Auto-Dim</label>
-          <label class="chk"><input type="checkbox" id="cWxen" name="wxen" value="1">Weather</label>
-          <label class="chk"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time +1h</label>
           <label class="chk"><input type="checkbox" id="cBdayen" name="bdayen" value="1">Birthday</label>
-          <label class="chk"><input type="checkbox" id="cRainpct" name="rainpct" value="1">Rain Chance (%)</label>
         </div>
       </div>
 
@@ -133,6 +131,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div id="testStatus"></div>
     </div>
   </div>
+
   <div id="updateTab" class="tab-panel">
     <div class="card">
       <h2 style="font-size:18px;text-transform:none;letter-spacing:0;">Software Update</h2>
@@ -223,12 +222,10 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('fDate').value = d.date || "";
             document.getElementById('fTime').value = d.time || "";
             document.getElementById('fBday').value = d.bday || "";
+            document.getElementById('cIsl1h').checked = !!d.isl1h;
             document.getElementById('cSsaver').checked = !!d.ssaver;
             document.getElementById('cDim').checked = !!d.dim;
-            document.getElementById('cWxen').checked = !!d.wxen;
-            document.getElementById('cIsl1h').checked = !!d.isl1h;
             document.getElementById('cBdayen').checked = !!d.bdayen;
-            document.getElementById('cRainpct').checked = !!d.rainpct;
           }
 
           pushHist(hist.cpu0, d.cpu0);
