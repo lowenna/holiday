@@ -780,6 +780,7 @@ static void renderIssScreen(bool focusAbroad)
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(pillText, pillBg);
   tft.drawString(visLabel, pillX + (pillW / 2), pillY + (pillH / 2), 1);
+
   // Draw Next Visible Pass pill in southern ocean strip (up to 72h lookahead)
   String passPre = "Next Pass: Calculating...";
   String passSuf = "";
@@ -791,8 +792,6 @@ static void renderIssScreen(bool focusAbroad)
     VisiblePassPrediction pred = predictNextVisiblePass(obsLat, obsLon, snap.lat, snap.lon, snap.altKm, ascending, time(nullptr));
     if (pred.found)
     {
-      time_t nowUtc = time(nullptr);
-      bool isToday = ((pred.peakEpochUtc - nowUtc) < 86400L);
       struct tm pTm;
       if (focusAbroad && hasCachedCoords)
       {
@@ -806,14 +805,8 @@ static void renderIssScreen(bool focusAbroad)
 
       const char *wDays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
       char tBuf[16];
-      if (isToday)
-      {
-        snprintf(tBuf, sizeof(tBuf), "%02d:%02d", pTm.tm_hour, pTm.tm_min);
-      }
-      else
-      {
-        snprintf(tBuf, sizeof(tBuf), "%s %02d:%02d", wDays[constrain(pTm.tm_wday, 0, 6)], pTm.tm_hour, pTm.tm_min);
-      }
+      snprintf(tBuf, sizeof(tBuf), "%s %02d:%02d", wDays[constrain(pTm.tm_wday, 0, 6)], pTm.tm_hour, pTm.tm_min);
+
       passPre = "Next Pass: " + String(tBuf) + " (" + pred.compassDir + " Elevation " + String(pred.maxElDeg);
       passSuf = ")";
       hasDegDot = true;
