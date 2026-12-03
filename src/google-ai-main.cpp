@@ -441,7 +441,6 @@ void updateCpuAndLoopStats(uint32_t localLoops, uint32_t localPeakMs)
   updateTelemetry();
 }
 
-
 bool setupOTA()
 {
   bool mdnsOk = MDNS.begin(otaHostname);
@@ -485,7 +484,6 @@ bool setupOTA()
     prefs.begin("hol", true);
     size_t nvsFree = prefs.freeEntries();
     prefs.end();
-
     float chipTempC = temperatureRead();
     if (isnan(chipTempC) || isinf(chipTempC))
       chipTempC = 0.0f;
@@ -533,7 +531,6 @@ bool setupOTA()
                gIslandPlusOne ? " (+1h)" : "");
       tzOffsetStr = String(tzBuf);
     }
-
     String wxAgeStr = "Disabled";
     if (gWeatherEnabled)
     {
@@ -636,10 +633,10 @@ bool setupOTA()
     triggerOpenIssFromWeb = true;
     otaServer.send(200, "text/plain", "Opening ISS Tracker!"); });
 
-    otaServer.on("/openplanets", HTTP_POST, []()
-             {
-  triggerOpenPlanetsFromWeb = true;
-  otaServer.send(200, "text/plain", "Opening Planets & Moon!"); });
+  otaServer.on("/openplanets", HTTP_POST, []()
+               {
+    triggerOpenPlanetsFromWeb = true;
+    otaServer.send(200, "text/plain", "Opening Planets & Moon!"); });
 
   // Proxy GitHub version.json check through the ESP32 to avoid browser CORS errors
   otaServer.on("/checkota", HTTP_GET, []()
@@ -666,7 +663,6 @@ bool setupOTA()
     {
       otaServer.send(400, "text/plain", "Missing url");
     } });
-
   // Handle Browser Settings Form Submission
   otaServer.on("/save", HTTP_POST, []()
                {
@@ -702,12 +698,8 @@ bool setupOTA()
 
     gScreensaverEnabled = otaServer.hasArg("ssaver");
     gDimmerEnabled = otaServer.hasArg("dim");
-    gWeatherEnabled = otaServer.hasArg("wxen");
     gIslandPlusOne = otaServer.hasArg("isl1h");
     gBirthdayEnabled = otaServer.hasArg("bdayen");
-    gRainAsPercent = otaServer.hasArg("rainpct");
-    gSoundEnabled = otaServer.hasArg("sound");
-    LcarsAudio::setEnabled(gSoundEnabled);
 
     if (bdayStr.length() >= 10)
     {
@@ -724,11 +716,8 @@ bool setupOTA()
     prefs.putString("homewhere", String(gHomeWhere));
     prefs.putBool("ssaver", gScreensaverEnabled);
     prefs.putBool("dim", gDimmerEnabled);
-    prefs.putBool("wxen", gWeatherEnabled);
     prefs.putBool("isl1h", gIslandPlusOne);
     prefs.putBool("bdayen", gBirthdayEnabled);
-    prefs.putBool("rainpct", gRainAsPercent);
-//    prefs.putBool("sound", gSoundEnabled);
     prefs.putInt("bdaym", gBdayMonth);
     prefs.putInt("bdayd", gBdayDay);
     prefs.putInt("bdayyr", -1);
@@ -761,6 +750,7 @@ bool setupOTA()
   Serial.printf("Setup at: http://%s.local (IP: %s)\n", otaHostname, WiFi.localIP().toString().c_str());
   return mdnsOk;
 }
+
 
 void drawOtaProgressScreen(const char *statusText, int percent)
 {
@@ -1374,7 +1364,7 @@ void drawQrCodeCard(int16_t cardX, int16_t cardY, int16_t cardSize, const String
 
 void showWebUpdateInfoScreen(bool mdnsOk)
 {
-  drawModernHeader("Settings");
+  drawModernHeader("Change Settings");
 
   String ipUrl = "http://" + WiFi.localIP().toString();
   String mdnsUrl = "http://" + String(otaHostname) + ".local";
@@ -1392,7 +1382,7 @@ void showWebUpdateInfoScreen(bool mdnsOk)
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(TFT_WHITE, UI_BG);
 
-  String para = "To change settings, scan QR code, or browse to:";
+  String para = "Scan QR code, or go to:";
   int16_t curY = 38;
   String line = "";
   int start = 0;
@@ -2661,11 +2651,11 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
     return curY;
   };
 
-  String p1 = "1. Scan QR code or join WiFi network " + apName + " on your phone or PC.";
+  String p1 = "Scan QR, or connect WiFi to " + apName + " on your phone or PC.";
   int16_t nextY = drawParaWithHighlight(p1, apName, 38);
 
   nextY += 8; // Matching 8px spacer between paragraphs
-  String p2 = "2. Wait up to 20s for portal to open, or browse to http://192.168.4.1";
+  String p2 = "Wait up to 20s, or browse to http://192.168.4.1.";
   drawParaWithHighlight(p2, "192.168.4.1", nextY);
 
   // Bottom divider & matching bottom bar (hidden on first-ever boot)
