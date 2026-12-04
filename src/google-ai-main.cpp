@@ -815,7 +815,7 @@ bool setupOTA()
     prefs.putBool("birthday.celebrate", gBirthdayEnabled);
     prefs.putInt("birthday.month", gBdayMonth);
     prefs.putInt("birthday.day", gBdayDay);
-    prefs.putInt("bdayyr", -1);
+
     prefs.end();
 
     String resp = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
@@ -2360,9 +2360,9 @@ void readPreferences()
   gRainAsPercent = prefs.getBool("rainpct", false);
   gSoundEnabled = prefs.getBool("sound", true);
   gBirthdayEnabled = prefs.getBool("birthday.celebrate", false);
-  gBdayMonth = prefs.getInt("birthay.month", 1);
+  gBdayMonth = prefs.getInt("birthday.month", 1);
   gBdayDay = prefs.getInt("birthday.day", 1);
-  gLastCelebratedBdayYear = prefs.getInt("bdayyr", -1);
+  gLastCelebratedBdayYear = 2026 ; // BUGBUG? Not sure this should even be saved!
   prefs.end();
 
   LcarsAudio::setEnabled(gSoundEnabled);
@@ -3881,7 +3881,6 @@ if (triggerOpenPlanetsFromWeb)
     {
       gLastCelebratedBdayYear = curYear;
       prefs.begin("hol", false);
-      prefs.putInt("bdayyr", curYear);
       prefs.end();
 
       isClockModePillVisible = false;
