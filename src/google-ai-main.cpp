@@ -157,7 +157,9 @@ constexpr uint16_t UI_TEXT_MUTED = 0x9CD3; // Muted cool grey for secondary labe
 // ============================================================================
 // Global Objects & State
 // ============================================================================
-XPT2046_Touchscreen touch(AZTOUCH_TOUCH_CS, AZTOUCH_TOUCH_IRQ);
+//XPT2046_Touchscreen touch(AZTOUCH_TOUCH_CS, AZTOUCH_TOUCH_IRQ);
+XPT2046_Touchscreen touch(AZTOUCH_TOUCH_CS);
+
 TFT_eSPI tft = TFT_eSPI();
 // WebServer otaServer(80);
 
@@ -530,6 +532,104 @@ String buildNvsJson()
   return out;
 }
 
+volatile bool gScreenCaptureBusy = false;
+
+void handleScreenBmp()
+{
+  if (gScreenCaptureBusy || otaInProgress)
+  {
+    otaServer.send(503, "text/plain", "Busy");
+    return;
+  }
+
+  WiFiClient client = otaServer.client();
+  if (!client || !client.connected())
+    return;
+
+  gScreenCaptureBusy = true;
+  client.setNoDelay(true);
+  client.setTimeout(2);
+
+  constexpr uint16_t W = SCREEN_W;        // 320
+  constexpr uint16_t H = SCREEN_H;        // 240
+  constexpr uint16_t CHUNK_ROWS = 16;     // 15 chunks of 15,360 bytes
+  constexpr uint32_t rowBytes = W * 3;
+  constexpr uint32_t imageSize = rowBytes * H;
+  constexpr uint32_t fileSize = 54 + imageSize;
+
+  uint8_t *chunkBuf = (uint8_t *)malloc(rowBytes * CHUNK_ROWS);
+  if (!chunkBuf)
+  {
+    gScreenCaptureBusy = false;
+    otaServer.send(503, "text/plain", "Busy");
+    return;
+  }
+
+  client.print(
+      "HTTP/1.1 200 OK\r\n"
+      "Content-Type: image/bmp\r\n"
+      "Cache-Control: no-store, no-cache, must-revalidate\r\n"
+      "Connection: close\r\n"
+      "Content-Length: " + String(fileSize) + "\r\n\r\n");
+
+  uint8_t bmpHeader[54] = {
+      'B', 'M',
+      (uint8_t)(fileSize), (uint8_t)(fileSize >> 8), (uint8_t)(fileSize >> 16), (uint8_t)(fileSize >> 24),
+      0, 0, 0, 0,
+      54, 0, 0, 0,
+      40, 0, 0, 0,
+      (uint8_t)(W), (uint8_t)(W >> 8), 0, 0,
+      (uint8_t)(-H), (uint8_t)((-H) >> 8), (uint8_t)((-H) >> 16), (uint8_t)((-H) >> 24),
+      1, 0,
+      24, 0,
+      0, 0, 0, 0,
+      (uint8_t)(imageSize), (uint8_t)(imageSize >> 8), (uint8_t)(imageSize >> 16), (uint8_t)(imageSize >> 24),
+      0x13, 0x0B, 0, 0,
+      0x13, 0x0B, 0, 0,
+      0, 0, 0, 0,
+      0, 0, 0, 0};
+
+  client.write(bmpHeader, sizeof(bmpHeader));
+
+  for (uint16_t y = 0; y < H; y += CHUNK_ROWS)
+  {
+    if (!client.connected())
+      break;
+
+    uint16_t rows = min((uint16_t)CHUNK_ROWS, (uint16_t)(H - y));
+    uint32_t bytesToSend = rows * rowBytes;
+
+    tft.readRectRGB(0, y, W, rows, chunkBuf);
+
+    for (uint32_t i = 0; i < bytesToSend; i += 3)
+    {
+      uint8_t tmp = chunkBuf[i];
+      chunkBuf[i] = chunkBuf[i + 2];
+      chunkBuf[i + 2] = tmp;
+    }
+
+    size_t sent = client.write(chunkBuf, bytesToSend);
+    if (sent != bytesToSend)
+      break;
+
+    yield();
+  }
+
+  free(chunkBuf);
+
+  // Restore full-duplex SPI_DOUTDIN register state wiped by TFT_eSPI::readRectRGB()
+  digitalWrite(TFT_CS, HIGH);
+  digitalWrite(AZTOUCH_TOUCH_CS, HIGH);
+  SPI.end();
+  SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, AZTOUCH_TOUCH_CS);
+  touch.begin();
+  touch.setRotation(1);
+
+  touchWasDown = false;
+  gScreenCaptureBusy = false;
+}
+
+
 bool setupOTA()
 {
   bool mdnsOk = MDNS.begin(otaHostname);
@@ -543,6 +643,8 @@ bool setupOTA()
 
   otaServer.on("/", HTTP_GET, []()
                { otaServer.send_P(200, "text/html", OTA_PAGE_HTML); });
+
+  otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
 
   otaServer.on("/sysinfo", HTTP_GET, []()
                {

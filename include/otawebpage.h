@@ -10,7 +10,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #111; color: #eee; margin: 0; padding: 14px; }
     .tabs { display: flex; max-width: 420px; margin: 0 auto 14px auto; background: #1c1c1e; padding: 4px; border-radius: 10px; border: 1px solid #2c2c2e; }
-    .tab-btn { flex: 1; margin: 0; padding: 10px; background: transparent; color: #aaa; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .tab-btn { flex: 1; margin: 0; padding: 10px 6px; background: transparent; color: #aaa; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
     .tab-btn.active { background: #00acc1; color: #fff; }
     .tab-btn:hover:not(.active) { background: #2c2c2e; color: #fff; }
     .tab-panel { display: none; }
@@ -70,16 +70,17 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 <body>
   <div class="tabs">
     <button type="button" class="tab-btn active" data-tab="settingsTab">Settings</button>
+    <button type="button" class="tab-btn" data-tab="screenTab">Screen</button>
     <button type="button" class="tab-btn" data-tab="updateTab">Update</button>
     <button type="button" class="tab-btn" data-tab="infoTab">Device Info</button>
   </div>
+
   <div id="settingsTab" class="tab-panel active">
     <form method="POST" action="/save">
       <div class="card">
         <h2>Holiday Settings</h2>
         <label class="field" style="margin-top:0">Destination</label>
         <input type="text" id="fWhere" name="where" maxlength="20" required>
-
         <div class="row-2">
           <div>
             <label class="field">Departure Date</label>
@@ -133,6 +134,21 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div id="testStatus"></div>
     </div>
   </div>
+  <div id="screenTab" class="tab-panel">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 style="margin:0;">Live Screen (320&times;240)</h2>
+        <span id="screenStatus" style="font-size:12px;color:#aaa;">Ready</span>
+      </div>
+      <div style="background:#000;border:1px solid #333;border-radius:8px;overflow:hidden;width:320px;height:240px;margin:0 auto;">
+        <img id="liveScreenImg" width="320" height="240" alt="ESP32 Screen" style="width:320px;height:240px;display:block;image-rendering:pixelated;">
+      </div>
+      <div class="info-actions">
+        <button type="button" id="refreshScreenBtn" style="background:#00acc1;">Refresh</button>
+        <label class="chk"><input type="checkbox" id="autoScreenChk" checked>Auto (5s)</label>
+      </div>
+    </div>
+  </div>
 
   <div id="updateTab" class="tab-panel">
     <div class="card">
@@ -171,6 +187,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     let settingsLoaded = false;
     let cloudBinUrl = "";
     let autoRefreshTimer = null;
+    let autoScreenTimer = null;
+    let screenLoading = false;
     const hist = { cpu0: [], cpu1: [], heap: [], rssi: [] };
 
     function pushHist(arr, val) {
@@ -214,6 +232,39 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         .catch(function() { setTimeout(function() { location.reload(); }, 6000); });
     }
 
+    function loadScreenShot() {
+      if (screenLoading) return;
+      const img = document.getElementById('liveScreenImg');
+      const st = document.getElementById('screenStatus');
+      screenLoading = true;
+      st.style.color = '#ffd54f';
+      st.textContent = 'Capturing...';
+
+      const loader = new Image();
+      loader.onload = function() {
+        img.src = loader.src;
+        screenLoading = false;
+        const now = new Date();
+        st.style.color = '#69f0ae';
+        st.textContent = 'Updated ' + now.toTimeString().slice(0, 8);
+      };
+      loader.onerror = function() {
+        screenLoading = false;
+        st.style.color = '#ff8a80';
+        st.textContent = 'Capture failed';
+      };
+      loader.src = '/screen.bmp?t=' + Date.now();
+    }
+
+    function syncScreenRefresh() {
+      if (autoScreenTimer) {
+        clearInterval(autoScreenTimer);
+        autoScreenTimer = null;
+      }
+      if (document.getElementById('autoScreenChk').checked && document.getElementById('screenTab').classList.contains('active')) {
+        autoScreenTimer = setInterval(loadScreenShot, 5000);
+      }
+    }
     function loadSysInfo(silent) {
       const box = document.getElementById('infoContent');
       if (!silent) {
@@ -332,9 +383,18 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         document.getElementById(target).classList.add('active');
         if (target === 'infoTab') {
           loadSysInfo(false);
+        } else if (target === 'screenTab') {
+          loadScreenShot();
         }
         syncAutoRefresh();
+        syncScreenRefresh();
       });
+    });
+
+    document.getElementById('refreshScreenBtn').addEventListener('click', loadScreenShot);
+    document.getElementById('autoScreenChk').addEventListener('change', function() {
+      if (this.checked) loadScreenShot();
+      syncScreenRefresh();
     });
 
     document.getElementById('refreshInfoBtn').addEventListener('click', function() { loadSysInfo(false); });

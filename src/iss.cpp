@@ -433,7 +433,7 @@ static void issFetchTask(void *pvParameters)
     {
       lastRunMs = now;
       bool hadValid = gIss.valid;
-      if (fetchIssLive())
+      if (fetchIssLive() && gIssTaskShouldRun)
       {
         if (!hadValid)
           gIssFirstLockBeep = true;
@@ -927,7 +927,6 @@ void openIssTrackerScreen()
 
   drawModernHeader("ISS Tracker");
 
-
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
   tft.setTextSize(1);
@@ -960,11 +959,18 @@ void openIssTrackerScreen()
   renderIssScreen(focusAbroad);
 
   // Start background Core 0 fetcher (8 KB stack for mbedTLS)
-  gIssNeedsRedraw = false;
-  gIssFirstLockBeep = false;
-  gIssTaskShouldRun = true;
-  gIssTaskActive = true;
-  xTaskCreatePinnedToCore(issFetchTask, "issFetch", 8192, nullptr, 1, nullptr, 0);
+  if (!gIssTaskActive)
+  {
+    gIssNeedsRedraw = false;
+    gIssFirstLockBeep = false;
+    gIssTaskShouldRun = true;
+    gIssTaskActive = true;
+    xTaskCreatePinnedToCore(issFetchTask, "issFetch", 8192, nullptr, 1, nullptr, 0);
+  }
+  else
+  {
+    gIssTaskShouldRun = true;
+  }
 
   unsigned long lastToggleMs = 0;
   bool wasTouching = true;
@@ -993,8 +999,7 @@ void openIssTrackerScreen()
       if (tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
       {
         LcarsAudio::beepLow();
-        // Immediately grey out Back button to "Wait..." while Core 0 TLS request wraps up
-        drawModernButton(backX, btnY, backW, btnH, "Wait...", ISS_CARD_ALT, ISS_BORDER, ISS_TEXT_MUTED);
+        gIssTaskShouldRun = false;
         break;
       }
       if ((tx >= focusX && tx <= (focusX + focusW) && ty >= btnY && ty <= (btnY + btnH)) ||
@@ -1020,11 +1025,12 @@ void openIssTrackerScreen()
     delay(25);
   }
 
-  // Wait for background TLS task to finish before restoring sprites
+  // Wait briefly (max 150ms) only if Core 0 is idle; otherwise let it exit cleanly in background
   gIssTaskShouldRun = false;
-  while (gIssTaskActive)
+  unsigned long waitStart = millis();
+  while (gIssTaskActive && (millis() - waitStart < 150UL))
   {
-    delay(20);
+    delay(10);
   }
 
   initSprites();
