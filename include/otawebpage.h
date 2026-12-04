@@ -89,7 +89,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           </div>
         </div>
 
-        <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time is +1h (Common in Maldives)</label>
+        <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time +1h</label>
       </div>
 
       <div class="card">
@@ -138,7 +138,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <p style="font-size:13px;color:#aaa;margin:0 0 6px 0">Device: <b id="devHost">...</b></p>
       <p style="font-size:13px;color:#4dd0e1;margin:0 0 14px 0">Installed: <b id="devVer">...</b></p>
 
-      <button type="button" id="checkGhBtn" style="margin-top:0;background:#00695c;">Check online for update</button>
+      <button type="button" id="checkGhBtn" style="margin-top:0;background:#00695c;">Check GitHub for Update</button>
       <div id="ghStatus" style="font-size:13px;color:#aaa;margin-top:8px;text-align:center;"></div>
       <button type="button" id="installGhBtn" style="display:none;background:#2e7d32;margin-top:10px;">Install Cloud Update</button>
 
@@ -276,6 +276,13 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             '<div class="info-row"><span class="info-k">NVS Free / Uptime</span><span class="info-v">' + d.nvsFree + ' entries / ' + d.uptime + '</span></div>' +
             '<div class="info-row"><span class="info-k">Last Reset</span><span class="info-v">' + rstTxt + '</span></div>' +
 
+            '<h3>NVS Flash Storage (' + (d.nvsEntries ? d.nvsEntries.length : 0) + ' Keys)</h3>' +
+            ((d.nvsEntries && d.nvsEntries.length > 0)
+              ? d.nvsEntries.map(function(e) {
+                  return '<div class="info-row"><span class="info-k">' + e.ns + ' / ' + e.k + '</span><span class="info-v">' + e.v + '</span></div>';
+                }).join('')
+              : '<div class="info-row"><span class="info-k">No NVS entries found</span></div>') +
+
             '<h3>Network &amp; Weather Sync</h3>' +
             '<div class="spark-box"><div class="spark-hdr"><span>Wi-Fi Signal (' + d.ssid + ')</span><b style="color:#ffd54f">' + d.rssi + ' dBm (Ch ' + d.channel + ')</b></div>' +
             makeSpark(hist.rssi, rssiMin, rssiMax, '#ffd54f') + '</div>' +
@@ -325,7 +332,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     document.getElementById('checkGhBtn').addEventListener('click', function() {
       const ghStatus = document.getElementById('ghStatus');
       const installBtn = document.getElementById('installGhBtn');
-      ghStatus.style.color = '#aaa'; ghStatus.textContent = 'Checking...'; installBtn.style.display = 'none';
+      ghStatus.style.color = '#aaa'; ghStatus.textContent = 'Checking GitHub...'; installBtn.style.display = 'none';
       fetch('/checkota')
         .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function(data) {

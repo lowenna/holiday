@@ -2,6 +2,7 @@
 #include <WiFiMulti.h>
 #include <esp_wifi.h>
 #include <Preferences.h>
+#include <nvs.h>
 #include <WebServer.h>
 #include <Update.h>
 #include <ESPmDNS.h>
@@ -441,6 +442,94 @@ void updateCpuAndLoopStats(uint32_t localLoops, uint32_t localPeakMs)
   updateTelemetry();
 }
 
+String buildNvsJson()
+{
+  String out = "[";
+  bool first = true;
+  nvs_iterator_t it = nvs_entry_find("nvs", nullptr, NVS_TYPE_ANY);
+
+  while (it != nullptr)
+  {
+    nvs_entry_info_t info;
+    nvs_entry_info(it, &info);
+
+    String ns = String(info.namespace_name);
+    String key = String(info.key);
+    String valStr = "";
+
+    bool isSecret = (ns == "wifi5" && key.startsWith("p")) ||
+                    (ns == "nvs.net80211" && key.indexOf("pswd") >= 0);
+
+    if (isSecret)
+    {
+      valStr = "••••••••";
+    }
+    else
+    {
+      nvs_handle_t h;
+      if (nvs_open(info.namespace_name, NVS_READONLY, &h) == ESP_OK)
+      {
+        if (info.type == NVS_TYPE_STR)
+        {
+          size_t len = 0;
+          if (nvs_get_str(h, info.key, nullptr, &len) == ESP_OK && len > 0 && len <= 128)
+          {
+            char buf[130];
+            if (nvs_get_str(h, info.key, buf, &len) == ESP_OK)
+              valStr = "\"" + String(buf) + "\"";
+          }
+          else
+          {
+            valStr = "(str)";
+          }
+        }
+        else if (info.type == NVS_TYPE_U8)
+        {
+          uint8_t v = 0;
+          nvs_get_u8(h, info.key, &v);
+          valStr = (ns == "hol") ? (v ? "true" : "false") : String(v);
+        }
+        else if (info.type == NVS_TYPE_I32)
+        {
+          int32_t v = 0;
+          nvs_get_i32(h, info.key, &v);
+          valStr = String(v);
+        }
+        else if (info.type == NVS_TYPE_U32)
+        {
+          uint32_t v = 0;
+          nvs_get_u32(h, info.key, &v);
+          valStr = String(v);
+        }
+        else if (info.type == NVS_TYPE_BLOB)
+        {
+          size_t bLen = 0;
+          nvs_get_blob(h, info.key, nullptr, &bLen);
+          valStr = "blob (" + String(bLen) + "B)";
+        }
+        else
+        {
+          valStr = "type " + String((int)info.type);
+        }
+        nvs_close(h);
+      }
+    }
+
+    ns.replace("\\", "\\\\"); ns.replace("\"", "\\\"");
+    key.replace("\\", "\\\\"); key.replace("\"", "\\\"");
+    valStr.replace("\\", "\\\\"); valStr.replace("\"", "\\\"");
+
+    if (!first) out += ",";
+    first = false;
+    out += "{\"ns\":\"" + ns + "\",\"k\":\"" + key + "\",\"v\":\"" + valStr + "\"}";
+
+    it = nvs_entry_next(it);
+  }
+
+  out += "]";
+  return out;
+}
+
 bool setupOTA()
 {
   bool mdnsOk = MDNS.begin(otaHostname);
@@ -609,10 +698,12 @@ bool setupOTA()
     json += "\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") + ",";
     json += "\"bdayen\":" + String(gBirthdayEnabled ? "true" : "false") + ",";
     json += "\"rainpct\":" + String(gRainAsPercent ? "true" : "false") + ",";
-    json += "\"sound\":" + String(gSoundEnabled ? "true" : "false");
+    json += "\"sound\":" + String(gSoundEnabled ? "true" : "false") + ",";
+    json += "\"nvsEntries\":" + buildNvsJson();
     json += "}";
 
     otaServer.send(200, "application/json", json); });
+
 
   otaServer.on("/testbday", HTTP_POST, []()
                {
