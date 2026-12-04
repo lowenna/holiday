@@ -748,6 +748,17 @@ bool setupOTA()
     {
       otaServer.send(400, "text/plain", "Missing url");
     } });
+
+  otaServer.on("/clearhol", HTTP_POST, []()
+               {
+    prefs.begin("hol", false);
+    prefs.clear();
+    prefs.end();
+
+    otaServer.send(200, "text/plain", "Holiday NVS cleared. Rebooting...");
+    delay(500);
+    ESP.restart(); });
+
   otaServer.on("/save", HTTP_POST, []()
                {
     String homeWhere = otaServer.arg("homewhere");
@@ -783,7 +794,7 @@ bool setupOTA()
     gScreensaverEnabled = otaServer.hasArg("ssaver");
     gDimmerEnabled = otaServer.hasArg("dim");
     gIslandPlusOne = otaServer.hasArg("isl1h");
-    gBirthdayEnabled = otaServer.hasArg("bdayen");
+    gBirthdayEnabled = otaServer.hasArg("birthday.celebrate");
 
     if (bdayStr.length() >= 10)
     {
@@ -801,9 +812,9 @@ bool setupOTA()
     prefs.putBool("ssaver", gScreensaverEnabled);
     prefs.putBool("dim", gDimmerEnabled);
     prefs.putBool("isl1h", gIslandPlusOne);
-    prefs.putBool("bdayen", gBirthdayEnabled);
-    prefs.putInt("bdaym", gBdayMonth);
-    prefs.putInt("bdayd", gBdayDay);
+    prefs.putBool("birthday.celebrate", gBirthdayEnabled);
+    prefs.putInt("birthday.month", gBdayMonth);
+    prefs.putInt("birthday.day", gBdayDay);
     prefs.putInt("bdayyr", -1);
     prefs.end();
 
@@ -2348,9 +2359,9 @@ void readPreferences()
   gIslandPlusOne = prefs.getBool("isl1h", false);
   gRainAsPercent = prefs.getBool("rainpct", false);
   gSoundEnabled = prefs.getBool("sound", true);
-  gBirthdayEnabled = prefs.getBool("bdayen", false);
-  gBdayMonth = prefs.getInt("bdaym", 1);
-  gBdayDay = prefs.getInt("bdayd", 1);
+  gBirthdayEnabled = prefs.getBool("birthday.celebrate", false);
+  gBdayMonth = prefs.getInt("birthay.month", 1);
+  gBdayDay = prefs.getInt("birthday.day", 1);
   gLastCelebratedBdayYear = prefs.getInt("bdayyr", -1);
   prefs.end();
 

@@ -32,6 +32,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     button { width: 100%; margin-top: 14px; background: #00acc1; color: #fff; border: none; padding: 11px; font-size: 15px; font-weight: bold; border-radius: 8px; cursor: pointer; }
     button:hover { background: #00838f; }
     .save-btn { margin-top: 0; background: #00acc1; font-size: 16px; padding: 12px; }
+    .danger-btn { margin-top: 10px; background: #c62828; font-size: 13px; padding: 10px; }
+    .danger-btn:hover { background: #b71c1c; }
     .test-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .test-btn { margin-top: 0; padding: 10px 8px; font-size: 13px; font-weight: 600; line-height: 1.25; }
     .test-btn:hover { filter: brightness(0.9); }
@@ -203,6 +205,15 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       return '<svg class="spark-svg" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + lines + '</svg>';
     }
 
+    function clearHolNvs(btn) {
+      if (!confirm('Delete all saved holiday settings (hol/*) from NVS and reboot the device?')) return;
+      btn.disabled = true;
+      btn.textContent = 'Erasing NVS & Rebooting...';
+      fetch('/clearhol', { method: 'POST' })
+        .then(function() { setTimeout(function() { location.reload(); }, 6000); })
+        .catch(function() { setTimeout(function() { location.reload(); }, 6000); });
+    }
+
     function loadSysInfo(silent) {
       const box = document.getElementById('infoContent');
       if (!silent) {
@@ -278,10 +289,13 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
             '<h3>NVS Flash Storage (' + (d.nvsEntries ? d.nvsEntries.length : 0) + ' Keys)</h3>' +
             ((d.nvsEntries && d.nvsEntries.length > 0)
-              ? d.nvsEntries.map(function(e) {
+              ? d.nvsEntries.slice().sort(function(a, b) {
+                  return (a.ns + '/' + a.k).localeCompare(b.ns + '/' + b.k);
+                }).map(function(e) {
                   return '<div class="info-row"><span class="info-k">' + e.ns + ' / ' + e.k + '</span><span class="info-v">' + e.v + '</span></div>';
                 }).join('')
               : '<div class="info-row"><span class="info-k">No NVS entries found</span></div>') +
+            '<button type="button" class="danger-btn" onclick="clearHolNvs(this)">Erase Holiday NVS (hol/*) &amp; Reboot</button>' +
 
             '<h3>Network &amp; Weather Sync</h3>' +
             '<div class="spark-box"><div class="spark-hdr"><span>Wi-Fi Signal (' + d.ssid + ')</span><b style="color:#ffd54f">' + d.rssi + ' dBm (Ch ' + d.channel + ')</b></div>' +
