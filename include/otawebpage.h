@@ -72,7 +72,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     <button type="button" class="tab-btn active" data-tab="settingsTab">Settings</button>
     <button type="button" class="tab-btn" data-tab="screenTab">Screen</button>
     <button type="button" class="tab-btn" data-tab="updateTab">Update</button>
-    <button type="button" class="tab-btn" data-tab="infoTab">Device Info</button>
+    <button type="button" class="tab-btn" data-tab="infoTab">Info</button>
   </div>
 
   <div id="settingsTab" class="tab-panel active">
@@ -137,7 +137,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
   <div id="screenTab" class="tab-panel">
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h2 style="margin:0;">Live Screen (320&times;240)</h2>
         <span id="screenStatus" style="font-size:12px;color:#aaa;">Ready</span>
       </div>
       <div style="background:#000;border:1px solid #333;border-radius:8px;overflow:hidden;width:320px;height:240px;margin:0 auto;">

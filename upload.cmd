@@ -1,0 +1,1 @@
+python -m platformio run --target upload --upload-port COM3

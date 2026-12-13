@@ -44,7 +44,10 @@
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/maldives.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/platformio.ini
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/ota_updater.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/otawebpage.h
+
+
+ This is the second batch of files
+  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/otawebpage.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/iss.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/audio.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/FreeSans7pt7b.h
@@ -52,9 +55,12 @@
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/NotoSansBold36.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/publish.cmd
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/scripts/publish_firmware.py
+
  
+ Can you confirm you can see ALL these files. I know the URLs are correct, but sometimes
+ you only read some of them. Make sure every link above is read.
  
- Can you confirm you can see these files. If so, please confirm what they do so I can be sure
+ Once read, please confirm what they do so I can be sure
  you can help me update it. 
  
  The target device is an ESP32 AZ-Delivery DevKit V4 with a 2.8" AZ-Touch MOD display. 
@@ -74,6 +80,9 @@ extern void drawScreenSaverClock(int days, int hours, int mins, int secs, bool s
 extern int getScreenSaverDriftOffset();                           // eyes.cpp
 extern void drawWeatherBadge();                                   // weather.cpp
 extern void fetchDestinationWeather();                            // weather.cpp
+extern void startBackgroundWeatherFetch();
+extern volatile bool weatherFetchInProgress;
+extern volatile bool weatherReadyToDraw;
 extern bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty); // weather.cpp
 extern void closeWeatherDetailPopup(bool isArrived);              // weather.cpp
 extern bool isWeatherPopupOpen;                                   // weather.cpp
@@ -2558,7 +2567,7 @@ int loadSavedWifiSlots(WiFiMulti &wmMulti, String &summaryLabel)
     String p = prefs.getString(("p" + String(i)).c_str(), "");
     if (s.length() > 0)
     {
-      wmMulti.addAP(s.c_str(), p.c_str());
+      wmMulti.addAP(s.c_str(), (p.length() > 0) ? p.c_str() : nullptr);
       if (count == 0)
         firstSsid = s;
       count++;
@@ -2579,7 +2588,7 @@ int loadSavedWifiSlots(WiFiMulti &wmMulti, String &summaryLabel)
         firstSsid = String(legacySsid);
         String passStr = String(legacyPass);
         saveWifiSlot(firstSsid, passStr);
-        wmMulti.addAP(firstSsid.c_str(), passStr.c_str());
+        wmMulti.addAP(firstSsid.c_str(), (passStr.length() > 0) ? passStr.c_str() : nullptr);
         count = 1;
       }
     }
@@ -2908,6 +2917,15 @@ bool runNonBlockingPortal(WiFiManager &wm, unsigned long timeoutMs, bool *outCan
 
     if (WiFi.status() == WL_CONNECTED)
     {
+      String connectedSsid = WiFi.SSID();
+      if (connectedSsid.length() == 0)
+        connectedSsid = wm.getWiFiSSID(true);
+
+      String connectedPass = WiFi.psk();
+      if (connectedPass.length() == 0)
+        connectedPass = wm.getWiFiPass(true);
+
+      saveWifiSlot(connectedSsid, connectedPass);
       wm.stopConfigPortal();
       return false; // Connected successfully
     }
@@ -2982,9 +3000,16 @@ void writePreferences(String hour, String mins, String day,
   prefs.putString("where", where.length() > 0 ? where : "Holiday");
   prefs.end();
 
+  if (prefs.begin("geo", false))
+  {
+    prefs.clear();
+    prefs.end();
+  }
+
   hasCachedCoords = false;
   hasHomeCoords = false;
   weatherGeoFailed = false;
+  homeGeoFailed = false;
 
   drawModernHeader("Settings Saved");
 
@@ -3165,6 +3190,7 @@ void updateAutoBacklight(bool isArrived)
     ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel);
   }
 }
+
 void openWifiSetupDirect(bool isArrived)
 {
   playBeep(880, 60);
@@ -3172,6 +3198,7 @@ void openWifiSetupDirect(bool isArrived)
 
   WiFi.disconnect(false);
   delay(100);
+  WiFi.mode(WIFI_AP_STA);
 
   WiFiManager wifiManager;
   wifiManager.setDebugOutput(false);
@@ -3193,7 +3220,10 @@ void openWifiSetupDirect(bool isArrived)
 
   if (!portalCancelled && WiFi.status() == WL_CONNECTED)
   {
-    saveWifiSlot(WiFi.SSID(), WiFi.psk());
+    if (WiFi.SSID().length() > 0)
+    {
+      saveWifiSlot(WiFi.SSID(), WiFi.psk());
+    }
   }
   else
   {
@@ -3583,8 +3613,9 @@ void setup()
   initHostname();
   initCpuTelemetry();
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);                 // Stop periodic modem-sleep radio wake spikes
-  WiFi.setTxPower(WIFI_POWER_17dBm);    // Trim peak TX current bursts (saves ~30% peak draw)
+  WiFi.setSleep(false);                  // Stop periodic modem-sleep radio wake spikes
+  WiFi.setAutoReconnect(true);           // Auto-recover if hotel AP drops overnight
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);   // Full TX power for weak hotel room Wi-Fi
   WiFiMulti wifiMulti;
   String savedLabel = "";
   int savedWifiCount = loadSavedWifiSlots(wifiMulti, savedLabel);
@@ -3828,6 +3859,7 @@ void loop()
 {
   static time_t lastRenderedSec = 0;
   static bool blinkState = false;
+  static unsigned long lastWifiCheckMs = 0;
 
   unsigned long loopStartMs = millis();
   gLoopCount++;
@@ -3838,6 +3870,13 @@ void loop()
     return;
 
   LcarsAudio::update();
+
+  // Gently nudge Wi-Fi reconnect if the hotel AP drops overnight
+  if (WiFi.status() != WL_CONNECTED && (millis() - lastWifiCheckMs >= 30000UL))
+  {
+    lastWifiCheckMs = millis();
+    WiFi.reconnect();
+  }
 
   struct tm timeinfo;
   if (!getLocalTime(&timeinfo, 100))
@@ -3941,30 +3980,29 @@ void loop()
     lastRenderedSec = 0;
   }
 
-if (triggerOpenPlanetsFromWeb)
-{
-  triggerOpenPlanetsFromWeb = false;
-  isClockModePillVisible = false;
-  isForecastPillVisible = false;
-  isWeatherPopupOpen = false;
-  isBirthdayPopupOpen = false;
-  if (inScreenSaver)
-    wakeFromScreenSaver(isArrived);
-  if (inDimClockMode)
-    wakeFromDimClockMode(isArrived);
-  updateAutoBacklight(isArrived);
-  openPlanetsTrackerScreen();
+  if (triggerOpenPlanetsFromWeb)
+  {
+    triggerOpenPlanetsFromWeb = false;
+    isClockModePillVisible = false;
+    isForecastPillVisible = false;
+    isWeatherPopupOpen = false;
+    isBirthdayPopupOpen = false;
+    if (inScreenSaver)
+      wakeFromScreenSaver(isArrived);
+    if (inDimClockMode)
+      wakeFromDimClockMode(isArrived);
+    updateAutoBacklight(isArrived);
+    openPlanetsTrackerScreen();
 
-  tft.fillScreen(TFT_BLACK);
-  displaySSIDAndWhen();
-  drawStaticBackgroundImage();
-  drawWhere(isArrived);
-  drawWeatherBadge();
-  lastInteractionMillis = millis();
-  lastBacklightBoostMs = millis();
-  lastRenderedSec = 0;
-}
-
+    tft.fillScreen(TFT_BLACK);
+    displaySSIDAndWhen();
+    drawStaticBackgroundImage();
+    drawWhere(isArrived);
+    drawWeatherBadge();
+    lastInteractionMillis = millis();
+    lastBacklightBoostMs = millis();
+    lastRenderedSec = 0;
+  }
 
   if (pendingCloudOtaUrl.length() > 0)
   {
@@ -4001,15 +4039,24 @@ if (triggerOpenPlanetsFromWeb)
 
   updateAutoBacklight(isArrived);
 
-  if (gWeatherEnabled && (millis() - lastWeatherFetchMs >= WEATHER_INTERVAL_MS))
+  // Non-blocking Core 0 weather fetch (retries every 2m until first lock, then every 30m)
+  unsigned long wxInterval = (weatherTempStr.length() == 0 && !weatherGeoFailed) ? 120000UL : WEATHER_INTERVAL_MS;
+  if (!weatherFetchInProgress && (millis() - lastWeatherFetchMs >= wxInterval))
   {
     lastWeatherFetchMs = millis();
-    fetchDestinationWeather();
+    startBackgroundWeatherFetch();
+  }
+
+  if (weatherReadyToDraw)
+  {
+    weatherReadyToDraw = false;
     if (!inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen)
     {
       drawWeatherBadge();
     }
-  }  if (inScreenSaver)
+  }
+
+  if (inScreenSaver)
   {
     if (freshTap)
     {

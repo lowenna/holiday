@@ -3,6 +3,8 @@
 #include <HTTPClient.h>
 #include <time.h>
 #include <array>
+#include <Preferences.h>
+
 
 extern TFT_eSPI tft;
 extern TFT_eSprite countdownFgSprite;
@@ -897,12 +899,13 @@ void drawWeatherBadge()
     drawHourlyForecastBar();
 }
 
-bool geocodePlaceName(WiFiClient &client, const char *placeName, float &outLat, float &outLon)
+// Returns: 1 = found, 0 = API confirmed place does not exist, -1 = network/timeout error
+int geocodePlaceName(WiFiClient &client, const char *placeName, float &outLat, float &outLon)
 {
     String query = String(placeName);
     query.trim();
     if (query.length() == 0)
-        return false;
+        return 0;
 
     String lowerQ = query;
     lowerQ.toLowerCase();
@@ -910,30 +913,107 @@ bool geocodePlaceName(WiFiClient &client, const char *placeName, float &outLat, 
     {
         outLat = 51.3983f;
         outLon = -0.0756f;
-        return true;
+        return 1;
     }
 
     query.replace(" ", "%20");
     HTTPClient http;
-    http.setTimeout(6000);
+    http.useHTTP10(true);
+    http.setReuse(false);
+    http.setTimeout(4500);
+
     String geoUrl = String("http://") + "geocoding-api." + "open-meteo.com" +
                     "/v1/search?name=" + query + "&count=1&format=json";
 
-    bool ok = false;
+    int result = -1;
     if (http.begin(client, geoUrl))
     {
-        if (http.GET() == HTTP_CODE_OK)
+        int code = http.GET();
+        if (code == HTTP_CODE_OK)
         {
             String geoPayload = http.getString();
             if (extractJsonNumber(geoPayload, "latitude", outLat) &&
                 extractJsonNumber(geoPayload, "longitude", outLon))
             {
-                ok = true;
+                result = 1;
+            }
+            else if (geoPayload.indexOf("\"generationtime_ms\"") >= 0)
+            {
+                // Valid JSON response from Open-Meteo with no matching results
+                result = 0;
             }
         }
         http.end();
     }
-    return ok;
+    return result;
+}
+
+portMUX_TYPE gWeatherMux = portMUX_INITIALIZER_UNLOCKED;
+volatile bool weatherFetchInProgress = false;
+volatile bool weatherReadyToDraw = false;
+
+static void loadCachedGeoFromNvs()
+{
+    Preferences geoPrefs;
+    if (!geoPrefs.begin("geo", true))
+        return;
+
+    if (!hasHomeCoords && strlen(gHomeWhere) > 0)
+    {
+        String savedHome = geoPrefs.getString("h_name", "");
+        if (savedHome.equalsIgnoreCase(String(gHomeWhere)))
+        {
+            float lat = geoPrefs.getFloat("h_lat", 999.0f);
+            float lon = geoPrefs.getFloat("h_lon", 999.0f);
+            if (lat >= -90.0f && lat <= 90.0f && lon >= -180.0f && lon <= 180.0f)
+            {
+                homeLat = lat;
+                homeLon = lon;
+                hasHomeCoords = true;
+                homeGeoFailed = false;
+            }
+        }
+    }
+
+    if (!hasCachedCoords && strlen(gWhere) > 0)
+    {
+        String savedDest = geoPrefs.getString("d_name", "");
+        if (savedDest.equalsIgnoreCase(String(gWhere)))
+        {
+            float lat = geoPrefs.getFloat("d_lat", 999.0f);
+            float lon = geoPrefs.getFloat("d_lon", 999.0f);
+            if (lat >= -90.0f && lat <= 90.0f && lon >= -180.0f && lon <= 180.0f)
+            {
+                cachedLat = lat;
+                cachedLon = lon;
+                hasCachedCoords = true;
+                weatherGeoFailed = false;
+            }
+        }
+    }
+
+    geoPrefs.end();
+}
+
+static void saveCachedGeoToNvs(bool isHome, const char *name, float lat, float lon)
+{
+    Preferences geoPrefs;
+    if (!geoPrefs.begin("geo", false))
+        return;
+
+    if (isHome)
+    {
+        geoPrefs.putString("h_name", String(name));
+        geoPrefs.putFloat("h_lat", lat);
+        geoPrefs.putFloat("h_lon", lon);
+    }
+    else
+    {
+        geoPrefs.putString("d_name", String(name));
+        geoPrefs.putFloat("d_lat", lat);
+        geoPrefs.putFloat("d_lon", lon);
+    }
+    geoPrefs.end();
 }
 
 void fetchDestinationWeather()
@@ -944,36 +1024,58 @@ void fetchDestinationWeather()
         return;
     }
 
+    loadCachedGeoFromNvs();
     WiFiClient client;
+    client.setTimeout(4500);
 
- // 1. Geocode Home City if needed (for ISS Tracker)
- if (!hasHomeCoords && strlen(gHomeWhere) > 0)
- {
-     if (geocodePlaceName(client, gHomeWhere, homeLat, homeLon))
-     {
-         hasHomeCoords = true;
-         homeGeoFailed = false;
-         Serial.printf("[WX] Geocoded Home '%s' -> %.4f, %.4f\n", gHomeWhere, homeLat, homeLon);
-     }
-     else
-     {
-         homeGeoFailed = true;
-         Serial.printf("[WX] Could not geocode Home: '%s'\n", gHomeWhere);
-     }
- }
-    // 2. Geocode Destination (even if weather display is off, so ISS Tracker works)
-    if (!hasCachedCoords)
+    // 1. Geocode Home City if needed (for ISS Tracker)
+    if (!hasHomeCoords && strlen(gHomeWhere) > 0)
     {
-        if (geocodePlaceName(client, gWhere, cachedLat, cachedLon))
+        float tmpLat = 0.0f, tmpLon = 0.0f;
+        int geoRes = geocodePlaceName(client, gHomeWhere, tmpLat, tmpLon);
+        if (geoRes == 1)
         {
-            hasCachedCoords = true;
-            weatherGeoFailed = false;
-            Serial.printf("[WX] Geocoded '%s' -> %.4f, %.4f\n", gWhere, cachedLat, cachedLon);
+            homeLat = tmpLat;
+            homeLon = tmpLon;
+            hasHomeCoords = true;
+            homeGeoFailed = false;
+            saveCachedGeoToNvs(true, gHomeWhere, homeLat, homeLon);
+            Serial.printf("[WX] Geocoded Home '%s' -> %.4f, %.4f\n", gHomeWhere, homeLat, homeLon);
+        }
+        else if (geoRes == 0)
+        {
+            homeGeoFailed = true;
+            Serial.printf("[WX] Home not found: '%s'\n", gHomeWhere);
         }
         else
         {
+            Serial.printf("[WX] Home geocode network timeout: '%s'\n", gHomeWhere);
+        }
+    }
+
+    // 2. Geocode Destination (even if weather display is off, so ISS Tracker works)
+    if (!hasCachedCoords)
+    {
+        float tmpLat = 0.0f, tmpLon = 0.0f;
+        int geoRes = geocodePlaceName(client, gWhere, tmpLat, tmpLon);
+        if (geoRes == 1)
+        {
+            cachedLat = tmpLat;
+            cachedLon = tmpLon;
+            hasCachedCoords = true;
+            weatherGeoFailed = false;
+            saveCachedGeoToNvs(false, gWhere, cachedLat, cachedLon);
+            Serial.printf("[WX] Geocoded '%s' -> %.4f, %.4f\n", gWhere, cachedLat, cachedLon);
+        }
+        else if (geoRes == 0)
+        {
             weatherGeoFailed = true;
-            Serial.printf("[WX] Could not geocode destination: '%s'\n", gWhere);
+            Serial.printf("[WX] Destination not found: '%s'\n", gWhere);
+            return;
+        }
+        else
+        {
+            Serial.printf("[WX] Destination geocode network timeout: '%s'\n", gWhere);
             return;
         }
     }
@@ -982,7 +1084,9 @@ void fetchDestinationWeather()
         return;
 
     HTTPClient http;
-    http.setTimeout(6000);
+    http.useHTTP10(true);
+    http.setReuse(false);
+    http.setTimeout(5000);
 
     const char *hourlyRainField = gRainAsPercent ? "precipitation_probability" : "precipitation";
     const char *dailyRainField  = gRainAsPercent ? "precipitation_probability_max" : "precipitation_sum";
@@ -999,10 +1103,7 @@ void fetchDestinationWeather()
         int code = http.GET();
         if (code == HTTP_CODE_OK)
         {
-            int len = http.getSize();
-            String wxPayload;
-            wxPayload.reserve(len > 0 ? (len + 1) : 6144);
-            wxPayload = http.getString();
+            String wxPayload = http.getString();
 
             float utcOff = 0.0f;
             if (extractJsonNumber(wxPayload, "utc_offset_seconds", utcOff))
@@ -1014,6 +1115,7 @@ void fetchDestinationWeather()
             String curKey = String(char(34)) + "current" + String(char(34)) + ":{";
             int curIdx = wxPayload.indexOf(curKey);
             bool hasCurrent = false;
+            String newTempStr = "";
             String baseCondText = "";
 
             if (curIdx >= 0)
@@ -1029,7 +1131,7 @@ void fetchDestinationWeather()
                     extractJsonNumber(curSection, "is_day", isDayVal);
                     bool isDay = ((int)roundf(isDayVal) == 1);
 
-                    weatherTempStr = String((int)roundf(tempC));
+                    newTempStr = String((int)roundf(tempC));
                     baseCondText = wmoCodeToText((int)wCode, isDay);
                     hasCurrent = true;
                 }
@@ -1068,8 +1170,9 @@ void fetchDestinationWeather()
 
                 int available = min(min(nH, nT), min(nC, nD));
                 int startOffset = (available >= 25) ? 1 : 0;
-                hourlyForecastCount = 0;
 
+                taskENTER_CRITICAL(&gWeatherMux);
+                hourlyForecastCount = 0;
                 for (int i = 0; i < 24; i++)
                 {
                     int src = i + startOffset;
@@ -1090,6 +1193,7 @@ void fetchDestinationWeather()
                         hourlyForecast.at(i).valid = false;
                     }
                 }
+                taskEXIT_CRITICAL(&gWeatherMux);
             }
 
             String dyKey = String(char(34)) + "daily" + String(char(34)) + ":{";
@@ -1112,10 +1216,14 @@ void fetchDestinationWeather()
                 if (nU > 0)
                     weatherUvMax = dUv.at(0);
 
-                weatherSunriseStr = extractJsonFirstTimeHHMM(dySection, "sunrise", gIslandPlusOne);
-                weatherSunsetStr = extractJsonFirstTimeHHMM(dySection, "sunset", gIslandPlusOne);
+                String newSunrise = extractJsonFirstTimeHHMM(dySection, "sunrise", gIslandPlusOne);
+                String newSunset = extractJsonFirstTimeHHMM(dySection, "sunset", gIslandPlusOne);
 
                 int available = min(nN, min(nC, nT));
+
+                taskENTER_CRITICAL(&gWeatherMux);
+                weatherSunriseStr = newSunrise;
+                weatherSunsetStr = newSunset;
                 dailyForecastCount = 0;
 
                 for (int i = 0; i < 16; i++)
@@ -1136,30 +1244,33 @@ void fetchDestinationWeather()
                         dailyForecast.at(i).valid = false;
                     }
                 }
+                taskEXIT_CRITICAL(&gWeatherMux);
             }
 
             if (hasCurrent)
             {
-                weatherCondStr = "C " + baseCondText;
-                Serial.println("[WX] Updated destination weather: " + weatherTempStr + " deg " + weatherCondStr);
+                String newCondStr = "C " + baseCondText;
+                taskENTER_CRITICAL(&gWeatherMux);
+                weatherTempStr = newTempStr;
+                weatherCondStr = newCondStr;
+                taskEXIT_CRITICAL(&gWeatherMux);
+                Serial.println("[WX] Updated destination weather: " + newTempStr + " deg " + newCondStr);
             }
         }
         http.end();
     }
+
     String marineUrl = String("http://") + "marine-api." + "open-meteo.com" +
                        "/v1/marine?latitude=" + String(cachedLat, 4) +
                        "&longitude=" + String(cachedLon, 4) +
                        "&current=sea_surface_temperature,wave_height";
 
-    hasMarineData = false;
+    bool marineOk = false;
     if (http.begin(client, marineUrl))
     {
         if (http.GET() == HTTP_CODE_OK)
         {
-            int len = http.getSize();
-            String mPayload;
-            mPayload.reserve(len > 0 ? (len + 1) : 512);
-            mPayload = http.getString();
+            String mPayload = http.getString();
 
             String curKey = String(char(34)) + "current" + String(char(34)) + ":{";
             int curIdx = mPayload.indexOf(curKey);
@@ -1172,12 +1283,43 @@ void fetchDestinationWeather()
                 {
                     weatherSeaTempC = seaT;
                     weatherWaveHeightM = waveH;
-                    hasMarineData = true;
+                    marineOk = true;
                     Serial.printf("[WX] Marine: Sea %.1f C, Waves %.1f m\n", weatherSeaTempC, weatherWaveHeightM);
                 }
             }
         }
         http.end();
+    }
+    hasMarineData = marineOk;
+}
+
+static void weatherFetchTask(void *pvParameters)
+{
+    (void)pvParameters;
+    fetchDestinationWeather();
+    weatherReadyToDraw = true;
+    weatherFetchInProgress = false;
+    vTaskDelete(nullptr);
+}
+
+void startBackgroundWeatherFetch()
+{
+    if (weatherFetchInProgress || WiFi.status() != WL_CONNECTED)
+        return;
+
+    weatherFetchInProgress = true;
+    BaseType_t ok = xTaskCreatePinnedToCore(
+        weatherFetchTask,
+        "wxFetch",
+        6144,
+        nullptr,
+        1,
+        nullptr,
+        0);
+
+    if (ok != pdPASS)
+    {
+        weatherFetchInProgress = false;
     }
 }
 
