@@ -1,0 +1,51 @@
+#pragma once
+
+#include <Arduino.h>
+
+struct F1SessionInfo
+{
+  char shortName[8];   // "FP1", "FP2", "FP3", "SQ", "SPRINT", "QUALI", "RACE"
+  char fullName[16];   // "Practice 1", "Sprint Quali", "Qualifying", "Race", etc.
+  time_t epochUtc;     // Exact UTC start timestamp
+  bool valid;
+};
+
+struct F1DriverStanding
+{
+  int pos;
+  char code[4];        // "VER", "NOR", "LEC", etc.
+  char name[18];       // Last name fallback if code absent
+  char teamId[16];     // Constructor ID for team color mapping
+  int points;
+  int wins;
+  bool valid;
+};
+
+struct F1ConstructorStanding
+{
+  int pos;
+  char name[18];       // "McLaren", "Ferrari", "Red Bull", etc.
+  char teamId[16];
+  int points;
+  int wins;
+  bool valid;
+};
+
+struct F1RaceCalendarItem
+{
+  int round;
+  char locality[18];   // "Melbourne", "Bahrain", "Monza", etc.
+  char dateShort[10];  // "06 Sep"
+  time_t raceEpochUtc;
+  bool hasSprint;
+  bool valid;
+};
+
+extern bool gF1ModeEnabled;
+extern volatile bool f1FetchInProgress;
+extern volatile bool f1ReadyToDraw;
+
+void openF1HubScreen();
+void startBackgroundF1Fetch(bool fetchStandingsAndCal = false);
+bool getNextF1Session(F1SessionInfo &outSession, String &outGpTitle, String &outLocality, int &outRound, int &outSeason);
+void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc);

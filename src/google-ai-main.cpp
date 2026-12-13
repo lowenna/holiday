@@ -27,6 +27,7 @@
 #include <esp_chip_info.h>
 #include <esp_ota_ops.h>
 #include "otawebpage.h"
+#include "f1.h"
 
 
 
@@ -1337,6 +1338,8 @@ void closeBirthdayCelebration(bool isArrived)
 
 void displayCurrentTimeSprite(time_t rawLocal)
 {
+  extern portMUX_TYPE gWeatherMux;
+
   // 1. Decode the top 24px slice of the Maldives sky
   fillSpriteWithMaldivesSlice(topTimeSprite, 0, TOP_BAR_H);
 
@@ -1363,8 +1366,27 @@ void displayCurrentTimeSprite(time_t rawLocal)
   int x = 27;
   const int maxTextX = SCREEN_W - 26;
 
+  if (gF1ModeEnabled)
+  {
+    F1SessionInfo nextSess = {};
+    String gpTitle, locName;
+    int rnd = 0, ssn = 2026;
+    String f1Bar = "Formula 1";
+    if (getNextF1Session(nextSess, gpTitle, locName, rnd, ssn))
+    {
+      f1Bar = "R" + String(rnd) + ": " + gpTitle + " | " + String(nextSess.shortName);
+    }
+    while (f1Bar.length() > 0 && (x + topTimeSprite.textWidth(f1Bar, 2)) > maxTextX)
+    {
+      f1Bar.remove(f1Bar.length() - 1);
+    }
+    topTimeSprite.setTextColor(TFT_NAVY);
+    topTimeSprite.drawString(f1Bar, x + 1, midY + 1, 2);
+    topTimeSprite.setTextColor(TFT_GOLD);
+    topTimeSprite.drawString(f1Bar, x, midY, 2);
+  }
   // On your birthday, alternate "HAPPY BIRTHDAY!" every 4 seconds with the status line
-  if (isBirthdayToday(rawLocal) && ((rawLocal / 4) % 2 == 1))
+  else if (isBirthdayToday(rawLocal) && ((rawLocal / 4) % 2 == 1))
   {
     topTimeSprite.setTextColor(TFT_NAVY);
     topTimeSprite.drawString("HAPPY BIRTHDAY!", x + 1, midY + 1, 2);
@@ -1391,6 +1413,13 @@ void displayCurrentTimeSprite(time_t rawLocal)
       }
     }
 
+    String snapTemp;
+    String snapCond;
+    taskENTER_CRITICAL(&gWeatherMux);
+    snapTemp = weatherTempStr;
+    snapCond = weatherCondStr;
+    taskEXIT_CRITICAL(&gWeatherMux);
+
     // 2. Warn immediately if Home or Destination geocoding failed
     if ((weatherGeoFailed || homeGeoFailed) && x < maxTextX)
     {
@@ -1401,18 +1430,18 @@ void displayCurrentTimeSprite(time_t rawLocal)
       topTimeSprite.drawString(errLbl, x, midY, 2);
     }
     // 3. Otherwise show clean "29°C Mainly Sunny" weather summary
-    else if (gWeatherEnabled && weatherTempStr.length() > 0 && x < maxTextX)
+    else if (gWeatherEnabled && snapTemp.length() > 0 && x < maxTextX)
     {
       topTimeSprite.setTextColor(TFT_NAVY);
-      topTimeSprite.drawString(weatherTempStr, x + 1, midY + 1, 2);
+      topTimeSprite.drawString(snapTemp, x + 1, midY + 1, 2);
       topTimeSprite.setTextColor(TFT_WHITE);
-      topTimeSprite.drawString(weatherTempStr, x, midY, 2);
+      topTimeSprite.drawString(snapTemp, x, midY, 2);
 
-      int tempW = topTimeSprite.textWidth(weatherTempStr, 2);
+      int tempW = topTimeSprite.textWidth(snapTemp, 2);
       topTimeSprite.drawCircle(x + tempW + 3, midY - 3, 2, TFT_NAVY);
       topTimeSprite.drawCircle(x + tempW + 2, midY - 4, 2, TFT_WHITE);
 
-      String condClean = weatherCondStr;
+      String condClean = snapCond;
       if (condClean.startsWith("C "))
       {
         condClean = condClean.substring(2);
@@ -2245,6 +2274,7 @@ void showSystemMonitorScreen()
       localPeakMs = elapsedMs;
   }
 }
+
 bool areWeConfiguring(bool mdnsOk)
 {
   unsigned long startAt = millis();
@@ -2252,7 +2282,6 @@ bool areWeConfiguring(bool mdnsOk)
   bool exitNow = false;
   bool wasTouching = true;
 
-  // Safe bezel-cleared grid (y = 78..220) + full-height Start button on the right
   const int16_t tileW = 54, tileH = 68, gap = 6;
   const int16_t topRowY = 78, botRowY = 152;
   const int16_t startX = 252, startW = 58, btnY = topRowY, btnH = (botRowY + tileH) - topRowY;
@@ -2359,9 +2388,11 @@ bool areWeConfiguring(bool mdnsOk)
         }
         else if (colIdx == 3)
         {
-          // F1 Hub placeholder (soft feedback beep until F1 screen is added)
-          playBeep(660, 45);
+          playBeep(1397, 60);
+          openF1HubScreen();
+          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
           startAt = millis();
+          wasTouching = true;
         }
       }
     }
@@ -2403,149 +2434,117 @@ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t slic
 }
 
 
-void drawWhere(bool isArrived = false)
+void drawWhere(bool isArrived)
 {
-  const int16_t bannerH = 42;
-  const uint8_t textAlpha = 190;
-  const uint8_t shadowAlpha = 110;
+  String labelText = String(gWhere);
+  String subPillText = "";
 
-  // 1. Reuse permanent 16-bit countdownFgSprite (320x48) for the background slice
-  fillSpriteWithMaldivesSlice(countdownFgSprite, WHERE_Y, bannerH);
-
-  // 2. Render text + shadow onto a compact 8-bit mask (saves ~13.4 KB transient heap)
-  TFT_eSprite mask(&tft);
-  mask.setColorDepth(8);
-  if (mask.createSprite(SCREEN_W, bannerH) == nullptr)
+  if (gF1ModeEnabled)
   {
-    countdownFgSprite.pushSprite(0, WHERE_Y, 0, 0, SCREEN_W, bannerH);
-    return;
-  }
-  mask.fillSprite(TFT_BLACK);
-
-  // Use distinct 8-bit colors so the blend loop can tell shadow from main text
-  const uint8_t MASK_SHADOW = 0x03; // Dark blue in 8-bit RGB332
-  const uint8_t MASK_MAIN   = 0xFF; // Pure white in 8-bit RGB332
-
-  String displayText = isArrived ? (String(gWhere) + "!") : String(gWhere);
-  mask.setTextDatum(MC_DATUM);
-
-#ifdef SMOOTH_FONT
-  mask.loadFont(NotoSansBold36);
-  mask.setTextColor(MASK_SHADOW, TFT_BLACK, false);
-  mask.drawString(displayText, (SCREEN_W / 2) + 2, 22);
-  mask.setTextColor(MASK_MAIN, TFT_BLACK, false);
-  mask.drawString(displayText, SCREEN_W / 2, 20);
-  mask.unloadFont();
-#else
-  mask.setFreeFont(isArrived ? &FreeSansBold12pt7b : &FreeSansBold18pt7b);
-  mask.setTextColor(MASK_SHADOW);
-  mask.drawString(displayText, (SCREEN_W / 2) + 2, 22);
-  mask.setTextColor(MASK_MAIN);
-  mask.drawString(displayText, SCREEN_W / 2, 20);
-#endif
-  mask.setTextDatum(TL_DATUM);
-
-  // 3. Alpha-blend text and shadow pixels over the 16-bit background slice
-  uint16_t mainCol = isArrived ? TFT_GOLD : TFT_WHITE;
-  uint16_t shadowCol = TFT_NAVY;
-
-  for (int16_t y = 0; y < bannerH; y++)
-  {
-    for (int16_t x = 0; x < SCREEN_W; x++)
+    F1SessionInfo nextSess = {};
+    String gpTitle, locName;
+    int rnd = 0, ssn = 2026;
+    if (getNextF1Session(nextSess, gpTitle, locName, rnd, ssn))
     {
-      uint8_t mPix = (uint8_t)mask.readPixel(x, y);
-      if (mPix != 0)
-      {
-        uint16_t bgPix = countdownFgSprite.readPixel(x, y);
-        bool isShadow = (mPix == MASK_SHADOW);
-        uint16_t fgCol = isShadow ? shadowCol : mainCol;
-        uint8_t alpha  = isShadow ? shadowAlpha : textAlpha;
-        countdownFgSprite.drawPixel(x, y, tft.alphaBlend(alpha, fgCol, bgPix));
-      }
-    }
-  }
-
-  mask.deleteSprite();
-
-  // 4. Push the top 42px of countdownFgSprite to the screen
-  countdownFgSprite.pushSprite(0, WHERE_Y, 0, 0, SCREEN_W, bannerH);
-}
-
-constexpr unsigned long BL_CLOCK_ONLY_DELAY_MS = 300000UL; // 5 mins now - 30s after max dim, hide everything except the clock
-
-void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawlocal)
-{
-  const uint8_t digitAlpha = 195;
-
-  int activeMode = countdownClockMode;
-  if (isArrived && activeMode == 0)
-  {
-    activeMode = 1;
-  }
-
-  char sep = showColon ? ':' : ' ';
-  std::array<char, 20> buf{};
-  if (activeMode == 1 || activeMode == 2)
-  {
-    struct tm dispTm;
-    if (activeMode == 1 && hasDestUtcOffset)
-    {
-      time_t destEpoch = rawlocal + getEffectiveDestOffsetSec();
-      gmtime_r(&destEpoch, &dispTm);
+      labelText = (locName.length() > 0) ? locName : gpTitle;
+      subPillText = "Next: " + String(nextSess.fullName);
     }
     else
     {
-      localtime_r(&rawlocal, &dispTm);
+      labelText = "Formula 1";
+      subPillText = f1FetchInProgress ? "Syncing schedule..." : "Waiting for F1 data";
     }
-    snprintf(buf.data(), buf.size(), "%02d%c%02d%c%02d", dispTm.tm_hour, sep, dispTm.tm_min, sep, dispTm.tm_sec);
   }
-  else
+  else if (isArrived)
   {
-    snprintf(buf.data(), buf.size(), "%02d.%02d%c%02d%c%02d", days, hours, sep, mins, sep, secs);
-  }
-
-  if (inDimClockMode)
-  {
-    countdownFgSprite.fillSprite(TFT_BLACK);
-    countdownFgSprite.setTextSize(1);
-    countdownFgSprite.setTextFont(7);
-    countdownFgSprite.setTextColor(TFT_DARKCYAN);
-    countdownFgSprite.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
-    countdownFgSprite.pushSprite(0, (SCREEN_H - COUNTDOWN_H) / 2);
-    return;
+    labelText = "Welcome to " + String(gWhere) + "!";
   }
 
-  // 1. Fill persistent 16-bit sprite with the background slice
-  fillSpriteWithMaldivesSlice(countdownFgSprite, COUNTDOWN_Y, COUNTDOWN_H);
+  if (labelText.length() == 0)
+    labelText = "Holiday";
 
-  // 2. Render 7-segment digits into a compact 8-bit mask and alpha-blend
-  TFT_eSprite digitMask(&tft);
-  digitMask.setColorDepth(8);
-  if (digitMask.createSprite(SCREEN_W, COUNTDOWN_H) != nullptr)
+  tft.loadFont(NotoSansBold36);
+  int16_t textW = tft.textWidth(labelText);
+  bool useSmooth = (textW <= 308);
+  int16_t fontH = useSmooth ? tft.fontHeight() : 26;
+
+  if (!useSmooth)
   {
-    digitMask.fillSprite(TFT_BLACK);
-    digitMask.setTextSize(1);
-    digitMask.setTextFont(7);
-    digitMask.setTextColor(TFT_WHITE);
-    digitMask.drawCentreString(buf.data(), SCREEN_W / 2, 0, 7);
+    tft.unloadFont();
+    tft.setFreeFont(&FreeSansBold12pt7b);
+    tft.setTextSize(1);
+    textW = tft.textWidth(labelText);
+  }
 
-    for (int16_t y = 0; y < COUNTDOWN_H; y++)
+  int16_t boxW = textW + 20;
+  if (boxW > SCREEN_W)
+    boxW = SCREEN_W;
+  int16_t boxX = (SCREEN_W - boxW) / 2;
+  int16_t boxY = gF1ModeEnabled ? (WHERE_Y - 12) : (WHERE_Y - 4);
+  int16_t boxH = fontH + 8;
+
+  if (boxY < TOP_BAR_H + 1)
+    boxY = TOP_BAR_H + 1;
+  if (boxY + boxH > 88)
+    boxH = 88 - boxY;
+
+  TFT_eSprite bannerSpr = TFT_eSprite(&tft);
+  bannerSpr.setColorDepth(16);
+  if (bannerSpr.createSprite(boxW, boxH))
+  {
+    fillSpriteWithMaldivesSlice(bannerSpr, boxY, boxH);
+
+    if (useSmooth)
+      bannerSpr.loadFont(NotoSansBold36);
+    else
     {
-      for (int16_t x = 0; x < SCREEN_W; x++)
-      {
-        if (digitMask.readPixel(x, y) != TFT_BLACK)
-        {
-          uint16_t bgPix = countdownFgSprite.readPixel(x, y);
-          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(digitAlpha, TFT_DARKCYAN, bgPix));
-        }
-      }
+      bannerSpr.setFreeFont(&FreeSansBold12pt7b);
+      bannerSpr.setTextSize(1);
     }
-    digitMask.deleteSprite();
+
+    bannerSpr.setTextDatum(MC_DATUM);
+    int16_t cx = boxW / 2;
+    int16_t cy = (boxH / 2) + 1;
+
+    bannerSpr.setTextColor(0x0008, TFT_BLACK);
+    bannerSpr.drawString(labelText, cx + 2, cy + 2);
+    bannerSpr.drawString(labelText, cx + 1, cy + 1);
+
+    bannerSpr.setTextColor(gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE), TFT_BLACK);
+    bannerSpr.drawString(labelText, cx, cy);
+
+    if (useSmooth)
+      bannerSpr.unloadFont();
+
+    bannerSpr.pushSprite(boxX, boxY);
+    bannerSpr.deleteSprite();
   }
 
-  countdownFgSprite.pushSprite(0, COUNTDOWN_Y);
-}
+  if (useSmooth)
+    tft.unloadFont();
+  else
+    tft.setFreeFont(nullptr);
 
+  tft.setTextDatum(TL_DATUM);
+
+  // Draw translucent "Next: Qualifying" pill under circuit name in F1 Mode
+  if (gF1ModeEnabled && subPillText.length() > 0)
+  {
+    tft.setFreeFont(nullptr);
+    tft.setTextFont(2);
+    tft.setTextSize(1);
+    int16_t pw = tft.textWidth(subPillText, 2) + 18;
+    int16_t ph = 18;
+    int16_t px = (SCREEN_W - pw) / 2;
+    int16_t py = 65;
+    tft.fillRoundRect(px, py, pw, ph, 9, 0x3000);
+    tft.drawRoundRect(px, py, pw, ph, 9, UI_DANGER);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, 0x3000);
+    tft.drawString(subPillText, SCREEN_W / 2, py + (ph / 2), 2);
+    tft.setTextDatum(TL_DATUM);
+  }
+}
 
 // ============================================================================
 // Hostname, Preferences & Boot Status Display
@@ -2584,61 +2583,133 @@ bool isValidDateTime(int hour, int mins, int day, int month, int year)
 void readPreferences()
 {
   prefs.begin("hol", false);
-  String lHour = prefs.getString("hour", "");
-  String lMins = prefs.getString("mins", "");
-  String lDay = prefs.getString("day", "");
-  String lMonth = prefs.getString("month", "");
-  String lYear = prefs.getString("year", "");
-  String lWhere = prefs.getString("where", "");
-  String lHomeWhere = prefs.getString("homewhere", "");
-  gScreensaverEnabled = prefs.getBool("ssaver", true);
+
+  String hour = prefs.getString("hour", "");
+  String mins = prefs.getString("mins", "");
+  String day = prefs.getString("day", "");
+  String month = prefs.getString("month", "");
+  String year = prefs.getString("year", "");
+  String where = prefs.getString("where", "");
+  String homeWhere = prefs.getString("homewhere", "");
+
   gWeatherEnabled = prefs.getBool("wxen", true);
-  gDimmerEnabled = prefs.getBool("dim", true);
-  gIslandPlusOne = prefs.getBool("isl1h", false);
   gRainAsPercent = prefs.getBool("rainpct", false);
   gSoundEnabled = prefs.getBool("sound", true);
-  gBirthdayEnabled = prefs.getBool("birthday.celebrate", false);
-  gBdayMonth = prefs.getInt("birthday.month", 1);
-  gBdayDay = prefs.getInt("birthday.day", 1);
-  gLastCelebratedBdayYear = 2026 ; // BUGBUG? Not sure this should even be saved!
+  gIslandPlusOne = prefs.getBool("islplus1", false);
+  gScreensaverEnabled = prefs.getBool("scrsav", true);
+  gBirthdayEnabled = prefs.getBool("bdayen", true);
+  gLastCelebratedBdayYear = prefs.getInt("bdayyr", 2026);
+  gF1ModeEnabled = prefs.getBool("f1mode", false);
+
+  String b1Name = prefs.getString("b1name", "John");
+  int b1Day = prefs.getInt("b1day", 5);
+  int b1Month = prefs.getInt("b1mon", 7);
+
+  String b2Name = prefs.getString("b2name", "Tracey");
+  int b2Day = prefs.getInt("b2day", 30);
+  int b2Month = prefs.getInt("b2mon", 12);
+
+  String b3Name = prefs.getString("b3name", "James");
+  int b3Day = prefs.getInt("b3day", 23);
+  int b3Month = prefs.getInt("b3mon", 6);
+
+  String b4Name = prefs.getString("b4name", "");
+  int b4Day = prefs.getInt("b4day", 0);
+  int b4Month = prefs.getInt("b4mon", 0);
+
   prefs.end();
 
-  LcarsAudio::setEnabled(gSoundEnabled);
+  hour.trim();
+  mins.trim();
+  day.trim();
+  month.trim();
+  year.trim();
+  where.trim();
+  homeWhere.trim();
+  b1Name.trim();
+  b2Name.trim();
+  b3Name.trim();
+  b4Name.trim();
 
-  if (lHomeWhere.length() > 0)
+  if (homeWhere.length() == 0)
   {
-    strlcpy(gHomeWhere, lHomeWhere.c_str(), sizeof(gHomeWhere));
+    homeWhere = "SE25";
   }
 
-  if (lHour.length() == 0 && lMins.length() == 0 && lDay.length() == 0 &&
-      lMonth.length() == 0 && lYear.length() == 0 && lWhere.length() == 0)
+  // First boot or empty preferences: populate sensible defaults
+  if (hour.length() == 0 || day.length() == 0 || month.length() == 0 || year.length() == 0)
   {
-    gPrefStatus = PREF_NOT_CONFIGURED;
-    Serial.println("Pref: Not yet configured");
-    return;
+    Serial.println("Preferences empty or incomplete, loading defaults...");
+    hour = "10";
+    mins = "00";
+    day = "05";
+    month = "12";
+    year = "2026";
+    if (where.length() == 0)
+      where = "Horubadhoo";
+
+    prefs.begin("hol", false);
+    prefs.putString("hour", hour);
+    prefs.putString("mins", mins);
+    prefs.putString("day", day);
+    prefs.putString("month", month);
+    prefs.putString("year", year);
+    prefs.putString("where", where);
+    prefs.putString("homewhere", homeWhere);
+    prefs.putBool("wxen", gWeatherEnabled);
+    prefs.putBool("rainpct", gRainAsPercent);
+    prefs.putBool("sound", gSoundEnabled);
+    prefs.putBool("islplus1", gIslandPlusOne);
+    prefs.putBool("scrsav", gScreensaverEnabled);
+    prefs.putBool("bdayen", gBirthdayEnabled);
+    prefs.putInt("bdayyr", gLastCelebratedBdayYear);
+    prefs.putBool("f1mode", gF1ModeEnabled);
+    prefs.putString("b1name", b1Name);
+    prefs.putInt("b1day", b1Day);
+    prefs.putInt("b1mon", b1Month);
+    prefs.putString("b2name", b2Name);
+    prefs.putInt("b2day", b2Day);
+    prefs.putInt("b2mon", b2Month);
+    prefs.putString("b3name", b3Name);
+    prefs.putInt("b3day", b3Day);
+    prefs.putInt("b3mon", b3Month);
+    prefs.putString("b4name", b4Name);
+    prefs.putInt("b4day", b4Day);
+    prefs.putInt("b4mon", b4Month);
+    prefs.end();
   }
 
-  if (lHour.length() == 0 || lMins.length() == 0 || lDay.length() == 0 ||
-      lMonth.length() == 0 || lYear.length() == 0 ||
-      !isValidDateTime(lHour.toInt(), lMins.toInt(), lDay.toInt(), lMonth.toInt(), lYear.toInt()))
+  int h = hour.toInt();
+  int m = mins.toInt();
+  int d = day.toInt();
+  int mo = month.toInt();
+  int y = year.toInt();
+
+  if (!isValidDateTime(h, m, d, mo, y))
   {
-    gPrefStatus = PREF_INVALID;
-    Serial.println("Pref: Invalid settings found in NVS!");
-    return;
+    Serial.println("Corrupted date in NVS! Falling back to default 05/12/2026 10:00");
+    h = 10;
+    m = 0;
+    d = 5;
+    mo = 12;
+    y = 2026;
   }
 
-  strlcpy(gHour, lHour.c_str(), sizeof(gHour));
-  strlcpy(gMins, lMins.c_str(), sizeof(gMins));
-  strlcpy(gDay, lDay.c_str(), sizeof(gDay));
-  strlcpy(gMonth, lMonth.c_str(), sizeof(gMonth));
-  strlcpy(gYear, lYear.c_str(), sizeof(gYear));
-  if (lWhere.length() > 0)
-  {
-    strlcpy(gWhere, lWhere.c_str(), sizeof(gWhere));
-  }
+  snprintf(gHour, sizeof(gHour), "%02d", h);
+  snprintf(gMins, sizeof(gMins), "%02d", m);
+  snprintf(gDay, sizeof(gDay), "%02d", d);
+  snprintf(gMonth, sizeof(gMonth), "%02d", mo);
+  snprintf(gYear, sizeof(gYear), "%04d", y);
 
-  gPrefStatus = PREF_VALID;
-  Serial.printf("Pref: At %s:%s on %s/%s/%s - %s (Home: %s)\n", gHour, gMins, gDay, gMonth, gYear, gWhere, gHomeWhere);
+  if (where.length() == 0)
+    where = "Holiday";
+  strlcpy(gWhere, where.c_str(), sizeof(gWhere));
+  strlcpy(gHomeWhere, homeWhere.c_str(), sizeof(gHomeWhere));
+
+  gBdayEntries[0] = {b1Name, b1Day, b1Month};
+  gBdayEntries[1] = {b2Name, b2Day, b2Month};
+  gBdayEntries[2] = {b3Name, b3Day, b3Month};
+  gBdayEntries[3] = {b4Name, b4Day, b4Month};
 }
 
 constexpr int MAX_WIFI_SLOTS = 5;
@@ -3268,53 +3339,58 @@ void wakeFromDimClockMode(bool isArrived)
 
 void updateAutoBacklight(bool isArrived)
 {
-  if (!gDimmerEnabled)
+  const unsigned long BL_CLOCK_ONLY_DELAY_MS = 300000UL + 45000UL;
+  unsigned long now = millis();
+  unsigned long sinceTouch = now - lastBacklightBoostMs;
+
+  if (inScreenSaver)
+  {
+    if (currentBacklightDuty != BL_DUTY_SCREENSAVER)
+    {
+      setBacklightDuty(BL_DUTY_SCREENSAVER);
+    }
+    return;
+  }
+
+  if (sinceTouch < BL_BOOST_MS)
   {
     if (inDimClockMode)
     {
       wakeFromDimClockMode(isArrived);
     }
-    if (currentBacklightLevel != BL_BRIGHT_DAY)
+    if (currentBacklightDuty != BL_DUTY_HIGH)
     {
-      currentBacklightLevel = BL_BRIGHT_DAY;
-      ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel);
+      setBacklightDuty(BL_DUTY_HIGH);
     }
-    return;
-  }
-
-  unsigned long now = millis();
-  if (lastBacklightBoostMs == 0)
-  {
-    lastBacklightBoostMs = now;
-  }
-
-  uint8_t targetLevel = BL_BRIGHT_DAY;
-  unsigned long sinceTouch = now - lastBacklightBoostMs;
-
-  if (sinceTouch < BL_BOOST_MS)
-  {
-    targetLevel = BL_BRIGHT_DAY;
   }
   else if (sinceTouch < (BL_BOOST_MS + BL_FADE_MS))
   {
-    unsigned long fadeElapsed = sinceTouch - BL_BOOST_MS;
-    targetLevel = (uint8_t)map((long)fadeElapsed, 0L, (long)BL_FADE_MS, (long)BL_BRIGHT_DAY, (long)BL_BRIGHT_NIGHT);
+    if (inDimClockMode)
+    {
+      wakeFromDimClockMode(isArrived);
+    }
+    uint32_t elapsed = sinceTouch - BL_BOOST_MS;
+    int targetDuty = BL_DUTY_HIGH - (int)(((uint64_t)(BL_DUTY_HIGH - BL_DUTY_DIM) * elapsed) / BL_FADE_MS);
+    if (abs(targetDuty - currentBacklightDuty) >= 2)
+    {
+      setBacklightDuty(targetDuty);
+    }
   }
   else
   {
-    targetLevel = BL_BRIGHT_NIGHT;
-    if (!inDimClockMode && !inScreenSaver &&
+    if (currentBacklightDuty != BL_DUTY_DIM)
+    {
+      setBacklightDuty(BL_DUTY_DIM);
+    }
+
+    if (!inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen &&
         sinceTouch >= (BL_BOOST_MS + BL_FADE_MS + BL_CLOCK_ONLY_DELAY_MS))
     {
       inDimClockMode = true;
+      isClockModePillVisible = false;
+      isForecastPillVisible = false;
       tft.fillScreen(TFT_BLACK);
     }
-  }
-
-  if (targetLevel != currentBacklightLevel)
-  {
-    currentBacklightLevel = targetLevel;
-    ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel);
   }
 }
 
@@ -3987,6 +4063,8 @@ void loop()
   static time_t lastRenderedSec = 0;
   static bool blinkState = false;
   static unsigned long lastWifiCheckMs = 0;
+  static unsigned long lastF1FetchMs = 0;
+  static bool lastF1ModeState = false;
 
   unsigned long loopStartMs = millis();
   gLoopCount++;
@@ -4013,8 +4091,26 @@ void loop()
   }
 
   time_t rawlocal = mktime(&timeinfo);
+  time_t nowUtc = time(nullptr);
   double diffSecs = difftime(rawhol, rawlocal);
-  bool isArrived = (diffSecs <= 0) && (rawlocal > 1700000000L);
+  bool isArrived = !gF1ModeEnabled && (diffSecs <= 0) && (rawlocal > 1700000000L);
+
+  if (gF1ModeEnabled)
+  {
+    F1SessionInfo nextSess = {};
+    String gpTitle, locName;
+    int rnd = 0, ssn = 2026;
+    if (getNextF1Session(nextSess, gpTitle, locName, rnd, ssn) && nextSess.epochUtc > 0)
+    {
+      diffSecs = difftime(nextSess.epochUtc, nowUtc);
+      if (diffSecs < 0)
+        diffSecs = 0;
+    }
+    else
+    {
+      diffSecs = 0;
+    }
+  }
 
   uint16_t tx, ty;
   bool touching = getTouchPixel(tx, ty);
@@ -4101,7 +4197,10 @@ void loop()
     displaySSIDAndWhen();
     drawStaticBackgroundImage();
     drawWhere(isArrived);
-    drawWeatherBadge();
+    if (gF1ModeEnabled)
+      drawF1WeekendStrip(86, 61, nowUtc);
+    else
+      drawWeatherBadge();
     lastInteractionMillis = millis();
     lastBacklightBoostMs = millis();
     lastRenderedSec = 0;
@@ -4125,7 +4224,10 @@ void loop()
     displaySSIDAndWhen();
     drawStaticBackgroundImage();
     drawWhere(isArrived);
-    drawWeatherBadge();
+    if (gF1ModeEnabled)
+      drawF1WeekendStrip(86, 61, nowUtc);
+    else
+      drawWeatherBadge();
     lastInteractionMillis = millis();
     lastBacklightBoostMs = millis();
     lastRenderedSec = 0;
@@ -4138,7 +4240,7 @@ void loop()
     triggerCloudOTAFromWeb(url);
   }
 
-  if (gBirthdayEnabled && isBirthdayToday(rawlocal))
+  if (!gF1ModeEnabled && gBirthdayEnabled && isBirthdayToday(rawlocal))
   {
     struct tm localTm = getActiveLocalTm(rawlocal);
     int curYear = localTm.tm_year + 1900;
@@ -4165,6 +4267,38 @@ void loop()
   }
 
   updateAutoBacklight(isArrived);
+  // Background F1 schedule refresh when F1 Mode is enabled (immediately on switch, then every 30m)
+  if (gF1ModeEnabled)
+  {
+    if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= WEATHER_INTERVAL_MS))))
+    {
+      lastF1FetchMs = millis();
+      startBackgroundF1Fetch(false);
+    }
+    if (f1ReadyToDraw)
+    {
+      f1ReadyToDraw = false;
+      if (!inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen)
+      {
+        drawStaticBackgroundImage();
+        drawWhere(false);
+        drawF1WeekendStrip(86, 61, nowUtc);
+        lastRenderedSec = 0;
+      }
+    }
+  }
+  else if (lastF1ModeState)
+  {
+    // Switched back from F1 Mode to Holiday Mode
+    if (!inScreenSaver && !inDimClockMode)
+    {
+      drawStaticBackgroundImage();
+      drawWhere(isArrived);
+      drawWeatherBadge();
+      lastRenderedSec = 0;
+    }
+  }
+  lastF1ModeState = gF1ModeEnabled;
 
   // Non-blocking Core 0 weather fetch (retries every 2m until first lock, then every 30m)
   unsigned long wxInterval = (weatherTempStr.length() == 0 && !weatherGeoFailed) ? 120000UL : WEATHER_INTERVAL_MS;
@@ -4177,7 +4311,7 @@ void loop()
   if (weatherReadyToDraw)
   {
     weatherReadyToDraw = false;
-    if (!inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen)
+    if (!gF1ModeEnabled && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen)
     {
       drawWeatherBadge();
     }
@@ -4198,6 +4332,8 @@ void loop()
         isForecastPillVisible = false;
         playBeep(1047, 50);
         wakeFromScreenSaver(isArrived);
+        if (gF1ModeEnabled)
+          drawF1WeekendStrip(86, 61, nowUtc);
         lastRenderedSec = 0;
       }
       else
@@ -4221,6 +4357,8 @@ void loop()
     isClockModePillVisible = false;
     isForecastPillVisible = false;
     wakeFromDimClockMode(isArrived);
+    if (gF1ModeEnabled)
+      drawF1WeekendStrip(86, 61, nowUtc);
     lastRenderedSec = 0;
     freshTap = false;
   }
@@ -4241,10 +4379,6 @@ void loop()
     lastRenderedSec = 0;
   }
 
-  // Top bar touch handling:
-  // 1. Top-left Wi-Fi bars (x <= 36) open Wi-Fi setup directly
-  // 2. Top-right gear icon (x >= 255) opens Settings
-  // 3. On your birthday, tapping the middle of the top bar replays the celebration
   if (freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen && ty <= 40)
   {
     if (tx <= 36)
@@ -4252,6 +4386,8 @@ void loop()
       isClockModePillVisible = false;
       isForecastPillVisible = false;
       openWifiSetupDirect(isArrived);
+      if (gF1ModeEnabled)
+        drawF1WeekendStrip(86, 61, nowUtc);
       lastRenderedSec = 0;
       return;
     }
@@ -4261,10 +4397,12 @@ void loop()
       isForecastPillVisible = false;
       playBeep(880, 60);
       openInAppSetup();
+      if (gF1ModeEnabled)
+        drawF1WeekendStrip(86, 61, nowUtc);
       lastRenderedSec = 0;
       return;
     }
-    else if (isBirthdayToday(rawlocal))
+    else if (!gF1ModeEnabled && isBirthdayToday(rawlocal))
     {
       isClockModePillVisible = false;
       isForecastPillVisible = false;
@@ -4288,19 +4426,40 @@ void loop()
     return;
   }
 
-  if (freshTap && !inScreenSaver && !inDimClockMode && !isBirthdayPopupOpen && handleWeatherForecastTouch(tx, ty))
+  if (freshTap && !inScreenSaver && !inDimClockMode && !isBirthdayPopupOpen)
   {
-    if (isWeatherPopupOpen)
+    if (gF1ModeEnabled && ty >= 82 && ty <= 152)
     {
-      isClockModePillVisible = false;
+      // Tapping the Weekend Session strip opens the full F1 Hub screen
+      playBeep(1047, 50);
+      openF1HubScreen();
+      tft.fillScreen(TFT_BLACK);
+      displaySSIDAndWhen();
+      drawStaticBackgroundImage();
+      drawWhere(isArrived);
+      if (gF1ModeEnabled)
+        drawF1WeekendStrip(86, 61, nowUtc);
+      else
+        drawWeatherBadge();
+      lastInteractionMillis = millis();
+      lastBacklightBoostMs = millis();
+      lastRenderedSec = 0;
+      freshTap = false;
     }
-    else
+    else if (!gF1ModeEnabled && handleWeatherForecastTouch(tx, ty))
     {
-      hideClockModePill();
+      if (isWeatherPopupOpen)
+      {
+        isClockModePillVisible = false;
+      }
+      else
+      {
+        hideClockModePill();
+      }
+      playBeep(880, 45);
+      lastRenderedSec = 0;
+      freshTap = false;
     }
-    playBeep(880, 45);
-    lastRenderedSec = 0;
-    freshTap = false;
   }
 
   if (freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen &&
@@ -4371,4 +4530,3 @@ void loop()
 
   delay(25);
 }
-
