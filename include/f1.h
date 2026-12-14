@@ -14,8 +14,8 @@ struct F1DriverStanding
 {
   int pos;
   char code[4];        // "VER", "NOR", "LEC", etc.
-  char name[18];       // Last name fallback if code absent
-  char teamId[16];     // Constructor ID for team color mapping
+  char name[18];
+  char teamId[16];
   int points;
   int wins;
   bool valid;
@@ -24,7 +24,7 @@ struct F1DriverStanding
 struct F1ConstructorStanding
 {
   int pos;
-  char name[18];       // "McLaren", "Ferrari", "Red Bull", etc.
+  char name[18];
   char teamId[16];
   int points;
   int wins;
@@ -34,8 +34,8 @@ struct F1ConstructorStanding
 struct F1RaceCalendarItem
 {
   int round;
-  char locality[18];   // "Melbourne", "Bahrain", "Monza", etc.
-  char dateShort[10];  // "06 Sep"
+  char locality[18];
+  char dateShort[10];
   time_t raceEpochUtc;
   bool hasSprint;
   bool valid;
@@ -48,4 +48,6 @@ extern volatile bool f1ReadyToDraw;
 void openF1HubScreen();
 void startBackgroundF1Fetch(bool fetchStandingsAndCal = false);
 bool getNextF1Session(F1SessionInfo &outSession, String &outGpTitle, String &outLocality, int &outRound, int &outSeason);
+void drawF1MainStatic();
+void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon, time_t rawLocal);
 void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc);
