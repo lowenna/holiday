@@ -3433,80 +3433,612 @@ void openWifiSetupDirect(bool isArrived)
   lastBacklightBoostMs = millis();
 }
 
+void openSystemTelemetryScreen()
+{
+  topTimeSprite.deleteSprite();
+  countdownFgSprite.deleteSprite();
+
+  drawModernHeader("System Stats");
+
+  const int16_t backX = 216, backW = 94, btnY = 197, btnH = 34;
+  tft.drawFastHLine(10, 191, 300, 0x3186);
+  drawModernButton(backX, btnY, backW, btnH, "Back", 0x6000, 0xF800, TFT_WHITE);
+
+  auto renderStats = [&]() {
+    tft.fillRect(0, 26, 320, 163, TFT_BLACK);
+
+    const int16_t cardX = 10, cardW = 300;
+    tft.fillRoundRect(cardX, 30, cardW, 74, 8, 0x18E3);
+    tft.drawRoundRect(cardX, 30, cardW, 74, 8, 0x3186);
+
+    tft.fillRoundRect(cardX, 110, cardW, 74, 8, 0x18E3);
+    tft.drawRoundRect(cardX, 110, cardW, 74, 8, 0x3186);
+
+    tft.setFreeFont(nullptr);
+    tft.setTextFont(2);
+    tft.setTextSize(1);
+
+    // Card 1: Memory & Uptime
+    uint32_t freeHeap = ESP.getFreeHeap() / 1024;
+    uint32_t minHeap = ESP.getMinFreeHeap() / 1024;
+    uint32_t psramFree = ESP.getFreePsram() / 1024;
+    unsigned long upSec = millis() / 1000UL;
+    unsigned long upHrs = upSec / 3600UL;
+    unsigned long upMins = (upSec % 3600UL) / 60UL;
+
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(TFT_GOLD, 0x18E3);
+    tft.drawString("Hardware & Memory", cardX + 10, 42, 2);
+
+    tft.setTextColor(TFT_SILVER, 0x18E3);
+    tft.drawString("Heap: " + String(freeHeap) + " KB (Min " + String(minHeap) + " KB)", cardX + 10, 62, 2);
+    tft.drawString("PSRAM: " + String(psramFree) + " KB  |  Up: " + String(upHrs) + "h " + String(upMins) + "m", cardX + 10, 82, 2);
+
+    // Card 2: Network & Firmware
+    tft.setTextColor(0x3E7F, 0x18E3);
+    tft.drawString("Network & Firmware", cardX + 10, 122, 2);
+
+    tft.setTextColor(TFT_SILVER, 0x18E3);
+    String wifiLine = (WiFi.status() == WL_CONNECTED)
+                          ? (WiFi.SSID() + " (" + String(WiFi.RSSI()) + " dBm)")
+                          : "Disconnected";
+    tft.drawString("Wi-Fi: " + wifiLine, cardX + 10, 142, 2);
+    tft.drawString("FW: " + String(FW_VERSION) + "  |  MaxLoop: " + String(gMaxLoopMs) + " ms", cardX + 10, 162, 2);
+    tft.setTextDatum(TL_DATUM);
+  };
+
+  renderStats();
+  unsigned long lastRefreshMs = millis();
+  bool wasTouching = true;
+  uint16_t tx, ty;
+
+  while (true)
+  {
+    otaServer.handleClient();
+    LcarsAudio::update();
+
+    if (millis() - lastRefreshMs >= 2000UL)
+    {
+      lastRefreshMs = millis();
+      renderStats();
+    }
+
+    bool touching = getTouchPixel(tx, ty);
+    if (touching && !wasTouching)
+    {
+      if (tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
+      {
+        LcarsAudio::beepLow();
+        break;
+      }
+    }
+    wasTouching = touching;
+    delay(25);
+  }
+}
+#if __has_include(<qrcode.h>)
+  #include <qrcode.h>
+  #define HAS_QRCODE_LIB 1
+#elif __has_include("qrcode.h")
+  #include "qrcode.h"
+  #define HAS_QRCODE_LIB 1
+#else
+  #define HAS_QRCODE_LIB 0
+#endif
+void openWebPortalScreen()
+{
+  topTimeSprite.deleteSprite();
+  countdownFgSprite.deleteSprite();
+
+  const int16_t infoX = 10, iconBtnW = 46;
+  const int16_t wifiX = 64;
+  const int16_t backX = 216, backW = 94;
+  const int16_t btnY = 197, btnH = 34;
+
+  auto drawSettingsQrPage = [&]() {
+    drawModernHeader("Settings");
+    tft.drawFastHLine(10, 191, 300, 0x3186);
+
+    // Info "(i)" icon button -> System Stats
+    tft.fillRoundRect(infoX, btnY, iconBtnW, btnH, 7, 0x18E3);
+    tft.drawRoundRect(infoX, btnY, iconBtnW, btnH, 7, 0x4B95);
+    int16_t icx = infoX + iconBtnW / 2, icy = btnY + btnH / 2;
+    tft.drawCircle(icx, icy, 9, 0x5E7F);
+    tft.fillCircle(icx, icy - 4, 1, TFT_WHITE);
+    tft.fillRect(icx - 1, icy - 1, 3, 6, TFT_WHITE);
+
+    // Wi-Fi icon button -> Wi-Fi Setup
+    tft.fillRoundRect(wifiX, btnY, iconBtnW, btnH, 7, 0x18E3);
+    tft.drawRoundRect(wifiX, btnY, iconBtnW, btnH, 7, 0x4B95);
+    int16_t wcx = wifiX + iconBtnW / 2, wcy = btnY + btnH / 2 + 6;
+    tft.fillCircle(wcx, wcy, 2, TFT_WHITE);
+    tft.drawArc(wcx, wcy, 6, 5, 135, 225, TFT_SILVER, 0x18E3);
+    tft.drawArc(wcx, wcy, 10, 9, 135, 225, TFT_WHITE, 0x18E3);
+    tft.drawArc(wcx, wcy, 14, 13, 135, 225, 0x5E7F, 0x18E3);
+
+    // Blue Back button
+    drawModernButton(backX, btnY, backW, btnH, "Back", 0x0A4F, 0x3E7F, TFT_WHITE);
+
+    const int16_t cardX = 10, cardY = 32, cardW = 300, cardH = 152;
+    tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, 0x18E3);
+    tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, 0x4B95);
+
+    String ipUrl = "http://" + WiFi.localIP().toString();
+    String mdnsUrl = "http://" + String(otaHostname) + ".local";
+
+    const int16_t qrBoxX = cardX + 12, qrBoxY = cardY + 18, qrBoxSize = 116;
+    tft.fillRoundRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 6, TFT_WHITE);
+
+#if HAS_QRCODE_LIB
+    QRCode qrcode;
+    uint8_t qrcodeData[qrcode_getBufferSize(3)];
+    qrcode_initText(&qrcode, qrcodeData, 3, ECC_LOW, ipUrl.c_str());
+    int scale = (qrBoxSize - 12) / qrcode.size;
+    if (scale < 2)
+      scale = 2;
+    int totalPx = qrcode.size * scale;
+    int ox = qrBoxX + (qrBoxSize - totalPx) / 2;
+    int oy = qrBoxY + (qrBoxSize - totalPx) / 2;
+    for (uint8_t y = 0; y < qrcode.size; y++)
+    {
+      for (uint8_t x = 0; x < qrcode.size; x++)
+      {
+        if (qrcode_getModule(&qrcode, x, y))
+        {
+          tft.fillRect(ox + x * scale, oy + y * scale, scale, scale, TFT_BLACK);
+        }
+      }
+    }
+#else
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_BLACK, TFT_WHITE);
+    tft.drawString("Scan QR", qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize / 2, 2);
+#endif
+
+    int16_t rx = qrBoxX + qrBoxSize + 10;
+    tft.setFreeFont(nullptr);
+    tft.setTextFont(2);
+    tft.setTextSize(1);
+    tft.setTextDatum(TL_DATUM);
+
+    tft.setTextColor(TFT_WHITE, 0x18E3);
+    tft.drawString("Scan QR to change", rx, cardY + 14, 2);
+    tft.drawString("settings, or browse to:", rx, cardY + 31, 2);
+
+    tft.setTextColor(0x07E0, 0x18E3);
+    tft.drawString(ipUrl, rx, cardY + 54, 2);
+
+    tft.setTextColor(0x5E7F, 0x18E3);
+    tft.drawString(mdnsUrl, rx, cardY + 73, 2);
+
+    tft.setTextColor(TFT_GOLD, 0x18E3);
+    tft.drawString("Must be on Wi-Fi:", rx, cardY + 102, 2);
+
+    String ssidStr = (WiFi.status() == WL_CONNECTED) ? WiFi.SSID() : String("Not connected");
+    while (ssidStr.length() > 8 && tft.textWidth(ssidStr, 2) > 152)
+    {
+      ssidStr.remove(ssidStr.length() - 1);
+    }
+    tft.setTextColor(TFT_SILVER, 0x18E3);
+    tft.drawString(ssidStr, rx, cardY + 119, 2);
+  };
+
+  drawSettingsQrPage();
+
+  bool wasTouching = true;
+  uint16_t tx, ty;
+
+  while (true)
+  {
+    otaServer.handleClient();
+    LcarsAudio::update();
+
+    bool touching = getTouchPixel(tx, ty);
+    if (touching && !wasTouching)
+    {
+      if (tx >= infoX && tx <= (infoX + iconBtnW) && ty >= btnY && ty <= (btnY + btnH))
+      {
+        LcarsAudio::beepHigh();
+        openSystemTelemetryScreen();
+        drawSettingsQrPage();
+      }
+      else if (tx >= wifiX && tx <= (wifiX + iconBtnW) && ty >= btnY && ty <= (btnY + btnH))
+      {
+        LcarsAudio::beepHigh();
+        openWifiSetupDirect(false);
+        drawSettingsQrPage();
+      }
+      else if (tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
+      {
+        LcarsAudio::beepLow();
+        break;
+      }
+    }
+    wasTouching = touching;
+    delay(25);
+  }
+}
+
 void openInAppSetup()
 {
-  playBeep(880, 60);
+  // Top 2 rows: 3 columns (98x54 each) - compact height gives extra room to bottom toggles
+  const int16_t mainW = 98;
+  const int16_t mainH = 54;
+  const int16_t mainGapX = 6;
+  const int16_t mainGapY = 6;
+  const int16_t mainStartX = 7;
+  const int16_t mainStartY = 34;
 
-  bool wasWeatherEnabled = gWeatherEnabled;
-  bool wasIslandPlusOne = gIslandPlusOne;
-  bool wasRainAsPercent = gRainAsPercent;
+  // Bottom row: 3 wider & taller toggle buttons (74x72 each) + icon-only green Play button (68x72)
+  const int16_t togW = 74;
+  const int16_t togH = 72;
+  const int16_t togGap = 6;
+  const int16_t botY = 160;
+  const int16_t startBtnX = 247;
+  const int16_t startBtnW = 66;
 
-  while (areWeConfiguring(gMdnsOk))
-  {
-    otaServer.stop();
-    WiFi.disconnect(false);
-    delay(100);
+  const uint16_t BG_MAIN     = 0x0841;
+  const uint16_t TILE_BG     = 0x18E3;
+  const uint16_t TILE_BORDER = 0x4B95;
+  const uint16_t TOG_BG      = 0x2104;
+  const uint16_t TOG_BORDER  = 0x83A0;
 
-    WiFiManager wifiManager;
-    wifiManager.setDebugOutput(false);
-    std::vector<const char *> wmMenu = {"wifi", "exit"};
-    wifiManager.setMenu(wmMenu);
-    wifiManager.setBreakAfterConfig(true);
-    wifiManager.setConfigPortalTimeout(600);
+  auto mainX = [&](int col) -> int16_t { return mainStartX + col * (mainW + mainGapX); };
+  auto mainY = [&](int row) -> int16_t { return mainStartY + row * (mainH + mainGapY); };
+  auto togX  = [&](int idx) -> int16_t { return mainStartX + idx * (togW + togGap); };
 
-    String apName = String(otaHostname);
-    drawSetupPortalScreen(apName, false);
+  auto drawMainFrame = [&](int col, int row) {
+    int16_t x = mainX(col), y = mainY(row);
+    tft.fillRoundRect(x, y, mainW, mainH, 8, TILE_BG);
+    tft.drawRoundRect(x, y, mainW, mainH, 8, TILE_BORDER);
+  };
 
-    wifiManager.setConfigPortalBlocking(false);
-    wifiManager.startConfigPortal(apName.c_str());
+  auto drawTogFrame = [&](int idx) {
+    int16_t x = togX(idx);
+    tft.fillRoundRect(x, botY, togW, togH, 8, TOG_BG);
+    tft.drawRoundRect(x, botY, togW, togH, 8, TOG_BORDER);
+  };
 
-    bool portalCancelled = false;
-    runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
+  auto drawRainTile = [&]() {
+    int16_t x = mainX(0), y = mainY(0), cy = y + mainH / 2;
+    bool on = gWeatherEnabled;
+    drawMainFrame(0, 0);
 
-    wifiManager.setConfigPortalBlocking(true);
+    int16_t dcx = on ? (x + 34) : (x + mainW / 2);
+    uint16_t dropCol  = on ? 0x5E7F : TFT_DARKGREY;
+    uint16_t innerCol = on ? 0x1A68 : 0x2104;
+    uint16_t shineCol = on ? TFT_WHITE : TFT_SILVER;
 
-    if (!portalCancelled && WiFi.status() == WL_CONNECTED)
+    tft.fillCircle(dcx, cy + 4, 12, dropCol);
+    tft.fillTriangle(dcx - 12, cy + 2, dcx + 12, cy + 2, dcx, cy - 16, dropCol);
+    tft.fillCircle(dcx, cy + 4, 8, innerCol);
+    tft.fillTriangle(dcx - 8, cy + 2, dcx + 8, cy + 2, dcx, cy - 11, innerCol);
+    tft.drawLine(dcx - 6, cy + 1, dcx - 3, cy - 6, shineCol);
+
+    if (on)
     {
-      saveWifiSlot(WiFi.SSID(), WiFi.psk());
+      tft.setFreeFont(nullptr);
+      tft.setTextFont(2);
+      tft.setTextSize(1);
+      tft.setTextDatum(ML_DATUM);
+      tft.setTextColor(TFT_WHITE, TILE_BG);
+      tft.drawString(gRainAsPercent ? "%" : "mm", x + 55, cy + 1, 2);
+    }
+  };
+
+  auto drawF1Tile = [&]() {
+    int16_t x = mainX(1), y = mainY(0), cx = x + mainW / 2, cy = y + mainH / 2;
+    drawMainFrame(1, 0);
+
+    const uint16_t F1_RED = 0xE8E0;
+    tft.fillTriangle(cx - 34, cy + 10, cx - 21, cy - 10, cx - 26, cy + 10, F1_RED);
+    tft.fillTriangle(cx - 21, cy - 10, cx - 15, cy - 10, cx - 26, cy + 10, F1_RED);
+    tft.fillCircle(cx - 18, cy - 6, 4, F1_RED);
+    tft.fillRect(cx - 18, cy - 10, 32, 6, F1_RED);
+    tft.fillTriangle(cx + 14, cy - 10, cx + 20, cy - 10, cx + 14, cy - 4, F1_RED);
+
+    tft.fillTriangle(cx - 22, cy + 10, cx - 14, cy - 2, cx - 15, cy + 10, F1_RED);
+    tft.fillTriangle(cx - 14, cy - 2, cx - 9, cy - 2, cx - 15, cy + 10, F1_RED);
+    tft.fillCircle(cx - 11, cy + 1, 3, F1_RED);
+    tft.fillRect(cx - 11, cy - 2, 21, 5, F1_RED);
+    tft.fillTriangle(cx + 10, cy - 2, cx + 15, cy - 2, cx + 10, cy + 3, F1_RED);
+
+    tft.fillTriangle(cx + 12, cy + 10, cx + 23, cy - 10, cx + 31, cy - 10, F1_RED);
+    tft.fillTriangle(cx + 12, cy + 10, cx + 31, cy - 10, cx + 20, cy + 10, F1_RED);
+  };
+
+  auto drawSettingsGearOnly = [&]() {
+    // Positioned cleanly in top-right corner
+    int16_t cx = 290, cy = 53;
+    for (int a = 0; a < 8; a++)
+    {
+      float rad = a * 0.785398f;
+      int16_t gx = cx + (int16_t)roundf(cosf(rad) * 13.0f);
+      int16_t gy = cy + (int16_t)roundf(sinf(rad) * 13.0f);
+      tft.fillCircle(gx, gy, 3, TFT_SILVER);
+    }
+    tft.fillCircle(cx, cy, 11, TFT_SILVER);
+    tft.fillCircle(cx, cy, 4, BG_MAIN);
+  };
+  auto drawIssTile = [&]() {
+    int16_t x = mainX(0), y = mainY(1), cx = x + mainW / 2, cy = y + mainH / 2;
+    drawMainFrame(0, 1);
+
+    tft.drawFastHLine(cx - 34, cy, 68, TFT_SILVER);
+    tft.drawFastHLine(cx - 34, cy - 1, 68, TFT_LIGHTGREY);
+
+    auto drawSolarWing = [&](int16_t wx, int16_t wy) {
+      tft.fillRect(wx, wy, 17, 10, 0x1B9F);
+      tft.drawRect(wx, wy, 17, 10, 0x7E7F);
+      tft.drawFastVLine(wx + 5, wy, 10, 0x7E7F);
+      tft.drawFastVLine(wx + 11, wy, 10, 0x7E7F);
+      tft.drawFastHLine(wx, wy + 5, 17, 0x5E7F);
+    };
+
+    drawSolarWing(cx - 33, cy - 14);
+    drawSolarWing(cx - 33, cy + 4);
+    drawSolarWing(cx + 16, cy - 14);
+    drawSolarWing(cx + 16, cy + 4);
+
+    tft.fillRoundRect(cx - 11, cy - 5, 22, 10, 3, TFT_WHITE);
+    tft.fillRect(cx - 4, cy - 6, 8, 12, TFT_GOLD);
+    tft.fillRect(cx - 3, cy - 11, 6, 5, TFT_SILVER);
+    tft.fillRect(cx - 3, cy + 6, 6, 5, TFT_SILVER);
+    tft.drawFastHLine(cx - 6, cy - 9, 12, TFT_WHITE);
+    tft.drawFastHLine(cx - 6, cy + 9, 12, TFT_WHITE);
+  };
+
+  auto drawPlanetsTile = [&]() {
+    int16_t x = mainX(1), y = mainY(1), cx = x + mainW / 2, cy = y + mainH / 2;
+    drawMainFrame(1, 1);
+
+    tft.drawEllipse(cx, cy, 30, 8, 0xCE59);
+    tft.drawEllipse(cx, cy, 26, 7, 0x9CD3);
+    tft.fillCircle(cx, cy, 12, 0xE580);
+    tft.fillCircle(cx - 3, cy - 3, 9, 0xFEA0);
+    tft.fillCircle(cx - 5, cy - 5, 4, 0xFFE8);
+    tft.drawFastHLine(cx - 9, cy - 1, 18, 0xD4A0);
+    tft.drawFastHLine(cx - 8, cy + 3, 16, 0xC420);
+    for (int dx = -29; dx <= 29; dx++)
+    {
+      float nx = dx / 29.0f;
+      int16_t ry = (int16_t)roundf(sqrtf(fmaxf(0.0f, 1.0f - nx * nx)) * 7.5f);
+      tft.drawPixel(cx + dx, cy + ry, TFT_WHITE);
+      tft.drawPixel(cx + dx, cy + ry + 1, TFT_GOLD);
+    }
+    tft.fillCircle(cx + 24, cy - 11, 3, 0x7E7F);
+    tft.fillCircle(cx + 23, cy - 12, 1, TFT_WHITE);
+  };
+
+  // Bottom Row Large Icon-Only Toggles (warm dark-slate + gold border to distinguish from blue tiles)
+  auto drawAudioToggle = [&]() {
+    int16_t cx = togX(0) + togW / 2, cy = botY + togH / 2;
+    bool on = gSoundEnabled;
+    drawTogFrame(0);
+    uint16_t spkCol = on ? TFT_WHITE : TFT_SILVER;
+    tft.fillRect(cx - 16, cy - 6, 8, 12, spkCol);
+    tft.fillTriangle(cx - 8, cy - 6, cx + 3, cy - 15, cx + 3, cy + 15, spkCol);
+    tft.fillTriangle(cx - 8, cy - 6, cx - 8, cy + 6, cx + 3, cy + 15, spkCol);
+    if (on)
+    {
+      tft.drawArc(cx + 4, cy, 9, 8, 45, 135, TFT_GOLD, TOG_BG);
+      tft.drawArc(cx + 4, cy, 15, 14, 45, 135, TFT_GOLD, TOG_BG);
     }
     else
     {
-      WiFi.mode(WIFI_STA);
-      WiFiMulti wmReconnect;
-      String dummyLbl;
-      if (loadSavedWifiSlots(wmReconnect, dummyLbl) > 0)
+      tft.drawLine(cx + 8, cy - 7, cx + 18, cy + 7, 0xF800);
+      tft.drawLine(cx + 18, cy - 7, cx + 8, cy + 7, 0xF800);
+    }
+  };
+
+  auto drawDimToggle = [&]() {
+    int16_t cx = togX(1) + togW / 2, cy = botY + togH / 2;
+    bool on = gDimmerEnabled;
+    drawTogFrame(1);
+    tft.fillCircle(cx - 3, cy, 14, on ? TFT_GOLD : TFT_DARKGREY);
+    tft.fillCircle(cx + 6, cy - 5, 13, TOG_BG);
+    if (on)
+    {
+      tft.fillCircle(cx + 12, cy - 8, 2, TFT_WHITE);
+      tft.fillCircle(cx + 15, cy + 3, 2, TFT_GOLD);
+    }
+  };
+
+  auto drawModeToggle = [&]() {
+    int16_t cx = togX(2) + togW / 2, cy = botY + togH / 2;
+    bool isF1 = gF1ModeEnabled;
+    drawTogFrame(2);
+    if (isF1)
+    {
+      // Larger Checkered Flag (F1 Mode)
+      tft.drawFastVLine(cx - 14, cy - 15, 30, TFT_SILVER);
+      tft.drawFastVLine(cx - 13, cy - 15, 30, TFT_SILVER);
+      for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++)
+          tft.fillRect(cx - 12 + c * 7, cy - 15 + r * 6, 7, 6, ((r + c) % 2 == 0) ? TFT_WHITE : 0xD800);
+    }
+    else
+    {
+      // Larger Palm Tree & Sandy Island (Holiday Mode)
+      tft.fillEllipse(cx, cy + 15, 18, 4, TFT_GOLD);
+      tft.drawLine(cx - 1, cy + 14, cx - 3, cy - 6, 0xA280);
+      tft.drawLine(cx,     cy + 14, cx - 2, cy - 6, 0xA280);
+      tft.drawLine(cx + 1, cy + 14, cx - 1, cy - 6, 0xA280);
+      tft.drawLine(cx - 2, cy - 6, cx - 17, cy - 11, 0x2F6B);
+      tft.drawLine(cx - 2, cy - 7, cx - 17, cy - 12, 0x5F73);
+      tft.drawLine(cx - 2, cy - 6, cx - 15, cy,      0x2F6B);
+      tft.drawLine(cx - 2, cy - 6, cx + 13, cy - 11, 0x2F6B);
+      tft.drawLine(cx - 2, cy - 7, cx + 13, cy - 12, 0x5F73);
+      tft.drawLine(cx - 2, cy - 6, cx + 12, cy,      0x2F6B);
+    }
+  };
+
+  auto drawStartButton = [&]() {
+    // Icon-only green Play button
+    tft.fillRoundRect(startBtnX, botY, startBtnW, togH, 8, 0x2D88);
+    tft.drawRoundRect(startBtnX, botY, startBtnW, togH, 8, 0x5F73);
+    int16_t cx = startBtnX + startBtnW / 2;
+    int16_t cy = botY + togH / 2;
+    tft.fillTriangle(cx - 9, cy - 13, cx - 9, cy + 13, cx + 13, cy, TFT_WHITE);
+  };
+
+  auto redrawAllSetup = [&]() {
+    tft.fillScreen(BG_MAIN);
+
+    tft.fillRoundRect(10, 5, 4, 18, 2, 0x3E7F);
+    tft.setFreeFont(nullptr);
+    tft.setTextFont(2);
+    tft.setTextSize(1);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(TFT_WHITE, BG_MAIN);
+    tft.drawString("Status", 20, 14, 2);
+
+    tft.setTextDatum(MR_DATUM);
+    tft.setTextColor(TFT_SILVER, BG_MAIN);
+    String verStr = String(FW_VERSION);
+    if (!verStr.startsWith("v"))
+      verStr = "v" + verStr;
+    if (verStr.length() > 11)
+      verStr = verStr.substring(0, 11);
+    tft.drawString(verStr, 310, 14, 2);
+    tft.drawFastHLine(0, 28, 320, 0x2965);
+
+    drawRainTile();
+    drawF1Tile();
+    drawSettingsGearOnly();
+    drawIssTile();
+    drawPlanetsTile();
+    drawAudioToggle();
+    drawDimToggle();
+    drawModeToggle();
+    drawStartButton();
+    tft.setTextDatum(TL_DATUM);
+  };
+
+  topTimeSprite.deleteSprite();
+  countdownFgSprite.deleteSprite();
+  redrawAllSetup();
+
+  bool wasTouching = true;
+  uint16_t tx, ty;
+
+  while (true)
+  {
+    otaServer.handleClient();
+    LcarsAudio::update();
+
+    bool touching = getTouchPixel(tx, ty);
+    if (touching && !wasTouching)
+    {
+      int hitCol = -1, hitRow = -1;
+      for (int r = 0; r < 2; r++)
       {
-        wmReconnect.run(5000);
+        for (int c = 0; c < 3; c++)
+        {
+          if (tx >= mainX(c) && tx <= mainX(c) + mainW && ty >= mainY(r) && ty <= mainY(r) + mainH)
+          {
+            hitCol = c;
+            hitRow = r;
+          }
+        }
+      }
+
+      if (hitRow == 0 && hitCol == 0) // Rain (mm / % / dimmed Off)
+      {
+        if (!gWeatherEnabled) { gWeatherEnabled = true; gRainAsPercent = false; }
+        else if (!gRainAsPercent) { gRainAsPercent = true; }
+        else { gWeatherEnabled = false; }
+        prefs.begin("hol", false);
+        prefs.putBool("wxen", gWeatherEnabled);
+        prefs.putBool("rainpct", gRainAsPercent);
+        prefs.end();
+        playBeep(980, 45);
+        drawRainTile();
+      }
+      else if (hitRow == 0 && hitCol == 1) // F1 Hub
+      {
+        playBeep(1047, 50);
+        openF1HubScreen();
+        redrawAllSetup();
+      }
+      else if (tx >= 260 && ty >= 30 && ty <= 82) // Top-right Settings Gear
+      {
+        playBeep(880, 50);
+        openWebPortalScreen();
+        redrawAllSetup();
+      }
+      else if (hitRow == 1 && hitCol == 0) // ISS
+      {
+        playBeep(1047, 50);
+        openIssTrackerScreen();
+        redrawAllSetup();
+      }
+      else if (hitRow == 1 && hitCol == 1) // Planets
+      {
+        playBeep(1047, 50);
+        openPlanetsTrackerScreen();
+        redrawAllSetup();
+      }
+      else if (ty >= botY && ty <= (botY + togH))
+      {
+        if (tx >= togX(0) && tx <= togX(0) + togW) // Audio toggle
+        {
+          gSoundEnabled = !gSoundEnabled;
+          LcarsAudio::setEnabled(gSoundEnabled);
+          prefs.begin("hol", false);
+          prefs.putBool("sound", gSoundEnabled);
+          prefs.end();
+          if (gSoundEnabled) playBeep(1047, 50);
+          drawAudioToggle();
+        }
+        else if (tx >= togX(1) && tx <= togX(1) + togW) // Dim toggle
+        {
+          gDimmerEnabled = !gDimmerEnabled;
+          prefs.begin("hol", false);
+          prefs.putBool("dim", gDimmerEnabled);
+          prefs.end();
+          playBeep(980, 45);
+          drawDimToggle();
+        }
+        else if (tx >= togX(2) && tx <= togX(2) + togW) // Mode toggle (Holiday / F1)
+        {
+          gF1ModeEnabled = !gF1ModeEnabled;
+          prefs.begin("hol", false);
+          prefs.putBool("f1mode", gF1ModeEnabled);
+          prefs.end();
+          playBeep(1047, 50);
+          drawModeToggle();
+        }
+        else if (tx >= startBtnX && tx <= (startBtnX + startBtnW)) // Play (Start)
+        {
+          playBeep(1047, 60);
+          break;
+        }
       }
     }
-    otaServer.begin();
 
-    if (portalCancelled)
+    wasTouching = touching;
+    delay(25);
+  }
+
+  initSprites();
+  if (gF1ModeEnabled)
+  {
+    drawF1MainStatic();
+  }
+  else
+  {
+    tft.fillScreen(TFT_BLACK);
+    displaySSIDAndWhen();
+    drawStaticBackgroundImage();
+    drawWhere(false);
+    if (gWeatherEnabled)
     {
-      continue; // Go back to Settings & Options screen
+      drawWeatherBadge();
     }
-    break;
   }
-
-  // Redraw main countdown screen cleanly
-  tft.fillScreen(TFT_BLACK);
-  drawStaticBackgroundImage();
-  drawWhere(false);
-
-  if (gWeatherEnabled && (!wasWeatherEnabled || gIslandPlusOne != wasIslandPlusOne || gRainAsPercent != wasRainAsPercent))
-  {
-    fetchDestinationWeather();
-    lastWeatherFetchMs = millis();
-  }
-  displaySSIDAndWhen();
-  if (gWeatherEnabled)
-  {
-    drawWeatherBadge();
-  }
-
-  lastInteractionMillis = millis();
 }
-
+  
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)
 time_t utcTmToEpoch(const struct tm &t)
 {

@@ -1214,7 +1214,6 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
 }
 
 
-
 void openF1HubScreen()
 {
   topTimeSprite.deleteSprite();
@@ -1241,19 +1240,9 @@ void openF1HubScreen()
   startBackgroundF1Fetch(true);
 
   tft.drawFastHLine(10, 191, 300, F1_BORDER);
-  const int16_t modeX = 10, modeW = 196;
-  const int16_t backX = 216, backW = 94;
+  const int16_t backX = 95, backW = 130;
   const int16_t btnY = 197, btnH = 34;
 
-  auto drawBottomModeBtn = [&]() {
-    drawModernButton(modeX, btnY, modeW, btnH,
-                     gF1ModeEnabled ? "Main: F1 Mode" : "Main: Holiday",
-                     gF1ModeEnabled ? 0x0A4F : F1_CARD,
-                     gF1ModeEnabled ? F1_ACCENT : F1_BORDER,
-                     gF1ModeEnabled ? TFT_WHITE : TFT_GOLD);
-  };
-
-  drawBottomModeBtn();
   drawModernButton(backX, btnY, backW, btnH, "Back", F1_DANGER_DK, F1_DANGER, TFT_WHITE);
 
   int activeTab = 0;
@@ -1295,15 +1284,6 @@ void openF1HubScreen()
         LcarsAudio::beepLow();
         break;
       }
-      else if (tx >= modeX && tx <= (modeX + modeW) && ty >= btnY && ty <= (btnY + btnH))
-      {
-        gF1ModeEnabled = !gF1ModeEnabled;
-        prefs.begin("hol", false);
-        prefs.putBool("f1mode", gF1ModeEnabled);
-        prefs.end();
-        drawBottomModeBtn();
-        LcarsAudio::beepConfirm();
-      }
       else if (ty >= 30 && ty <= 64)
       {
         int newTab = constrain((tx - 10) / 76, 0, 3);
@@ -1311,8 +1291,6 @@ void openF1HubScreen()
         {
           activeTab = newTab;
           calPage = 0;
-          Serial.printf("[F1] Hub tab -> %d (drivers=%d, teams=%d, cal=%d)\n",
-                        activeTab, gF1DriverCount, gF1ConstructorCount, gF1CalendarCount);
           LcarsAudio::beepHigh();
           renderF1HubPage(activeTab, calPage);
         }
