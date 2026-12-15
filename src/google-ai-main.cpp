@@ -3525,13 +3525,16 @@ void openSystemTelemetryScreen()
 #else
   #define HAS_QRCODE_LIB 0
 #endif
+
+
 void openWebPortalScreen()
 {
   topTimeSprite.deleteSprite();
   countdownFgSprite.deleteSprite();
 
   const int16_t infoX = 10, iconBtnW = 46;
-  const int16_t wifiX = 64;
+  const int16_t wifiX = 62;
+  const int16_t graphX = 114;
   const int16_t backX = 216, backW = 94;
   const int16_t btnY = 197, btnH = 34;
 
@@ -3539,7 +3542,7 @@ void openWebPortalScreen()
     drawModernHeader("Settings");
     tft.drawFastHLine(10, 191, 300, 0x3186);
 
-    // Info "(i)" icon button -> System Stats
+    // 1. Info "(i)" icon button -> About / System Telemetry
     tft.fillRoundRect(infoX, btnY, iconBtnW, btnH, 7, 0x18E3);
     tft.drawRoundRect(infoX, btnY, iconBtnW, btnH, 7, 0x4B95);
     int16_t icx = infoX + iconBtnW / 2, icy = btnY + btnH / 2;
@@ -3547,7 +3550,7 @@ void openWebPortalScreen()
     tft.fillCircle(icx, icy - 4, 1, TFT_WHITE);
     tft.fillRect(icx - 1, icy - 1, 3, 6, TFT_WHITE);
 
-    // Wi-Fi icon button -> Wi-Fi Setup
+    // 2. Wi-Fi icon button -> Wi-Fi Setup
     tft.fillRoundRect(wifiX, btnY, iconBtnW, btnH, 7, 0x18E3);
     tft.drawRoundRect(wifiX, btnY, iconBtnW, btnH, 7, 0x4B95);
     int16_t wcx = wifiX + iconBtnW / 2, wcy = btnY + btnH / 2 + 6;
@@ -3556,7 +3559,19 @@ void openWebPortalScreen()
     tft.drawArc(wcx, wcy, 10, 9, 135, 225, TFT_WHITE, 0x18E3);
     tft.drawArc(wcx, wcy, 14, 13, 135, 225, 0x5E7F, 0x18E3);
 
-    // Blue Back button
+    // 3. Task-Manager ECG Pulse icon button -> showSystemMonitorScreen()
+    tft.fillRoundRect(graphX, btnY, iconBtnW, btnH, 7, 0x18E3);
+    tft.drawRoundRect(graphX, btnY, iconBtnW, btnH, 7, 0x4B95);
+    int16_t gcx = graphX + iconBtnW / 2, gcy = btnY + btnH / 2;
+    tft.drawRoundRect(gcx - 13, gcy - 9, 26, 18, 2, TFT_SILVER);
+    tft.fillRect(gcx - 11, gcy - 7, 22, 14, 0x0922);
+    tft.drawLine(gcx - 10, gcy + 1, gcx - 6, gcy + 1, 0x2F6B);
+    tft.drawLine(gcx - 6, gcy + 1, gcx - 3, gcy - 5, 0x2F6B);
+    tft.drawLine(gcx - 3, gcy - 5, gcx + 1, gcy + 5, 0x2F6B);
+    tft.drawLine(gcx + 1, gcy + 5, gcx + 4, gcy - 1, 0x2F6B);
+    tft.drawLine(gcx + 4, gcy - 1, gcx + 10, gcy - 1, 0x2F6B);
+
+    // 4. Blue Back button
     drawModernButton(backX, btnY, backW, btnH, "Back", 0x0A4F, 0x3E7F, TFT_WHITE);
 
     const int16_t cardX = 10, cardY = 32, cardW = 300, cardH = 152;
@@ -3648,6 +3663,12 @@ void openWebPortalScreen()
         openWifiSetupDirect(false);
         drawSettingsQrPage();
       }
+      else if (tx >= graphX && tx <= (graphX + iconBtnW) && ty >= btnY && ty <= (btnY + btnH))
+      {
+        LcarsAudio::beepHigh();
+        showSystemMonitorScreen();
+        drawSettingsQrPage();
+      }
       else if (tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
       {
         LcarsAudio::beepLow();
@@ -3658,6 +3679,7 @@ void openWebPortalScreen()
     delay(25);
   }
 }
+
 void openInAppSetup()
 {
   const int16_t mainW = 98;
@@ -3677,9 +3699,8 @@ void openInAppSetup()
   const uint16_t BG_MAIN     = 0x0841;
   const uint16_t TILE_BG     = 0x18E3;
   const uint16_t TILE_BORDER = 0x4B95;
-  const uint16_t TOG_BG      = 0x3186; // Lighter mid-slate grey for clear contrast on tires & dark icons
+  const uint16_t TOG_BG      = 0x3186;
   const uint16_t TOG_BORDER  = 0x83A0;
-
 
   auto mainX = [&](int col) -> int16_t { return mainStartX + col * (mainW + mainGapX); };
   auto mainY = [&](int row) -> int16_t { return mainStartY + row * (mainH + mainGapY); };
@@ -3757,6 +3778,7 @@ void openInAppSetup()
     tft.fillCircle(cx, cy, 11, TFT_SILVER);
     tft.fillCircle(cx, cy, 4, BG_MAIN);
   };
+
   auto drawIssTile = [&]() {
     int16_t x = mainX(0), y = mainY(1), cx = x + mainW / 2, cy = y + mainH / 2;
     drawMainFrame(0, 1);
@@ -3876,7 +3898,6 @@ void openInAppSetup()
       tft.drawString("Dim On", cx, botY + 58, 2);
     }
   };
-
   auto drawModeToggle = [&]() {
     int16_t cx = togX(2) + togW / 2;
     int16_t cy = botY + 27;
@@ -3885,7 +3906,6 @@ void openInAppSetup()
 
     if (isF1)
     {
-      // Render ultra-detailed 2026 F1 car (64x34) into 16-bit sprite over mid-grey TOG_BG
       TFT_eSprite carSpr(&tft);
       carSpr.setColorDepth(16);
       if (carSpr.createSprite(64, 34) != nullptr)
@@ -3894,73 +3914,72 @@ void openInAppSetup()
 
         // Random 2026 Livery: 0 = Ferrari, 1 = McLaren, 2 = Mercedes
         int livery = esp_random() % 3;
-        uint16_t primaryCol  = (livery == 0) ? 0xE8E0 : ((livery == 1) ? 0xFC60 : 0xCE59); // Rosso / Papaya / Silver
-        uint16_t shadeCol    = (livery == 0) ? 0x9800 : ((livery == 1) ? 0xB340 : 0x7BEF); // Bodywork shadow
-        uint16_t accentCol   = (livery == 0) ? TFT_WHITE : ((livery == 1) ? 0x18E3 : 0x07F9); // White / Carbon / Petronas Teal
-        uint16_t stripeCol   = (livery == 0) ? TFT_GOLD : ((livery == 1) ? 0x3E7F : 0x07F9); // Yellow / Blue / Teal
+        uint16_t primaryCol  = (livery == 0) ? 0xE8E0 : ((livery == 1) ? 0xFC60 : 0xCE59);
+        uint16_t shadeCol    = (livery == 0) ? 0x9800 : ((livery == 1) ? 0xB340 : 0x7BEF);
+        uint16_t accentCol   = (livery == 0) ? TFT_WHITE : ((livery == 1) ? 0x18E3 : 0x07F9);
+        uint16_t stripeCol   = (livery == 0) ? TFT_GOLD : ((livery == 1) ? 0x3E7F : 0x07F9);
         uint16_t helmetCol   = (livery == 0) ? TFT_GOLD : ((livery == 1) ? 0xFFE0 : 0x07F9);
-        uint16_t tireRingCol = (livery == 0) ? 0xF800 : ((livery == 1) ? TFT_GOLD : TFT_WHITE); // Pirelli Soft/Med/Hard
+        uint16_t tireRingCol = (livery == 0) ? 0xF800 : ((livery == 1) ? TFT_GOLD : TFT_WHITE);
 
         // 1. Track ground shadow
         carSpr.drawFastHLine(3, 30, 58, 0x2104);
         carSpr.drawFastHLine(6, 31, 52, 0x2945);
 
-        // 2. Carbon Venturi floor, bargeboard & rear diffuser
+        // 2. Carbon Venturi floor & rear diffuser
         carSpr.fillRect(11, 22, 36, 3, 0x1082);
-        carSpr.drawFastHLine(12, 24, 34, 0x6B4D); // Floor edge highlight
-        carSpr.fillTriangle(8, 22, 12, 19, 12, 24, 0x1082); // Rear diffuser ramp
+        carSpr.drawFastHLine(12, 24, 34, 0x6B4D);
+        carSpr.fillTriangle(8, 22, 12, 19, 12, 24, 0x1082);
 
         // 3. 2026 Dual-Element Rear Wing + Endplate + Shark Fin
-        carSpr.fillRect(3, 6, 4, 15, 0x1082);               // Rear wing endplate
-        carSpr.drawFastVLine(3, 6, 15, accentCol);           // Endplate leading edge
-        carSpr.fillRect(2, 5, 8, 3, primaryCol);             // Upper flap
-        carSpr.fillRect(4, 9, 6, 2, accentCol);              // Lower beam wing
-        carSpr.fillTriangle(9, 11, 21, 7, 21, 14, primaryCol); // Dorsal shark fin
+        carSpr.fillRect(3, 6, 4, 15, 0x1082);
+        carSpr.drawFastVLine(3, 6, 15, accentCol);
+        carSpr.fillRect(2, 5, 8, 3, primaryCol);
+        carSpr.fillRect(4, 9, 6, 2, accentCol);
+        carSpr.fillTriangle(9, 11, 21, 7, 21, 14, primaryCol);
         carSpr.drawLine(9, 11, 21, 7, accentCol);
 
         // 4. Sculpted Engine Cover + Overhead Airbox & T-Cam
         carSpr.fillTriangle(11, 14, 24, 8, 24, 21, primaryCol);
         carSpr.fillRect(21, 8, 6, 13, primaryCol);
-        carSpr.fillRect(23, 5, 3, 3, 0x1082);                // T-cam stalk
-        carSpr.drawFastHLine(21, 5, 6, (livery == 1) ? TFT_GOLD : TFT_WHITE); // T-cam bar
-        carSpr.fillTriangle(23, 9, 26, 9, 26, 12, 0x1082);   // Airbox intake
+        carSpr.fillRect(23, 5, 3, 3, 0x1082);
+        carSpr.drawFastHLine(21, 5, 6, (livery == 1) ? TFT_GOLD : TFT_WHITE);
+        carSpr.fillTriangle(23, 9, 26, 9, 26, 12, 0x1082);
 
         // 5. Deep-Undercut 2026 Sidepod + Livery Swoosh + Cooling Louvers
         carSpr.fillRoundRect(16, 14, 23, 8, 3, primaryCol);
-        carSpr.fillRect(17, 20, 20, 2, shadeCol);            // Sidepod undercut shadow
-        carSpr.drawLine(18, 17, 37, 14, accentCol);          // Primary livery slash
-        carSpr.drawLine(19, 18, 37, 15, stripeCol);          // Secondary pin-stripe
-        // Cooling gill slots on top of sidepod
+        carSpr.fillRect(17, 20, 20, 2, shadeCol);
+        carSpr.drawLine(18, 17, 37, 14, accentCol);
+        carSpr.drawLine(19, 18, 37, 15, stripeCol);
         for (int g = 0; g < 4; g++)
           carSpr.drawPixel(22 + g * 3, 14, 0x1082);
 
         // 6. Cockpit, Driver Helmet & Titanium Halo
-        carSpr.fillRect(27, 11, 8, 4, 0x1082);               // Cockpit opening
-        carSpr.fillCircle(29, 11, 3, helmetCol);             // Driver helmet
-        carSpr.drawFastHLine(29, 10, 3, 0x18E3);             // Dark visor
-        carSpr.drawLine(26, 11, 33, 9, 0x4228);              // Halo upper rail
-        carSpr.drawLine(33, 9, 37, 13, 0x4228);              // Halo front pillar
+        carSpr.fillRect(27, 11, 8, 4, 0x1082);
+        carSpr.fillCircle(29, 11, 3, helmetCol);
+        carSpr.drawFastHLine(29, 10, 3, 0x18E3);
+        carSpr.drawLine(26, 11, 33, 9, 0x4228);
+        carSpr.drawLine(33, 9, 37, 13, 0x4228);
 
         // 7. Tapered 2026 Low Nosecone + 3-Element Active Front Wing
         carSpr.fillTriangle(37, 13, 58, 20, 37, 21, primaryCol);
         carSpr.fillTriangle(37, 19, 58, 20, 37, 21, shadeCol);
-        carSpr.drawLine(38, 14, 56, 19, accentCol);          // Nose stripe
-        carSpr.fillRect(51, 21, 11, 3, 0x1082);              // Front wing mainplane
-        carSpr.fillRect(53, 19, 8, 2, primaryCol);           // Upper active flap
-        carSpr.fillRoundRect(58, 17, 4, 7, 1, accentCol);    // Sculpted front endplate
+        carSpr.drawLine(38, 14, 56, 19, accentCol);
+        carSpr.fillRect(51, 21, 11, 3, 0x1082);
+        carSpr.fillRect(53, 19, 8, 2, primaryCol);
+        carSpr.fillRoundRect(58, 17, 4, 7, 1, accentCol);
 
-        // 8. 18-Inch Pirelli Wheels (High-Contrast Sidewalls + Spoked Rims)
+        // 8. 18-Inch Pirelli Wheels
         auto drawDetailedWheel = [&](int16_t wx, int16_t wy, int16_t r) {
-          carSpr.fillCircle(wx, wy, r, TFT_BLACK);           // Rubber tread
-          carSpr.drawCircle(wx, wy, r, 0xB596);              // Crisp outer sidewall highlight
-          carSpr.drawCircle(wx, wy, r - 2, tireRingCol);     // Pirelli compound stripe
-          carSpr.fillCircle(wx, wy, r - 3, 0x2945);          // Rim barrel
-          carSpr.drawFastHLine(wx - 2, wy, 5, accentCol);    // Wheel spokes
+          carSpr.fillCircle(wx, wy, r, TFT_BLACK);
+          carSpr.drawCircle(wx, wy, r, 0xB596);
+          carSpr.drawCircle(wx, wy, r - 2, tireRingCol);
+          carSpr.fillCircle(wx, wy, r - 3, 0x2945);
+          carSpr.drawFastHLine(wx - 2, wy, 5, accentCol);
           carSpr.drawFastVLine(wx, wy - 2, 5, accentCol);
-          carSpr.fillCircle(wx, wy, 1, TFT_GOLD);            // Center wheel nut
+          carSpr.fillCircle(wx, wy, 1, TFT_GOLD);
         };
-        drawDetailedWheel(14, 23, 7); // Rear wheel
-        drawDetailedWheel(48, 23, 7); // Front wheel
+        drawDetailedWheel(14, 23, 7);
+        drawDetailedWheel(48, 23, 7);
 
         carSpr.pushSprite(cx - 32, cy - 17);
         carSpr.deleteSprite();
@@ -3968,12 +3987,11 @@ void openInAppSetup()
     }
     else
     {
-      // Detailed Maldives tropical island (Holiday Mode)
-      tft.fillCircle(cx + 12, cy - 9, 5, 0xFEA0);
-      tft.fillCircle(cx + 12, cy - 9, 3, 0xFFE8);
+      tft.fillCircle(cx + 11, cy - 9, 5, 0xFEA0);
+      tft.fillCircle(cx + 11, cy - 9, 3, 0xFFE8);
 
-      tft.fillRect(cx - 22, cy + 10, 44, 3, 0x259A);
-      tft.fillEllipse(cx - 2, cy + 11, 18, 3, 0xFEA0);
+      tft.fillRect(cx - 21, cy + 10, 42, 3, 0x259A);
+      tft.fillEllipse(cx - 2, cy + 11, 17, 3, 0xFEA0);
       tft.drawFastHLine(cx - 15, cy + 10, 26, 0xFFE6);
 
       for (int s = 0; s <= 14; s++)
@@ -4024,13 +4042,12 @@ void openInAppSetup()
     tft.setTextColor(TFT_WHITE, BG_MAIN);
     tft.drawString("Status", 20, 14, 2);
 
+    // Full version string including build time (e.g. v2026.12.15.1032)
     tft.setTextDatum(MR_DATUM);
     tft.setTextColor(TFT_SILVER, BG_MAIN);
     String verStr = String(FW_VERSION);
     if (!verStr.startsWith("v"))
       verStr = "v" + verStr;
-    if (verStr.length() > 11)
-      verStr = verStr.substring(0, 11);
     tft.drawString(verStr, 310, 14, 2);
     tft.drawFastHLine(0, 28, 320, 0x2965);
 
@@ -4168,6 +4185,7 @@ void openInAppSetup()
     }
   }
 }
+
 
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)
 time_t utcTmToEpoch(const struct tm &t)
@@ -4553,6 +4571,10 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
 // ============================================================================
 void setup()
 {
+  Serial.begin(115200);
+  delay(150);
+  Serial.printf("\n=== BOOTING FW v%s ===\n", FW_VERSION);
+
   // 1. Wake display & turn on backlight FIRST for instant visual feedback
   tft.init();
   initBacklightPWM();
@@ -4562,35 +4584,37 @@ void setup()
 
   // Eliminate ILI9341 dark-slate panel shimmer (lock 70Hz refresh + tune VCOM)
   tft.startWrite();
-  tft.writecommand(0xB1); // Frame Rate Control (Normal Mode)
+  tft.writecommand(0xB1);
   tft.writedata(0x00);
-  tft.writedata(0x1B);    // 70 Hz (eliminates 60Hz beat shimmer)
-  tft.writecommand(0xC5); // VCOM Control 1
+  tft.writedata(0x1B);
+  tft.writecommand(0xC5);
   tft.writedata(0x31);
   tft.writedata(0x3C);
-  tft.writecommand(0xC7); // VCOM Control 2
+  tft.writecommand(0xC7);
   tft.writedata(0xC0);
   tft.endWrite();
 
   initHostname();
   initCpuTelemetry();
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);                  // Stop periodic modem-sleep radio wake spikes
-  WiFi.setAutoReconnect(true);           // Auto-recover if hotel AP drops overnight
-  WiFi.setTxPower(WIFI_POWER_19_5dBm);   // Full TX power for weak hotel room Wi-Fi
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
   WiFiMulti wifiMulti;
   String savedLabel = "";
   int savedWifiCount = loadSavedWifiSlots(wifiMulti, savedLabel);
   drawBootWelcomeScreen(savedLabel);
 
-  // 2. Initialize audio pin silently (no startup chime)
+  // 2. Initialize audio & XPT2046 touchscreen
   LcarsAudio::begin(AZTOUCH_BEEPER);
-
-  Serial.begin(115200);
+  pinMode(AZTOUCH_TOUCH_CS, OUTPUT);
+  digitalWrite(AZTOUCH_TOUCH_CS, HIGH);
+  SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI);
   touch.begin();
   touch.setRotation(1);
+  Serial.println("[BOOT] Touch initialized");
 
-  // 3. Load & validate saved holiday preferences (falls back to defaults if unset)
+  // 3. Load & validate saved preferences
   readPreferences();
   LcarsAudio::setEnabled(gSoundEnabled);
 
@@ -4599,11 +4623,11 @@ void setup()
   std::vector<const char *> wmMenu = {"wifi", "exit"};
   wifiManager.setMenu(wmMenu);
   wifiManager.setAPCallback(configModeCallback);
-  wifiManager.setBreakAfterConfig(true);   // Exit portal immediately after Save is clicked
-  wifiManager.setConfigPortalTimeout(600); // 10 minutes (600 seconds)
+  wifiManager.setBreakAfterConfig(true);
+  wifiManager.setConfigPortalTimeout(600);
   wifiManager.setConfigPortalBlocking(false);
 
-  // 4. Scan & connect to any of the up to 5 saved Wi-Fi networks (15s timeout)
+  // 4. Connect to saved Wi-Fi networks (15s timeout)
   bool wifiConnected = false;
   if (savedWifiCount > 0)
   {
@@ -4628,10 +4652,9 @@ void setup()
     wifiConnected = (WiFi.status() == WL_CONNECTED);
   }
 
-  // Fall back to WiFiManager AP hotspot if no saved Wi-Fi or none in range
   if (!wifiConnected)
   {
-    Serial.println("Saved Wi-Fi not in range; starting setup hotspot...");
+    Serial.println("[BOOT] Starting Wi-Fi setup hotspot...");
     WiFi.disconnect(true);
     delay(200);
     WiFi.mode(WIFI_AP_STA);
@@ -4660,67 +4683,11 @@ void setup()
   wifiManager.setConfigPortalBlocking(true);
   updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
 
-  // 5. Start OTA; only show the Settings screen if user holds the screen at boot
+  // 5. Start OTA & check for GitHub updates
   gMdnsOk = setupOTA();
-  bool mdnsOk = gMdnsOk;
-
-  uint16_t bootTx, bootTy;
-  bool userHeldScreen = getTouchPixel(bootTx, bootTy);
-
   checkAndPromptFirmwareUpdate();
-  if (userHeldScreen)
-  {
-    playBeep(880, 60);
 
-    while (areWeConfiguring(mdnsOk))
-    {
-      otaServer.stop();
-      WiFi.disconnect(false);
-      delay(100);
-
-      String apName = String(otaHostname);
-      drawSetupPortalScreen(apName, false);
-
-      wifiManager.setConfigPortalBlocking(false);
-      wifiManager.startConfigPortal(apName.c_str());
-
-      bool portalCancelled = false;
-      runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
-
-      wifiManager.setConfigPortalBlocking(true);
-
-      if (!portalCancelled && WiFi.status() == WL_CONNECTED)
-      {
-        saveWifiSlot(WiFi.SSID(), WiFi.psk());
-      }
-      else
-      {
-        WiFi.mode(WIFI_STA);
-        WiFiMulti wmReconnect;
-        String dummyLbl;
-        if (loadSavedWifiSlots(wmReconnect, dummyLbl) > 0)
-        {
-          wmReconnect.run(5000);
-        }
-      }
-      otaServer.begin();
-
-      if (portalCancelled)
-      {
-        continue;
-      }
-      break;
-    }
-
-    drawModernHeader("Startup");
-    updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
-  }
-  else
-  {
-    Serial.println("No touch held at boot; skipping boot config screen.");
-  }
-
-  // 6. Sync NTP time on the boot screen, falling back to HTTPS Date header if NTP is blocked
+  // 6. Sync NTP time on the boot screen, falling back to HTTPS Date header if blocked
   configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "://google.com");
 
   struct tm timeinfo;
@@ -4828,8 +4795,9 @@ void setup()
   lastInteractionMillis = millis();
   lastBacklightBoostMs = millis();
 
-  Serial.println("setup() complete");
+  Serial.printf("=== SETUP COMPLETE (FW v%s) ===\n", FW_VERSION);
 }
+
 void loop()
 {
   static time_t lastRenderedSec = 0;
