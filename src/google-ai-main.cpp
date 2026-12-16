@@ -48,13 +48,15 @@
 
 
  This is the second batch of files
-  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/otawebpage.h
+ https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/otawebpage.h
+ https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/f1.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/iss.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/audio.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/FreeSans7pt7b.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/fw_version.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/NotoSansBold36.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/publish.cmd
+ https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/f1.cpp
+  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/publish.cmd
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/scripts/publish_firmware.py
 
  
@@ -126,7 +128,6 @@ constexpr int16_t TOUCH_MIN_Z = 250;
 constexpr int16_t SCREEN_W = 320;
 constexpr int16_t SCREEN_H = 240;
 constexpr int16_t TOP_BAR_H = 24; // Top bar overlay area (y = 0..23)
-constexpr int16_t TOP_LINE_Y = 24;
 constexpr int16_t BG_IMAGE_Y = 0;          // Draw background starting at top edge (y = 0)
 constexpr int16_t BG_IMAGE_MAX_H = 240;  // Allow full 240px screen height
 constexpr int16_t COUNTDOWN_Y = 169;
@@ -1076,59 +1077,6 @@ bool tftOutputMainBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bit
   return true;
 }
 
-// Formats a time_t as "Sat 5th Dec 10AM" or "Sat 5th Dec 10:05AM"
-// Formats a time_t as "Sat 5th Dec 10AM" (or "Sat 5th Dec 10:05:32AM" when includeSeconds = true)
-// Formats a time_t as "Sat 5th Dec 10AM" (when includeSeconds = false)
-// or 24-hour "Sat 5th Dec 20:05:32" (when includeSeconds = true)
-String formatPrettyDateTime(time_t t, bool includeSeconds = false)
-{
-  struct tm tmVal;
-  localtime_r(&t, &tmVal);
-
-  const char *days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-  const char *months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-
-  int day = tmVal.tm_mday;
-  const char *suffix = "th";
-  if (day % 100 < 11 || day % 100 > 13)
-  {
-    if (day % 10 == 1)
-      suffix = "st";
-    else if (day % 10 == 2)
-      suffix = "nd";
-    else if (day % 10 == 3)
-      suffix = "rd";
-  }
-
-  String res = String(days[tmVal.tm_wday]) + " " + String(day) + suffix + " " +
-               String(months[tmVal.tm_mon]) + " ";
-
-  if (includeSeconds)
-  {
-    // 24-hour format with leading zeros and no AM/PM (e.g., "20:05:32")
-    res += (tmVal.tm_hour < 10 ? "0" : "") + String(tmVal.tm_hour);
-    res += (tmVal.tm_min < 10 ? ":0" : ":") + String(tmVal.tm_min);
-    res += (tmVal.tm_sec < 10 ? ":0" : ":") + String(tmVal.tm_sec);
-  }
-  else
-  {
-    // 12-hour compact format for bottom-right target date (e.g., "10AM" or "10:05AM")
-    int hour12 = tmVal.tm_hour % 12;
-    if (hour12 == 0)
-      hour12 = 12;
-    const char *ampm = (tmVal.tm_hour >= 12) ? "PM" : "AM";
-
-    res += String(hour12);
-    if (tmVal.tm_min > 0)
-    {
-      res += (tmVal.tm_min < 10 ? ":0" : ":") + String(tmVal.tm_min);
-    }
-    res += ampm;
-  }
-
-  return res;
-}
 void drawSettingsGearIcon(TFT_eSprite &spr, int cx, int cy, uint16_t col)
 {
   uint16_t centerBg = spr.readPixel(cx, cy);
@@ -1529,45 +1477,6 @@ void drawModernButton(int16_t x, int16_t y, int16_t w, int16_t h,
   tft.setTextDatum(TL_DATUM);
 }
 
-void drawToggleTile(int16_t tileX, int16_t tileY, int16_t tileW, const char *label, bool isEnabled,
-                    const char *onText = "Active", const char *offText = "Off", bool isModeSelector = false,
-                    int16_t tileH = 44)
-{
-  uint16_t cardBorder = isModeSelector ? UI_ACCENT_DK : (isEnabled ? UI_SUCCESS_DK : UI_BORDER);
-  tft.fillRoundRect(tileX, tileY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(tileX, tileY, tileW, tileH, 8, cardBorder);
-
-  int16_t topPad = (tileH > 50) ? 7 : 5;
-  int16_t subY   = tileY + tileH - 17;
-
-  // Feature title (top-left)
-  tft.setFreeFont(nullptr);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString(label, tileX + 10, tileY + topPad, 2);
-
-  // State sub-label (bottom-left)
-  uint16_t stateCol = isModeSelector ? UI_ACCENT : (isEnabled ? UI_SUCCESS : UI_TEXT_MUTED);
-  tft.setTextColor(stateCol, UI_CARD);
-  tft.drawString(isEnabled ? onText : offText, tileX + 10, subY, 1);
-
-  // Modern iOS-style pill toggle switch (bottom-right: 40x18)
-  const int16_t swW = 40;
-  const int16_t swH = 18;
-  const int16_t swX = tileX + tileW - swW - 9;
-  const int16_t swY = tileY + tileH - swH - 6;
-
-  uint16_t trackCol  = isModeSelector ? UI_ACCENT_DK : (isEnabled ? UI_SUCCESS_DK : UI_CARD_ALT);
-  uint16_t trackEdge = isModeSelector ? UI_ACCENT    : (isEnabled ? UI_SUCCESS    : UI_BORDER);
-
-  tft.fillRoundRect(swX, swY, swW, swH, swH / 2, trackCol);
-  tft.drawRoundRect(swX, swY, swW, swH, swH / 2, trackEdge);
-
-  int16_t knobR = 6;
-  int16_t knobY = swY + (swH / 2);
-  int16_t knobX = isEnabled ? (swX + swW - knobR - 3) : (swX + knobR + 3);
-  tft.fillCircle(knobX, knobY, knobR, TFT_WHITE);
-}
 
 void drawQrCodeCard(int16_t cardX, int16_t cardY, int16_t cardSize, const String &payload)
 {
@@ -1745,50 +1654,6 @@ void showWebUpdateInfoScreen(bool mdnsOk)
   }
 }
 
-void drawWeather3WayTile(int16_t x, int16_t y, int16_t w, int16_t h)
-{
-  // Mode 0 = mm, Mode 1 = %, Mode 2 = Off
-  int mode = !gWeatherEnabled ? 2 : (gRainAsPercent ? 1 : 0);
-  uint16_t borderCol = UI_ACCENT;
-  uint16_t badgeCol  = (mode == 2) ? UI_TEXT_MUTED : ((mode == 1) ? UI_ACCENT : UI_SUCCESS);
-  uint16_t dropCol   = (mode == 2) ? UI_TEXT_MUTED : UI_ACCENT;
-  uint16_t dropFill  = (mode == 2) ? UI_CARD_ALT : 0x0A4F; // Deep translucent ocean fill
-  const char *badge  = (mode == 2) ? "Off" : ((mode == 1) ? "%" : "mm");
-
-  tft.fillRoundRect(x, y, w, h, 8, UI_CARD);
-  tft.drawRoundRect(x, y, w, h, 8, borderCol);
-
-  int16_t cx = x + (w / 2);
-  int16_t tipY = y + 9;
-  int16_t bulbY = y + 29;
-  int16_t r = 11;
-
-  // Deep interior fill + bright anti-aliased cyan rim
-  tft.fillTriangle(cx, tipY + 2, cx - r + 2, bulbY - 1, cx + r - 2, bulbY - 1, dropFill);
-  tft.fillSmoothCircle(cx, bulbY, r - 2, dropFill, UI_CARD);
-
-  tft.drawWideLine(cx, tipY, cx - r, bulbY - 2, 2.2f, dropCol, UI_CARD);
-  tft.drawWideLine(cx, tipY, cx + r, bulbY - 2, 2.2f, dropCol, UI_CARD);
-  tft.drawSmoothArc(cx, bulbY, r, r - 2, 285, 75, dropCol, UI_CARD, true);
-
-  if (mode == 2)
-  {
-    tft.drawWideLine(x + 13, y + 11, x + w - 13, y + 37, 2.5f, UI_DANGER, UI_CARD);
-  }
-  else
-  {
-    // Crisp curved specular highlight on lower-right curve
-    tft.drawSmoothArc(cx, bulbY, r - 4, r - 5, 295, 355, TFT_WHITE, dropFill, true);
-  }
-
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(badgeCol, UI_CARD);
-  tft.drawString(badge, cx, y + h - 11, 2);
-  tft.setTextDatum(TL_DATUM);
-}
 
 void drawSystemMonitorTile(int16_t x, int16_t y, int16_t w, int16_t h)
 {
@@ -1828,308 +1693,6 @@ void drawSystemMonitorTile(int16_t x, int16_t y, int16_t w, int16_t h)
   tft.setTextDatum(TL_DATUM);
 }
 
-void drawAudioToggleTile(int16_t x, int16_t y, int16_t w, int16_t h)
-{
-  uint16_t borderCol = UI_ACCENT;
-  uint16_t badgeCol  = gSoundEnabled ? UI_SUCCESS : UI_TEXT_MUTED;
-  uint16_t spkCol    = gSoundEnabled ? TFT_WHITE : UI_TEXT_MUTED;
-
-  tft.fillRoundRect(x, y, w, h, 8, UI_CARD);
-  tft.drawRoundRect(x, y, w, h, 8, borderCol);
-
-  int16_t cx = x + (w / 2);
-  int16_t cy = y + 23;
-
-  // Speaker body & cone
-  tft.fillRoundRect(cx - 15, cy - 5, 7, 11, 2, spkCol);
-  tft.fillTriangle(cx - 9, cy - 5, cx - 9, cy + 5, cx - 1, cy - 12, spkCol);
-  tft.fillTriangle(cx - 9, cy + 5, cx - 1, cy - 12, cx - 1, cy + 12, spkCol);
-
-  if (gSoundEnabled)
-  {
-    tft.drawSmoothArc(cx - 1, cy, 8, 6, 225, 315, UI_ACCENT, UI_CARD, true);
-    tft.drawSmoothArc(cx - 1, cy, 13, 11, 225, 315, TFT_WHITE, UI_CARD, true);
-    tft.drawSmoothArc(cx - 1, cy, 18, 16, 230, 310, UI_ACCENT, UI_CARD, true);
-  }
-  else
-  {
-    tft.drawWideLine(cx + 3, cy - 6, cx + 14, cy + 6, 2.5f, UI_DANGER, UI_CARD);
-    tft.drawWideLine(cx + 3, cy + 6, cx + 14, cy - 6, 2.5f, UI_DANGER, UI_CARD);
-  }
-
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(badgeCol, UI_CARD);
-  tft.drawString(gSoundEnabled ? "On" : "Muted", cx, y + h - 11, 2);
-  tft.setTextDatum(TL_DATUM);
-}
-
-void drawSettingsIconRows(int16_t topRowY, int16_t botRowY, int16_t tileW, int16_t tileH, int16_t gap)
-{
-  const int16_t c0 = 10;
-  const int16_t c1 = c0 + (tileW + gap) * 1;
-  const int16_t c2 = c0 + (tileW + gap) * 2;
-  const int16_t c3 = c0 + (tileW + gap) * 3;
-  const int16_t lblOffset = tileH - 11;
-
-  // Top Col 0: Rain / Weather 3-way toggle
-  drawWeather3WayTile(c0, topRowY, tileW, tileH);
-
-  // Top Col 1: ISS Tracker (true angled solar panels + pressurized modules)
-  tft.fillRoundRect(c1, topRowY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(c1, topRowY, tileW, tileH, 8, UI_ACCENT);
-  {
-    int16_t cx = c1 + (tileW / 2);
-    int16_t cy = topRowY + 24;
-
-    // Helper to draw a rotated solar array wing perpendicular to the main truss
-    auto drawAngledPanel = [&](int16_t px, int16_t py) {
-      // Filled blue quad + crisp bright border
-      tft.fillTriangle(px - 6, py - 3, px - 2, py - 7, px + 6, py + 3, 0x1B9F);
-      tft.fillTriangle(px - 6, py - 3, px + 6, py + 3, px + 2, py + 7, 0x1B9F);
-      tft.drawLine(px - 6, py - 3, px - 2, py - 7, 0x7FFF);
-      tft.drawLine(px - 2, py - 7, px + 6, py + 3, 0x7FFF);
-      tft.drawLine(px + 6, py + 3, px + 2, py + 7, 0x7FFF);
-      tft.drawLine(px + 2, py + 7, px - 6, py - 3, 0x7FFF);
-      // Center cell divider
-      tft.drawLine(px - 4, py - 5, px + 4, py + 5, 0x039B);
-      tft.drawLine(px - 2, py + 2, px + 2, py - 2, 0x7FFF);
-    };
-
-    // Main diagonal truss (bottom-left to top-right)
-    tft.drawWideLine(cx - 17, cy + 11, cx + 17, cy - 11, 2.2f, TFT_SILVER, UI_CARD);
-
-    // 4 angled solar panels perpendicular to truss
-    drawAngledPanel(cx - 16, cy + 2);
-    drawAngledPanel(cx - 8,  cy + 11);
-    drawAngledPanel(cx + 8,  cy - 11);
-    drawAngledPanel(cx + 16, cy - 2);
-
-    // Central pressurized habitat modules (cylindrical core + gold radiator)
-    tft.drawWideLine(cx - 5, cy - 5, cx + 5, cy + 5, 4.5f, TFT_WHITE, UI_CARD);
-    tft.drawWideLine(cx - 3, cy + 2, cx + 3, cy - 2, 4.0f, TFT_GOLD, TFT_WHITE);
-
-    tft.setFreeFont(nullptr);
-    tft.setTextFont(2);
-    tft.setTextSize(1);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_WHITE, UI_CARD);
-    tft.drawString("ISS", cx, topRowY + lblOffset, 2);
-  }
-
-  // Top Col 2: Planets & Moon (3D shaded Saturn + curved elliptical rings)
-  tft.fillRoundRect(c2, topRowY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(c2, topRowY, tileW, tileH, 8, UI_ACCENT);
-  {
-    int16_t cx = c2 + (tileW / 2) - 1;
-    int16_t cy = topRowY + 24;
-
-    for (int a = 180; a <= 360; a += 6)
-    {
-      float r1 = a * 0.01745329f;
-      float r2 = (a + 6) * 0.01745329f;
-      int16_t x1 = cx + (int16_t)roundf(cosf(r1) * 19.0f - sinf(r1) * 5.0f);
-      int16_t y1 = cy + (int16_t)roundf(cosf(r1) * -7.0f + sinf(r1) * 6.0f);
-      int16_t x2 = cx + (int16_t)roundf(cosf(r2) * 19.0f - sinf(r2) * 5.0f);
-      int16_t y2 = cy + (int16_t)roundf(cosf(r2) * -7.0f + sinf(r2) * 6.0f);
-      tft.drawWideLine(x1, y1, x2, y2, 2.2f, 0xC618, UI_CARD);
-    }
-
-    tft.fillSmoothCircle(cx, cy, 10, TFT_GOLD, UI_CARD);
-    tft.fillSmoothCircle(cx - 2, cy - 2, 7, 0xFFE8, TFT_GOLD);
-    tft.drawSmoothArc(cx, cy, 10, 8, 300, 90, 0xB3A0, TFT_GOLD, true);
-
-    for (int a = 0; a < 180; a += 6)
-    {
-      float r1 = a * 0.01745329f;
-      float r2 = (a + 6) * 0.01745329f;
-      int16_t x1 = cx + (int16_t)roundf(cosf(r1) * 19.0f - sinf(r1) * 5.0f);
-      int16_t y1 = cy + (int16_t)roundf(cosf(r1) * -7.0f + sinf(r1) * 6.0f);
-      int16_t x2 = cx + (int16_t)roundf(cosf(r2) * 19.0f - sinf(r2) * 5.0f);
-      int16_t y2 = cy + (int16_t)roundf(cosf(r2) * -7.0f + sinf(r2) * 6.0f);
-      tft.drawWideLine(x1, y1, x2, y2, 2.2f, TFT_WHITE, TFT_GOLD);
-    }
-
-    tft.fillSmoothCircle(cx + 15, cy + 9, 2, TFT_SILVER, UI_CARD);
-
-    tft.setFreeFont(nullptr);
-    tft.setTextFont(2);
-    tft.setTextSize(1);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_WHITE, UI_CARD);
-    tft.drawString("Planets", cx + 1, topRowY + lblOffset, 2);
-  }
-
-  // Top Col 3: Audio On/Off
-  drawAudioToggleTile(c3, topRowY, tileW, tileH);
-
-  // Bottom Col 0: Setup Cog
-  tft.fillRoundRect(c0, botRowY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(c0, botRowY, tileW, tileH, 8, UI_ACCENT);
-  {
-    int16_t cx = c0 + (tileW / 2);
-    int16_t cy = botRowY + 23;
-    for (int t = 0; t < 8; t++)
-    {
-      float rad = (t * 45.0f) * 0.01745329f;
-      int16_t tx = cx + (int16_t)roundf(cosf(rad) * 12.0f);
-      int16_t ty = cy + (int16_t)roundf(sinf(rad) * 12.0f);
-      tft.fillSmoothCircle(tx + 1, ty + 1, 3, 0x4228, UI_CARD);
-      tft.fillSmoothCircle(tx, ty, 3, TFT_SILVER, UI_CARD);
-    }
-    tft.fillSmoothCircle(cx + 1, cy + 1, 11, 0x4228, UI_CARD);
-    tft.fillSmoothCircle(cx, cy, 11, TFT_SILVER, UI_CARD);
-    tft.drawSmoothArc(cx, cy, 11, 9, 110, 260, TFT_WHITE, TFT_SILVER, true);
-    tft.fillSmoothCircle(cx, cy, 5, UI_CARD, TFT_SILVER);
-    tft.drawSmoothArc(cx, cy, 6, 5, 0, 360, 0x6B4D, UI_CARD, true);
-
-    tft.setFreeFont(nullptr);
-    tft.setTextFont(2);
-    tft.setTextSize(1);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_WHITE, UI_CARD);
-    tft.drawString("Setup", cx, botRowY + lblOffset, 2);
-  }
-
-  // Bottom Col 1: Wi-Fi Setup
-  tft.fillRoundRect(c1, botRowY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(c1, botRowY, tileW, tileH, 8, UI_ACCENT);
-  {
-    int16_t cx = c1 + (tileW / 2);
-    int16_t by = botRowY + 34;
-    tft.fillSmoothCircle(cx, by, 3, TFT_WHITE, UI_CARD);
-    tft.drawSmoothArc(cx, by, 9,  7,  135, 225, UI_ACCENT, UI_CARD, true);
-    tft.drawSmoothArc(cx, by, 15, 13, 135, 225, TFT_WHITE, UI_CARD, true);
-    tft.drawSmoothArc(cx, by, 21, 19, 135, 225, UI_ACCENT, UI_CARD, true);
-    tft.setFreeFont(nullptr);
-    tft.setTextFont(2);
-    tft.setTextSize(1);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_WHITE, UI_CARD);
-    tft.drawString("Wi-Fi", cx, botRowY + lblOffset, 2);
-  }
-
-  // Bottom Col 2: System Monitor
-  drawSystemMonitorTile(c2, botRowY, tileW, tileH);
-
-  // Bottom Col 3: F1 Hub (distinct two-tier F1 emblem + dark cutout + "1" slash)
-  tft.fillRoundRect(c3, botRowY, tileW, tileH, 8, UI_CARD);
-  tft.drawRoundRect(c3, botRowY, tileW, tileH, 8, UI_ACCENT);
-  {
-    int16_t cx = c3 + (tileW / 2);
-    int16_t cy = botRowY + 25;
-
-    // Checkered flag badge in top-right corner
-    int16_t fx = c3 + tileW - 17;
-    int16_t fy = botRowY + 4;
-    for (int r = 0; r < 3; r++)
-    {
-      for (int c = 0; c < 4; c++)
-      {
-        uint16_t sq = ((r + c) % 2 == 0) ? TFT_WHITE : UI_CARD_ALT;
-        tft.fillRect(fx + c * 3, fy + r * 3, 3, 3, sq);
-      }
-    }
-
-    // 1. Upper swept "F" top bar (angled left leg + horizontal top bar)
-    tft.fillTriangle(cx - 21, cy + 6, cx - 12, cy - 6, cx - 16, cy + 6, UI_DANGER);
-    tft.fillTriangle(cx - 12, cy - 6, cx - 8,  cy - 6, cx - 16, cy + 6, UI_DANGER);
-    tft.fillTriangle(cx - 12, cy - 6, cx + 13, cy - 6, cx + 10, cy - 3, UI_DANGER);
-    tft.fillTriangle(cx - 12, cy - 6, cx + 10, cy - 3, cx - 14, cy - 3, UI_DANGER);
-
-    // 2. Lower inner "F" middle bar (separated by a clean 2px dark gap)
-    tft.fillTriangle(cx - 13, cy + 6, cx - 9, cy + 0, cx - 9, cy + 6, UI_DANGER);
-    tft.fillTriangle(cx - 9,  cy + 0, cx + 8, cy + 0, cx + 5, cy + 3, UI_DANGER);
-    tft.fillTriangle(cx - 9,  cy + 0, cx + 5, cy + 3, cx - 11, cy + 3, UI_DANGER);
-
-    // 3. Diagonal "1" slash on the right (separated by clean dark gap)
-    tft.fillTriangle(cx + 9,  cy + 6, cx + 16, cy - 6, cx + 21, cy - 6, UI_DANGER);
-    tft.fillTriangle(cx + 9,  cy + 6, cx + 21, cy - 6, cx + 14, cy + 6, UI_DANGER);
-
-    tft.setFreeFont(nullptr);
-    tft.setTextFont(2);
-    tft.setTextSize(1);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_WHITE, UI_CARD);
-    tft.drawString("F1 Hub", cx, botRowY + lblOffset, 2);
-  }
-
-  tft.setTextDatum(TL_DATUM);
-}
-
-void drawConfigScreenBase(bool mdnsOk,
-                          int16_t topRowY, int16_t botRowY, int16_t tileW, int16_t tileH, int16_t gap,
-                          int16_t startX, int16_t startW, int16_t btnY, int16_t btnH)
-{
-  (void)mdnsOk;
-  drawModernHeader("Status");
-
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(MR_DATUM);
-  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("v" + String(FW_VERSION), SCREEN_W - 10, 14, 2);
-
-  // Compact single-row Destination & Departure Banner (y = 34..74)
-  const int16_t cardX = 10, cardY = 34, cardW = SCREEN_W - 20, cardH = 40;
-  const int16_t midY = cardY + (cardH / 2);
-  tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, UI_CARD_ALT);
-  tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, UI_BORDER);
-
-  // Left: Palm tree icon + Destination name
-  int16_t px = cardX + 16;
-  int16_t py = midY + 7;
-  tft.drawWideLine(px, py, px - 2, py - 11, 2.5f, 0xCA20, UI_CARD_ALT);
-  tft.drawWideLine(px - 2, py - 11, px - 9, py - 8, 2.0f, UI_SUCCESS, UI_CARD_ALT);
-  tft.drawWideLine(px - 2, py - 11, px + 6, py - 9, 2.0f, UI_SUCCESS, UI_CARD_ALT);
-  tft.drawWideLine(px - 2, py - 11, px - 7, py - 15, 2.0f, 0x05E0, UI_CARD_ALT);
-  tft.drawWideLine(px - 2, py - 11, px + 5, py - 15, 2.0f, 0x05E0, UI_CARD_ALT);
-
-  // Right: Calendar icon + Departure Date & Time
-  const char *monNames[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-  char whenBuf[28];
-  snprintf(whenBuf, sizeof(whenBuf), "%02d %s %s %s:%s",
-           atoi(gDay), monNames[constrain(atoi(gMonth) - 1, 0, 11)], gYear, gHour, gMins);
-  String whenStr = String(whenBuf);
-
-  tft.setTextDatum(MR_DATUM);
-  tft.setTextColor(TFT_GOLD, UI_CARD_ALT);
-  tft.drawString(whenStr, cardX + cardW - 10, midY, 2);
-
-  int16_t whenW = tft.textWidth(whenStr, 2);
-  int16_t calX = cardX + cardW - 10 - whenW - 18;
-  int16_t calY = midY - 7;
-  tft.drawRoundRect(calX, calY, 13, 14, 2, TFT_GOLD);
-  tft.fillRect(calX + 1, calY + 1, 11, 4, TFT_GOLD);
-  tft.drawPixel(calX + 4, calY + 8, TFT_WHITE);
-  tft.drawPixel(calX + 8, calY + 8, TFT_WHITE);
-  tft.drawPixel(calX + 4, calY + 11, TFT_WHITE);
-  tft.drawPixel(calX + 8, calY + 11, TFT_WHITE);
-
-  // Fit destination cleanly between palm icon and calendar icon
-  int16_t destX = cardX + 30;
-  int16_t maxDestW = (calX - 8) - destX;
-  String destDisp = String(gWhere);
-  if (tft.textWidth(destDisp, 2) > maxDestW)
-  {
-    while (destDisp.length() > 3 && tft.textWidth(destDisp + "..", 2) > maxDestW)
-    {
-      destDisp.remove(destDisp.length() - 1);
-    }
-    destDisp += "..";
-  }
-  tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
-  tft.drawString(destDisp, destX, midY, 2);
-
-  // 2x4 Larger Anti-Aliased Icon Grid + Right-Side Start Button
-  drawSettingsIconRows(topRowY, botRowY, tileW, tileH, gap);
-  drawModernButton(startX, btnY, startW, btnH, "Start", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
-  tft.setTextDatum(TL_DATUM);
-}
 
 void drawMiniSparkCard(int16_t x, int16_t y, int16_t w, int16_t h,
                        const char *title, const String &valStr, uint16_t lineCol,
@@ -2277,134 +1840,6 @@ void showSystemMonitorScreen()
   }
 }
 
-bool areWeConfiguring(bool mdnsOk)
-{
-  unsigned long startAt = millis();
-  bool triggered = false;
-  bool exitNow = false;
-  bool wasTouching = true;
-
-  const int16_t tileW = 54, tileH = 68, gap = 6;
-  const int16_t topRowY = 78, botRowY = 152;
-  const int16_t startX = 252, startW = 58, btnY = topRowY, btnH = (botRowY + tileH) - topRowY;
-
-  drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
-
-  uint16_t tx, ty;
-  while ((millis() - startAt < 120000UL) && !triggered && !exitNow)
-  {
-    otaServer.handleClient();
-    LcarsAudio::update();
-
-    bool touching = getTouchPixel(tx, ty);
-    if (touching && !wasTouching)
-    {
-      if (tx >= startX && tx <= (startX + startW) && ty >= btnY && ty <= (btnY + btnH))
-      {
-        playBeep(880, 60);
-        exitNow = true;
-      }
-      else if (ty >= topRowY && ty <= (topRowY + tileH))
-      {
-        int colIdx = -1;
-        for (int i = 0; i < 4; i++)
-        {
-          int16_t ix = 10 + i * (tileW + gap);
-          if (tx >= ix && tx <= (ix + tileW)) { colIdx = i; break; }
-        }
-
-        if (colIdx == 0)
-        {
-          if (gWeatherEnabled && !gRainAsPercent) gRainAsPercent = true;
-          else if (gWeatherEnabled && gRainAsPercent) gWeatherEnabled = false;
-          else { gWeatherEnabled = true; gRainAsPercent = false; }
-
-          prefs.begin("hol", false);
-          prefs.putBool("wxen", gWeatherEnabled);
-          prefs.putBool("rainpct", gRainAsPercent);
-          prefs.end();
-
-          drawWeather3WayTile(10, topRowY, tileW, tileH);
-          playBeep(gWeatherEnabled ? 880 : 440, 80);
-          startAt = millis();
-        }
-        else if (colIdx == 1)
-        {
-          playBeep(1047, 60);
-          openIssTrackerScreen();
-          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
-          startAt = millis();
-          wasTouching = true;
-        }
-        else if (colIdx == 2)
-        {
-          playBeep(1175, 60);
-          openPlanetsTrackerScreen();
-          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
-          startAt = millis();
-          wasTouching = true;
-        }
-        else if (colIdx == 3)
-        {
-          gSoundEnabled = !gSoundEnabled;
-          LcarsAudio::setEnabled(gSoundEnabled);
-
-          prefs.begin("hol", false);
-          prefs.putBool("sound", gSoundEnabled);
-          prefs.end();
-
-          drawAudioToggleTile(10 + 3 * (tileW + gap), topRowY, tileW, tileH);
-          if (gSoundEnabled) playBeep(1047, 70);
-          startAt = millis();
-        }
-      }
-      else if (ty >= botRowY && ty <= (botRowY + tileH))
-      {
-        int colIdx = -1;
-        for (int i = 0; i < 4; i++)
-        {
-          int16_t ix = 10 + i * (tileW + gap);
-          if (tx >= ix && tx <= (ix + tileW)) { colIdx = i; break; }
-        }
-
-        if (colIdx == 0)
-        {
-          playBeep(880, 60);
-          showWebUpdateInfoScreen(mdnsOk);
-          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
-          startAt = millis();
-          wasTouching = true;
-        }
-        else if (colIdx == 1)
-        {
-          playBeep(880, 60);
-          triggered = true;
-        }
-        else if (colIdx == 2)
-        {
-          playBeep(1319, 60);
-          showSystemMonitorScreen();
-          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
-          startAt = millis();
-          wasTouching = true;
-        }
-        else if (colIdx == 3)
-        {
-          playBeep(1397, 60);
-          openF1HubScreen();
-          drawConfigScreenBase(mdnsOk, topRowY, botRowY, tileW, tileH, gap, startX, startW, btnY, btnH);
-          startAt = millis();
-          wasTouching = true;
-        }
-      }
-    }
-    wasTouching = touching;
-    delay(25);
-  }
-
-  tft.fillScreen(TFT_BLACK);
-  return triggered;
-}
 
 void drawStaticBackgroundImage()
 {
@@ -2541,14 +1976,6 @@ void drawWhere(bool isArrived)
 // ============================================================================
 // Hostname, Preferences & Boot Status Display
 // ============================================================================
-enum PrefStatus
-{
-  PREF_NOT_CONFIGURED,
-  PREF_INVALID,
-  PREF_VALID
-};
-
-PrefStatus gPrefStatus = PREF_NOT_CONFIGURED;
 
 void initHostname()
 {
@@ -2910,32 +2337,6 @@ void drawBootWelcomeScreen(const String &savedSsid)
   tft.setTextDatum(TL_DATUM);
 }
 
-void drawPortalStepRow(int stepNum, int y, const char *title, const char *highlight, const char *suffix = "")
-{
-  // Circular step badge
-  tft.fillCircle(26, y + 10, 10, UI_ACCENT_DK);
-  tft.drawCircle(26, y + 10, 10, UI_ACCENT);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_ACCENT_DK);
-  tft.drawString(String(stepNum), 26, y + 10, 2);
-
-  // Step instruction text
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.setCursor(44, y + 2);
-  tft.print(title);
-
-  if (highlight != nullptr && highlight[0] != '\0')
-  {
-    tft.setTextColor(UI_ACCENT, UI_CARD);
-    tft.print(highlight);
-  }
-  if (suffix != nullptr && suffix[0] != '\0')
-  {
-    tft.setTextColor(TFT_WHITE, UI_CARD);
-    tft.print(suffix);
-  }
-}
 
 void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
 {
@@ -3516,16 +2917,6 @@ void openSystemTelemetryScreen()
     delay(25);
   }
 }
-#if __has_include(<qrcode.h>)
-  #include <qrcode.h>
-  #define HAS_QRCODE_LIB 1
-#elif __has_include("qrcode.h")
-  #include "qrcode.h"
-  #define HAS_QRCODE_LIB 1
-#else
-  #define HAS_QRCODE_LIB 0
-#endif
-
 
 void openWebPortalScreen()
 {
