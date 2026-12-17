@@ -117,9 +117,9 @@ constexpr uint8_t AZTOUCH_TOUCH_IRQ = 27;
 
 // AZ-Touch MOD V01-03, 2.8" display default calibration values (overridden by NVS if calibrated)
 constexpr int16_t DEFAULT_TOUCH_MIN_X = 370;
-constexpr int16_t DEFAULT_TOUCH_MIN_Y = 470;
+constexpr int16_t DEFAULT_TOUCH_MIN_Y = 3600;
 constexpr int16_t DEFAULT_TOUCH_MAX_X = 3700;
-constexpr int16_t DEFAULT_TOUCH_MAX_Y = 3600;
+constexpr int16_t DEFAULT_TOUCH_MAX_Y = 470;
 constexpr int16_t TOUCH_MIN_Z = 250;
 
 int16_t gTouchMinX = DEFAULT_TOUCH_MIN_X;
@@ -3574,10 +3574,10 @@ void runTouchCalibration()
   float slopeX = (float)(rawAtLeft - rawAtRight) / spanX;
   float slopeY = (float)(rawAtBot - rawAtTop) / spanY;
 
-  int16_t newMaxX = (int16_t)roundf((float)rawAtLeft + slopeX * (float)margin);
+   int16_t newMaxX = (int16_t)roundf((float)rawAtLeft + slopeX * (float)margin);
   int16_t newMinX = (int16_t)roundf((float)rawAtRight - slopeX * (float)margin);
-  int16_t newMinY = (int16_t)roundf((float)rawAtTop - slopeY * (float)margin);
-  int16_t newMaxY = (int16_t)roundf((float)rawAtBot + slopeY * (float)margin);
+  int16_t newMaxY = (int16_t)roundf((float)rawAtTop - slopeY * (float)margin);
+  int16_t newMinY = (int16_t)roundf((float)rawAtBot + slopeY * (float)margin);
 
   if (abs(newMaxX - newMinX) > 800 && abs(newMaxY - newMinY) > 800)
   {
