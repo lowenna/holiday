@@ -34,6 +34,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     .save-btn { margin-top: 0; background: #00acc1; font-size: 16px; padding: 12px; }
     .danger-btn { margin-top: 10px; background: #c62828; font-size: 13px; padding: 10px; }
     .danger-btn:hover { background: #b71c1c; }
+    .mini-reset { width: auto; margin: 0; padding: 4px 10px; font-size: 11px; background: #c62828; border-radius: 6px; }
+    .mini-reset:hover { background: #b71c1c; }
     .test-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .test-btn { margin-top: 0; padding: 10px 8px; font-size: 13px; font-weight: 600; line-height: 1.25; }
     .test-btn:hover { filter: brightness(0.9); }
@@ -60,7 +62,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     .mem-bar-bg { width: 100%; height: 9px; background: #2c2c2e; border-radius: 5px; overflow: hidden; margin: 5px 0 10px 0; }
     .mem-bar-fill { height: 100%; background: #00acc1; width: 0%; transition: width 0.3s; }
     .spark-box { background: #141416; border: 1px solid #2c2c2e; border-radius: 8px; padding: 8px 10px; margin: 8px 0 12px 0; }
-    .spark-hdr { display: flex; justify-content: space-between; font-size: 12px; color: #aaa; margin-bottom: 4px; }
+    .spark-hdr { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #aaa; margin-bottom: 4px; }
     .spark-svg { width: 100%; height: 44px; display: block; }
     .info-actions { display: flex; gap: 10px; margin-top: 16px; align-items: stretch; }
     .info-actions button { margin-top: 0; flex: 1; }
@@ -74,7 +76,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     <button type="button" class="tab-btn" data-tab="updateTab">Update</button>
     <button type="button" class="tab-btn" data-tab="infoTab">Info</button>
   </div>
-
   <div id="settingsTab" class="tab-panel active">
     <form method="POST" action="/save">
       <div class="card">
@@ -91,7 +92,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             <input type="time" id="fTime" name="time" required>
           </div>
         </div>
-
         <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time +1h</label>
       </div>
 
@@ -134,6 +134,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div id="testStatus"></div>
     </div>
   </div>
+
   <div id="screenTab" class="tab-panel">
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -222,11 +223,20 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       return '<svg class="spark-svg" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + lines + '</svg>';
     }
 
-    function clearHolNvs(btn) {
-      if (!confirm('Delete all saved holiday settings (hol/*) from NVS and reboot the device?')) return;
+    function resetNvsCategory(ns, label, btn) {
+      if (!confirm('Reset "' + label + '" (' + ns + ') to factory defaults and reboot?')) return;
       btn.disabled = true;
-      btn.textContent = 'Erasing NVS & Rebooting...';
-      fetch('/clearhol', { method: 'POST' })
+      btn.textContent = 'Resetting...';
+      fetch('/resetnvs?ns=' + encodeURIComponent(ns), { method: 'POST' })
+        .then(function() { setTimeout(function() { location.reload(); }, 6000); })
+        .catch(function() { setTimeout(function() { location.reload(); }, 6000); });
+    }
+
+    function resetAllUserNvs(btn) {
+      if (!confirm('Erase ALL user settings (Holiday, Location, Birthday, Display, Touch, Geocode, Wi-Fi) and reboot into setup?')) return;
+      btn.disabled = true;
+      btn.textContent = 'Erasing All Settings...';
+      fetch('/resetall', { method: 'POST' })
         .then(function() { setTimeout(function() { location.reload(); }, 6000); })
         .catch(function() { setTimeout(function() { location.reload(); }, 6000); });
     }
@@ -264,6 +274,49 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         autoScreenTimer = setInterval(loadScreenShot, 5000);
       }
     }
+
+    function buildCategorizedNvsHtml(entries) {
+      const cats = [
+        { ns: 'holiday',       title: 'Holiday Destination & Date' },
+        { ns: 'location',      title: 'Home Location' },
+        { ns: 'birthday',      title: 'Birthday Celebration' },
+        { ns: 'display',       title: 'Display, Audio & Mode' },
+        { ns: 'touch',         title: 'Touchscreen Calibration' },
+        { ns: 'geocode',       title: 'Cached Map Coordinates' },
+        { ns: 'wifi_networks', title: 'Saved Wi-Fi Networks' }
+      ];
+      let html = '';
+      cats.forEach(function(c) {
+        const items = entries.filter(function(e) { return e.ns === c.ns; })
+                             .sort(function(a, b) { return a.k.localeCompare(b.k); });
+        html += '<div class="spark-box" style="margin-bottom:10px;">' +
+                '<div class="spark-hdr" style="margin-bottom:6px;">' +
+                '<b style="color:#4dd0e1;">' + c.title + ' (' + items.length + ')</b>' +
+                '<button type="button" class="mini-reset" onclick="resetNvsCategory(\'' + c.ns + '\',\'' + c.title + '\',this)">Reset</button>' +
+                '</div>';
+        if (items.length === 0) {
+          html += '<div class="info-row"><span class="info-k">Using defaults (empty)</span></div>';
+        } else {
+          items.forEach(function(e) {
+            html += '<div class="info-row"><span class="info-k">' + e.k + '</span><span class="info-v">' + e.v + '</span></div>';
+          });
+        }
+        html += '</div>';
+      });
+
+      const knownNs = cats.map(function(c) { return c.ns; });
+      const sysItems = entries.filter(function(e) { return knownNs.indexOf(e.ns) === -1; })
+                              .sort(function(a, b) { return (a.ns + '/' + a.k).localeCompare(b.ns + '/' + b.k); });
+      if (sysItems.length > 0) {
+        html += '<details style="margin:10px 0;"><summary style="cursor:pointer;font-size:12px;color:#aaa;padding:6px 0;">System &amp; Legacy Keys (' + sysItems.length + ')</summary>';
+        sysItems.forEach(function(e) {
+          html += '<div class="info-row"><span class="info-k">' + e.ns + ' / ' + e.k + '</span><span class="info-v">' + e.v + '</span></div>';
+        });
+        html += '</details>';
+      }
+      html += '<button type="button" class="danger-btn" onclick="resetAllUserNvs(this)">Reset All App Settings &amp; Reboot</button>';
+      return html;
+    }
     function loadSysInfo(silent) {
       const box = document.getElementById('infoContent');
       if (!silent) {
@@ -278,7 +331,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
           if (!settingsLoaded) {
             settingsLoaded = true;
-            document.getElementById('fHomeWhere').value = d.homewhere || "London";
+            document.getElementById('fHomeWhere').value = d.homewhere || "Croydon";
             document.getElementById('fWhere').value = d.where || "";
             document.getElementById('fDate').value = d.date || "";
             document.getElementById('fTime').value = d.time || "";
@@ -338,14 +391,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             '<div class="info-row"><span class="info-k">Last Reset</span><span class="info-v">' + rstTxt + '</span></div>' +
 
             '<h3>NVS Flash Storage (' + (d.nvsEntries ? d.nvsEntries.length : 0) + ' Keys)</h3>' +
-            ((d.nvsEntries && d.nvsEntries.length > 0)
-              ? d.nvsEntries.slice().sort(function(a, b) {
-                  return (a.ns + '/' + a.k).localeCompare(b.ns + '/' + b.k);
-                }).map(function(e) {
-                  return '<div class="info-row"><span class="info-k">' + e.ns + ' / ' + e.k + '</span><span class="info-v">' + e.v + '</span></div>';
-                }).join('')
-              : '<div class="info-row"><span class="info-k">No NVS entries found</span></div>') +
-            '<button type="button" class="danger-btn" onclick="clearHolNvs(this)">Erase Holiday NVS (hol/*) &amp; Reboot</button>' +
+            buildCategorizedNvsHtml(d.nvsEntries || []) +
 
             '<h3>Network &amp; Weather Sync</h3>' +
             '<div class="spark-box"><div class="spark-hdr"><span>Wi-Fi Signal (' + d.ssid + ')</span><b style="color:#ffd54f">' + d.rssi + ' dBm (Ch ' + d.channel + ')</b></div>' +

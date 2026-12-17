@@ -465,6 +465,47 @@ void updateCpuAndLoopStats(uint32_t localLoops, uint32_t localPeakMs)
   updateTelemetry();
 }
 
+void clearUserNvsNamespace(const String &ns)
+{
+  if (ns == "wifi_networks")
+  {
+    if (prefs.begin("wifi_networks", false))
+    {
+      prefs.clear();
+      prefs.end();
+    }
+    if (prefs.begin("wifi5", false))
+    {
+      prefs.clear();
+      prefs.end();
+    }
+    WiFi.disconnect(true, true);
+    return;
+  }
+
+  if (prefs.begin(ns.c_str(), false))
+  {
+    prefs.clear();
+    prefs.end();
+  }
+}
+
+void clearAllUserNvs()
+{
+  const char *userNamespaces[] = {
+      "hol", "geo", "wifi5",
+      "holiday", "location", "birthday", "display", "touch", "geocode", "wifi_networks"};
+  for (const char *ns : userNamespaces)
+  {
+    if (prefs.begin(ns, false))
+    {
+      prefs.clear();
+      prefs.end();
+    }
+  }
+  WiFi.disconnect(true, true);
+}
+
 String buildNvsJson()
 {
   String out = "[";
@@ -480,8 +521,9 @@ String buildNvsJson()
     String key = String(info.key);
     String valStr = "";
 
-    bool isSecret = (ns == "wifi5" && key.startsWith("p")) ||
-                    (ns == "nvs.net80211" && key.indexOf("pswd") >= 0);
+    bool isSecret = ((ns == "wifi_networks" && key.startsWith("password_")) ||
+                     (ns == "wifi5" && key.startsWith("p")) ||
+                     (ns == "nvs.net80211" && key.indexOf("pswd") >= 0));
 
     if (isSecret)
     {
@@ -510,7 +552,8 @@ String buildNvsJson()
         {
           uint8_t v = 0;
           nvs_get_u8(h, info.key, &v);
-          valStr = (ns == "hol") ? (v ? "true" : "false") : String(v);
+          bool isBoolNs = (ns == "holiday" || ns == "birthday" || ns == "display");
+          valStr = isBoolNs ? (v ? "true" : "false") : String(v);
         }
         else if (info.type == NVS_TYPE_I32)
         {
@@ -528,7 +571,19 @@ String buildNvsJson()
         {
           size_t bLen = 0;
           nvs_get_blob(h, info.key, nullptr, &bLen);
-          valStr = "blob (" + String(bLen) + "B)";
+          if (bLen == 4 && ns == "geocode" && (key.endsWith("_latitude") || key.endsWith("_longitude")))
+          {
+            float fVal = 0.0f;
+            size_t fSize = sizeof(float);
+            if (nvs_get_blob(h, info.key, &fVal, &fSize) == ESP_OK)
+              valStr = String(fVal, 4);
+            else
+              valStr = "float (4B)";
+          }
+          else
+          {
+            valStr = "blob (" + String(bLen) + "B)";
+          }
         }
         else
         {
@@ -691,7 +746,7 @@ bool setupOTA()
     uint32_t freeSketch = ESP.getFreeSketchSpace();
     uint32_t flashSize = ESP.getFlashChipSize();
 
-    prefs.begin("hol", true);
+    prefs.begin("holiday", true);
     size_t nvsFree = prefs.freeEntries();
     prefs.end();
     float chipTempC = temperatureRead();
@@ -872,13 +927,26 @@ bool setupOTA()
       otaServer.send(400, "text/plain", "Missing url");
     } });
 
-  otaServer.on("/clearhol", HTTP_POST, []()
+    otaServer.on("/resetnvs", HTTP_POST, []()
                {
-    prefs.begin("hol", false);
-    prefs.clear();
-    prefs.end();
+    String ns = otaServer.arg("ns");
+    ns.trim();
+    if (ns != "holiday" && ns != "location" && ns != "birthday" &&
+        ns != "display" && ns != "touch" && ns != "geocode" && ns != "wifi_networks")
+    {
+      otaServer.send(400, "text/plain", "Invalid NVS category");
+      return;
+    }
 
-    otaServer.send(200, "text/plain", "Holiday NVS cleared. Rebooting...");
+    clearUserNvsNamespace(ns);
+    otaServer.send(200, "text/plain", "Cleared " + ns + ". Rebooting...");
+    delay(500);
+    ESP.restart(); });
+
+  otaServer.on("/resetall", HTTP_POST, []()
+               {
+    clearAllUserNvs();
+    otaServer.send(200, "text/plain", "All user NVS cleared. Rebooting...");
     delay(500);
     ESP.restart(); });
 
@@ -914,10 +982,10 @@ bool setupOTA()
       return;
     }
 
-    gScreensaverEnabled = otaServer.hasArg("screensaver");
+    gScreensaverEnabled = otaServer.hasArg("ssaver") || otaServer.hasArg("screensaver");
     gDimmerEnabled = otaServer.hasArg("dim");
     gIslandPlusOne = otaServer.hasArg("isl1h");
-    gBirthdayEnabled = otaServer.hasArg("birthday.celebrate");
+    gBirthdayEnabled = otaServer.hasArg("bdayen") || otaServer.hasArg("birthday.celebrate");
 
     if (bdayStr.length() >= 10)
     {
@@ -930,15 +998,20 @@ bool setupOTA()
       }
     }
 
-    prefs.begin("hol", false);
-    prefs.putString("homewhere", String(gHomeWhere));
-    prefs.putBool("screensaver", gScreensaverEnabled);
-    prefs.putBool("dim", gDimmerEnabled);
-    prefs.putBool("islplus1", gIslandPlusOne);
-    prefs.putBool("birthday.celebrate", gBirthdayEnabled);
-    prefs.putInt("birthday.month", gBdayMonth);
-    prefs.putInt("birthday.day", gBdayDay);
+    prefs.begin("location", false);
+    prefs.putString("home_city", String(gHomeWhere));
+    prefs.end();
 
+    prefs.begin("birthday", false);
+    prefs.putBool("enabled", gBirthdayEnabled);
+    prefs.putInt("month", gBdayMonth);
+    prefs.putInt("day", gBdayDay);
+    prefs.putInt("celebrated_year", -1);
+    prefs.end();
+
+    prefs.begin("display", false);
+    prefs.putBool("screensaver", gScreensaverEnabled);
+    prefs.putBool("auto_dim", gDimmerEnabled);
     prefs.end();
 
     String resp = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
@@ -1826,33 +1899,15 @@ bool isValidDateTime(int hour, int mins, int day, int month, int year)
 
 void readPreferences()
 {
-  prefs.begin("hol", false);
-
+  // 1. Holiday Destination & Departure Date/Time
+  prefs.begin("holiday", false);
   String hour = prefs.getString("hour", "");
-  String mins = prefs.getString("mins", "");
+  String mins = prefs.getString("minute", "");
   String day = prefs.getString("day", "");
   String month = prefs.getString("month", "");
   String year = prefs.getString("year", "");
-  String where = prefs.getString("where", "");
-  String homeWhere = prefs.getString("homewhere", "");
-
-  gWeatherEnabled = prefs.getBool("wxen", true);
-  gRainAsPercent = prefs.getBool("rainpct", false);
-  gSoundEnabled = prefs.getBool("sound", true);
-  gIslandPlusOne = prefs.getBool("islplus1", false);
-  gScreensaverEnabled = prefs.getBool("screensaver", true);
-  gDimmerEnabled = prefs.getBool("dim", true);
-  gBirthdayEnabled = prefs.getBool("birthday.celebrate", false);
-  gBdayMonth = prefs.getInt("birthday.month", 1);
-  gBdayDay = prefs.getInt("birthday.day", 1);
-  gLastCelebratedBdayYear = prefs.getInt("bdayyr", -1);
-  gF1ModeEnabled = prefs.getBool("f1mode", false);
-  gTouchMinX = (int16_t)prefs.getInt("t_min_x", DEFAULT_TOUCH_MIN_X);
-  gTouchMaxX = (int16_t)prefs.getInt("t_max_x", DEFAULT_TOUCH_MAX_X);
-  gTouchMinY = (int16_t)prefs.getInt("t_min_y", DEFAULT_TOUCH_MIN_Y);
-  gTouchMaxY = (int16_t)prefs.getInt("t_max_y", DEFAULT_TOUCH_MAX_Y);
-
-  prefs.end();
+  String where = prefs.getString("destination", "");
+  gIslandPlusOne = prefs.getBool("island_plus_one", false);
 
   hour.trim();
   mins.trim();
@@ -1860,17 +1915,9 @@ void readPreferences()
   month.trim();
   year.trim();
   where.trim();
-  homeWhere.trim();
 
-  if (homeWhere.length() == 0)
-  {
-    homeWhere = "Croydon";
-  }
-
-  // First boot or empty preferences: populate sensible defaults
   if (hour.length() == 0 || day.length() == 0 || month.length() == 0 || year.length() == 0)
   {
-    Serial.println("Preferences empty or incomplete, loading defaults...");
     hour = "10";
     mins = "00";
     day = "05";
@@ -1879,26 +1926,74 @@ void readPreferences()
     if (where.length() == 0)
       where = "Horubadhoo";
 
-    prefs.begin("hol", false);
-    prefs.putString("hour", hour);
-    prefs.putString("mins", mins);
-    prefs.putString("day", day);
-    prefs.putString("month", month);
+    prefs.putString("destination", where);
     prefs.putString("year", year);
-    prefs.putString("where", where);
-    prefs.putString("homewhere", homeWhere);
-    prefs.putBool("wxen", gWeatherEnabled);
-    prefs.putBool("rainpct", gRainAsPercent);
-    prefs.putBool("sound", gSoundEnabled);
-    prefs.putBool("islplus1", gIslandPlusOne);
-    prefs.putBool("screensaver", gScreensaverEnabled);
-    prefs.putBool("dim", gDimmerEnabled);
-    prefs.putBool("birthday.celebrate", gBirthdayEnabled);
-    prefs.putInt("birthday.month", gBdayMonth);
-    prefs.putInt("birthday.day", gBdayDay);
-    prefs.putBool("f1mode", gF1ModeEnabled);
-    prefs.end();
+    prefs.putString("month", month);
+    prefs.putString("day", day);
+    prefs.putString("hour", hour);
+    prefs.putString("minute", mins);
+    prefs.putBool("island_plus_one", gIslandPlusOne);
   }
+  prefs.end();
+
+  // 2. Home Location
+  prefs.begin("location", false);
+  String homeWhere = prefs.getString("home_city", "");
+  homeWhere.trim();
+  if (homeWhere.length() == 0)
+  {
+    homeWhere = "Croydon";
+    prefs.putString("home_city", homeWhere);
+  }
+  prefs.end();
+
+  // 3. Birthday Celebration (all keys <= 15 chars)
+  prefs.begin("birthday", false);
+  if (!prefs.isKey("enabled"))
+    prefs.putBool("enabled", false);
+  if (!prefs.isKey("month"))
+    prefs.putInt("month", 1);
+  if (!prefs.isKey("day"))
+    prefs.putInt("day", 1);
+  if (!prefs.isKey("celebrated_year"))
+    prefs.putInt("celebrated_year", -1);
+
+  gBirthdayEnabled = prefs.getBool("enabled", false);
+  gBdayMonth = prefs.getInt("month", 1);
+  gBdayDay = prefs.getInt("day", 1);
+  gLastCelebratedBdayYear = prefs.getInt("celebrated_year", -1);
+  prefs.end();
+
+  // 4. Display, Weather, Audio & App Mode (all keys <= 15 chars)
+  prefs.begin("display", false);
+  if (!prefs.isKey("screensaver"))
+    prefs.putBool("screensaver", true);
+  if (!prefs.isKey("auto_dim"))
+    prefs.putBool("auto_dim", true);
+  if (!prefs.isKey("weather_enabled"))
+    prefs.putBool("weather_enabled", true);
+  if (!prefs.isKey("rain_as_percent"))
+    prefs.putBool("rain_as_percent", false);
+  if (!prefs.isKey("sound_enabled"))
+    prefs.putBool("sound_enabled", true);
+  if (!prefs.isKey("formula1_mode"))
+    prefs.putBool("formula1_mode", false);
+
+  gScreensaverEnabled = prefs.getBool("screensaver", true);
+  gDimmerEnabled = prefs.getBool("auto_dim", true);
+  gWeatherEnabled = prefs.getBool("weather_enabled", true);
+  gRainAsPercent = prefs.getBool("rain_as_percent", false);
+  gSoundEnabled = prefs.getBool("sound_enabled", true);
+  gF1ModeEnabled = prefs.getBool("formula1_mode", false);
+  prefs.end();
+
+  // 5. Touchscreen Calibration
+  prefs.begin("touch", true);
+  gTouchMinX = (int16_t)prefs.getInt("min_x", DEFAULT_TOUCH_MIN_X);
+  gTouchMaxX = (int16_t)prefs.getInt("max_x", DEFAULT_TOUCH_MAX_X);
+  gTouchMinY = (int16_t)prefs.getInt("min_y", DEFAULT_TOUCH_MIN_Y);
+  gTouchMaxY = (int16_t)prefs.getInt("max_y", DEFAULT_TOUCH_MAX_Y);
+  prefs.end();
 
   int h = hour.toInt();
   int m = mins.toInt();
@@ -1908,12 +2003,7 @@ void readPreferences()
 
   if (!isValidDateTime(h, m, d, mo, y))
   {
-    Serial.println("Corrupted date in NVS! Falling back to default 05/12/2026 10:00");
-    h = 10;
-    m = 0;
-    d = 5;
-    mo = 12;
-    y = 2026;
+    h = 10; m = 0; d = 5; mo = 12; y = 2026;
   }
 
   snprintf(gHour, sizeof(gHour), "%02d", h);
@@ -1939,11 +2029,11 @@ void saveWifiSlot(const String &ssid, const String &pass)
   String passes[MAX_WIFI_SLOTS];
   int count = 0;
 
-  prefs.begin("wifi5", false);
+  prefs.begin("wifi_networks", false);
   for (int i = 0; i < MAX_WIFI_SLOTS; i++)
   {
-    String s = prefs.getString(("s" + String(i)).c_str(), "");
-    String p = prefs.getString(("p" + String(i)).c_str(), "");
+    String s = prefs.getString(("ssid_" + String(i)).c_str(), "");
+    String p = prefs.getString(("password_" + String(i)).c_str(), "");
     if (s.length() > 0 && s != ssid && count < (MAX_WIFI_SLOTS - 1))
     {
       ssids[count] = s;
@@ -1952,21 +2042,19 @@ void saveWifiSlot(const String &ssid, const String &pass)
     }
   }
 
-  // Place newest/most-recently-used network at Slot 0
-  prefs.putString("s0", ssid);
-  prefs.putString("p0", pass);
+  prefs.putString("ssid_0", ssid);
+  prefs.putString("password_0", pass);
   for (int i = 0; i < count; i++)
   {
-    prefs.putString(("s" + String(i + 1)).c_str(), ssids[i]);
-    prefs.putString(("p" + String(i + 1)).c_str(), passes[i]);
+    prefs.putString(("ssid_" + String(i + 1)).c_str(), ssids[i]);
+    prefs.putString(("password_" + String(i + 1)).c_str(), passes[i]);
   }
   for (int i = count + 1; i < MAX_WIFI_SLOTS; i++)
   {
-    prefs.remove(("s" + String(i)).c_str());
-    prefs.remove(("p" + String(i)).c_str());
+    prefs.remove(("ssid_" + String(i)).c_str());
+    prefs.remove(("password_" + String(i)).c_str());
   }
   prefs.end();
-  Serial.printf("[WIFI] Saved '%s' to 5-slot roaming list (%d total)\n", ssid.c_str(), count + 1);
 }
 
 int loadSavedWifiSlots(WiFiMulti &wmMulti, String &summaryLabel)
@@ -1974,11 +2062,11 @@ int loadSavedWifiSlots(WiFiMulti &wmMulti, String &summaryLabel)
   int count = 0;
   String firstSsid = "";
 
-  prefs.begin("wifi5", false);
+  prefs.begin("wifi_networks", true);
   for (int i = 0; i < MAX_WIFI_SLOTS; i++)
   {
-    String s = prefs.getString(("s" + String(i)).c_str(), "");
-    String p = prefs.getString(("p" + String(i)).c_str(), "");
+    String s = prefs.getString(("ssid_" + String(i)).c_str(), "");
+    String p = prefs.getString(("password_" + String(i)).c_str(), "");
     if (s.length() > 0)
     {
       wmMulti.addAP(s.c_str(), (p.length() > 0) ? p.c_str() : nullptr);
@@ -1989,25 +2077,6 @@ int loadSavedWifiSlots(WiFiMulti &wmMulti, String &summaryLabel)
   }
   prefs.end();
 
-  // Auto-migrate existing single WiFiManager credential on first boot
-  if (count == 0)
-  {
-    wifi_config_t conf;
-    if (esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK)
-    {
-      const char *legacySsid = reinterpret_cast<const char *>(conf.sta.ssid);
-      const char *legacyPass = reinterpret_cast<const char *>(conf.sta.password);
-      if (legacySsid[0] != '\0')
-      {
-        firstSsid = String(legacySsid);
-        String passStr = String(legacyPass);
-        saveWifiSlot(firstSsid, passStr);
-        wmMulti.addAP(firstSsid.c_str(), (passStr.length() > 0) ? passStr.c_str() : nullptr);
-        count = 1;
-      }
-    }
-  }
-
   if (count == 0)
     summaryLabel = "";
   else if (count == 1)
@@ -2017,6 +2086,88 @@ int loadSavedWifiSlots(WiFiMulti &wmMulti, String &summaryLabel)
 
   return count;
 }
+
+void writePreferences(String hour, String mins, String day,
+                      String month, String year, String where)
+{
+  hour.trim();
+  mins.trim();
+  day.trim();
+  month.trim();
+  year.trim();
+  where.trim();
+
+  int h = hour.toInt();
+  int m = mins.toInt();
+  int d = day.toInt();
+  int mo = month.toInt();
+  int y = year.toInt();
+
+  if (!isValidDateTime(h, m, d, mo, y))
+  {
+    String err = "Bad date/time: " + hour + ":" + mins + " " + day + "/" + month + "/" + year;
+    showScreenError("INVALID INPUT", err.c_str(), true, 4000);
+    return;
+  }
+
+  if (!prefs.begin("holiday", false))
+  {
+    showScreenError("STORAGE ERROR", "Failed to open NVS flash for saving!", true, 4000);
+    return;
+  }
+
+  prefs.putString("destination", where.length() > 0 ? where : "Holiday");
+  prefs.putString("year", year);
+  prefs.putString("month", month);
+  prefs.putString("day", day);
+  prefs.putString("hour", hour);
+  prefs.putString("minute", mins);
+  prefs.putBool("island_plus_one", gIslandPlusOne);
+  prefs.end();
+
+  if (prefs.begin("geocode", false))
+  {
+    prefs.clear();
+    prefs.end();
+  }
+
+  hasCachedCoords = false;
+  hasHomeCoords = false;
+  weatherGeoFailed = false;
+  homeGeoFailed = false;
+
+  drawModernHeader("Settings Saved");
+
+  tft.fillRoundRect(12, 44, SCREEN_W - 24, 148, 8, UI_CARD);
+  tft.drawRoundRect(12, 44, SCREEN_W - 24, 148, 8, UI_SUCCESS_DK);
+
+  int16_t cx = SCREEN_W / 2;
+  int16_t cy = 76;
+  tft.fillCircle(cx, cy, 16, UI_SUCCESS_DK);
+  tft.drawCircle(cx, cy, 16, UI_SUCCESS);
+  tft.drawLine(cx - 7, cy, cx - 2, cy + 5, TFT_WHITE);
+  tft.drawLine(cx - 6, cy, cx - 2, cy + 4, TFT_WHITE);
+  tft.drawLine(cx - 2, cy + 5, cx + 8, cy - 6, TFT_WHITE);
+  tft.drawLine(cx - 2, cy + 4, cx + 8, cy - 7, TFT_WHITE);
+
+  tft.setFreeFont(nullptr);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(UI_SUCCESS, UI_CARD);
+  tft.drawString("Preferences Saved!", cx, 108, 2);
+
+  String destLabel = where.length() > 0 ? where : "Holiday";
+  String summary = destLabel + " - " + day + "/" + month + "/" + year + " " + hour + ":" + mins;
+  tft.setTextColor(TFT_WHITE, UI_CARD);
+  tft.drawString(summary, cx, 134, 2);
+
+  tft.setTextColor(UI_TEXT_MUTED, UI_BG);
+  tft.drawString("Restarting device...", cx, 214, 2);
+  tft.setTextDatum(TL_DATUM);
+
+  delay(2000);
+  ESP.restart();
+}
+
 
 // ============================================================================
 // Minimal Boot Status Screen (Wi-Fi & NTP Sync with Icons + Progressive Dots)
@@ -2356,85 +2507,6 @@ void configModeCallback(WiFiManager *myWiFiManager)
 
 
 
-void writePreferences(String hour, String mins, String day,
-                      String month, String year, String where)
-{
-  hour.trim();
-  mins.trim();
-  day.trim();
-  month.trim();
-  year.trim();
-  where.trim();
-
-  int h = hour.toInt();
-  int m = mins.toInt();
-  int d = day.toInt();
-  int mo = month.toInt();
-  int y = year.toInt();
-
-  if (!isValidDateTime(h, m, d, mo, y))
-  {
-    String err = "Bad date/time: " + hour + ":" + mins + " " + day + "/" + month + "/" + year;
-    showScreenError("INVALID INPUT", err.c_str(), true, 4000);
-    return;
-  }
-
-  if (!prefs.begin("hol", false))
-  {
-    showScreenError("STORAGE ERROR", "Failed to open NVS flash for saving!", true, 4000);
-    return;
-  }
-
-  prefs.putString("hour", hour);
-  prefs.putString("mins", mins);
-  prefs.putString("day", day);
-  prefs.putString("month", month);
-  prefs.putString("year", year);
-  prefs.putString("where", where.length() > 0 ? where : "Holiday");
-  prefs.end();
-
-  if (prefs.begin("geo", false))
-  {
-    prefs.clear();
-    prefs.end();
-  }
-
-  hasCachedCoords = false;
-  hasHomeCoords = false;
-  weatherGeoFailed = false;
-  homeGeoFailed = false;
-
-  drawModernHeader("Settings Saved");
-
-  tft.fillRoundRect(12, 44, SCREEN_W - 24, 148, 8, UI_CARD);
-  tft.drawRoundRect(12, 44, SCREEN_W - 24, 148, 8, UI_SUCCESS_DK);
-
-  int16_t cx = SCREEN_W / 2;
-  int16_t cy = 76;
-  tft.fillCircle(cx, cy, 16, UI_SUCCESS_DK);
-  tft.drawCircle(cx, cy, 16, UI_SUCCESS);
-  tft.drawLine(cx - 7, cy, cx - 2, cy + 5, TFT_WHITE);
-  tft.drawLine(cx - 6, cy, cx - 2, cy + 4, TFT_WHITE);
-  tft.drawLine(cx - 2, cy + 5, cx + 8, cy - 6, TFT_WHITE);
-  tft.drawLine(cx - 2, cy + 4, cx + 8, cy - 7, TFT_WHITE);
-
-  tft.setFreeFont(nullptr);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(UI_SUCCESS, UI_CARD);
-  tft.drawString("Preferences Saved!", cx, 108, 2);
-
-  String destLabel = where.length() > 0 ? where : "Holiday";
-  String summary = destLabel + " - " + day + "/" + month + "/" + year + " " + hour + ":" + mins;
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString(summary, cx, 134, 2);
-
-  tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-  tft.drawString("Restarting device...", cx, 214, 2);
-  tft.setTextDatum(TL_DATUM);
-
-  delay(2000);
-  ESP.restart();
-}
 
 void drawWifiSignalBars(int x, int y)
 {
@@ -2807,33 +2879,7 @@ void openWebPortalScreen()
     String mdnsUrl = "http://" + String(otaHostname) + ".local";
 
     const int16_t qrBoxX = cardX + 12, qrBoxY = cardY + 18, qrBoxSize = 116;
-    tft.fillRoundRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 6, TFT_WHITE);
-
-#if HAS_QRCODE_LIB
-    QRCode qrcode;
-    uint8_t qrcodeData[qrcode_getBufferSize(3)];
-    qrcode_initText(&qrcode, qrcodeData, 3, ECC_LOW, ipUrl.c_str());
-    int scale = (qrBoxSize - 12) / qrcode.size;
-    if (scale < 2)
-      scale = 2;
-    int totalPx = qrcode.size * scale;
-    int ox = qrBoxX + (qrBoxSize - totalPx) / 2;
-    int oy = qrBoxY + (qrBoxSize - totalPx) / 2;
-    for (uint8_t y = 0; y < qrcode.size; y++)
-    {
-      for (uint8_t x = 0; x < qrcode.size; x++)
-      {
-        if (qrcode_getModule(&qrcode, x, y))
-        {
-          tft.fillRect(ox + x * scale, oy + y * scale, scale, scale, TFT_BLACK);
-        }
-      }
-    }
-#else
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_BLACK, TFT_WHITE);
-    tft.drawString("Scan QR", qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize / 2, 2);
-#endif
+    drawQrCodeCard(qrBoxX, qrBoxY, qrBoxSize, ipUrl);
 
     int16_t rx = qrBoxX + qrBoxSize + 10;
     tft.setFreeFont(nullptr);
@@ -3320,9 +3366,9 @@ void openInAppSetup()
         if (!gWeatherEnabled) { gWeatherEnabled = true; gRainAsPercent = false; }
         else if (!gRainAsPercent) { gRainAsPercent = true; }
         else { gWeatherEnabled = false; }
-        prefs.begin("hol", false);
-        prefs.putBool("wxen", gWeatherEnabled);
-        prefs.putBool("rainpct", gRainAsPercent);
+        prefs.begin("display", false);
+        prefs.putBool("weather_enabled", gWeatherEnabled);
+        prefs.putBool("rain_as_percent", gRainAsPercent);
         prefs.end();
         playBeep(980, 45);
         drawRainTile();
@@ -3357,8 +3403,8 @@ void openInAppSetup()
         {
           gSoundEnabled = !gSoundEnabled;
           LcarsAudio::setEnabled(gSoundEnabled);
-          prefs.begin("hol", false);
-          prefs.putBool("sound", gSoundEnabled);
+          prefs.begin("display", false);
+          prefs.putBool("sound_enabled", gSoundEnabled);
           prefs.end();
           if (gSoundEnabled) playBeep(1047, 50);
           drawAudioToggle();
@@ -3366,8 +3412,8 @@ void openInAppSetup()
         else if (tx >= togX(1) && tx <= togX(1) + togW) // Dim toggle
         {
           gDimmerEnabled = !gDimmerEnabled;
-          prefs.begin("hol", false);
-          prefs.putBool("dim", gDimmerEnabled);
+          prefs.begin("display", false);
+          prefs.putBool("auto_dim", gDimmerEnabled);
           prefs.end();
           playBeep(980, 45);
           drawDimToggle();
@@ -3375,8 +3421,8 @@ void openInAppSetup()
         else if (tx >= togX(2) && tx <= togX(2) + togW) // Mode toggle (Holiday / F1)
         {
           gF1ModeEnabled = !gF1ModeEnabled;
-          prefs.begin("hol", false);
-          prefs.putBool("f1mode", gF1ModeEnabled);
+          prefs.begin("display", false);
+          prefs.putBool("formula1_mode", gF1ModeEnabled);
           prefs.end();
           playBeep(1047, 50);
           drawModeToggle();
@@ -3410,7 +3456,6 @@ void openInAppSetup()
     }
   }
 }
-
 
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)
 time_t utcTmToEpoch(const struct tm &t)
@@ -3802,20 +3847,20 @@ void notifyStartupCalibrationQueued()
   tft.setTextDatum(TL_DATUM);
 }
 
+
 void runTouchCalibration()
 {
   const int16_t margin = 24;
   const int16_t targets[4][2] = {
-      {margin, margin},                       // 0: Top-Left
-      {SCREEN_W - 1 - margin, margin},        // 1: Top-Right
+      {margin, margin},                               // 0: Top-Left
+      {SCREEN_W - 1 - margin, margin},                // 1: Top-Right
       {SCREEN_W - 1 - margin, SCREEN_H - 1 - margin}, // 2: Bottom-Right
-      {margin, SCREEN_H - 1 - margin}         // 3: Bottom-Left
+      {margin, SCREEN_H - 1 - margin}                 // 3: Bottom-Left
   };
 
   long rawX[4] = {};
   long rawY[4] = {};
 
-  // Wait for finger lift from the startup tap first
   unsigned long liftWait = millis();
   while (touch.touched() && (millis() - liftWait < 2000UL))
   {
@@ -3827,7 +3872,6 @@ void runTouchCalibration()
   {
     drawModernHeader("Touch Calibration");
 
-    // Step counter badge on header right ("1 / 4")
     tft.setFreeFont(nullptr);
     tft.setTextFont(2);
     tft.setTextSize(1);
@@ -3835,7 +3879,6 @@ void runTouchCalibration()
     tft.setTextColor(UI_ACCENT, UI_CARD);
     tft.drawString(String(step + 1) + " / 4", SCREEN_W - 10, 14, 2);
 
-    // Center instruction card
     tft.fillRoundRect(46, 86, SCREEN_W - 92, 68, 8, UI_CARD);
     tft.drawRoundRect(46, 86, SCREEN_W - 92, 68, 8, UI_BORDER);
     tft.setTextDatum(MC_DATUM);
@@ -3858,7 +3901,6 @@ void runTouchCalibration()
 
     drawCrosshair(UI_ACCENT, TFT_WHITE);
 
-    // Wait for a clean press and average 8 samples
     bool captured = false;
     while (!captured)
     {
@@ -3898,7 +3940,6 @@ void runTouchCalibration()
       delay(15);
     }
 
-    // Wait for release before moving to the next corner
     while (touch.touched())
     {
       otaServer.handleClient();
@@ -3907,24 +3948,21 @@ void runTouchCalibration()
     delay(180);
   }
 
-  // Average left/right and top/bottom raw ADC readings (note: screen X=0 maps to rawMaxX)
-  long rawAtLeft  = (rawX[0] + rawX[3]) / 2; // screen x = margin
-  long rawAtRight = (rawX[1] + rawX[2]) / 2; // screen x = SCREEN_W - 1 - margin
-  long rawAtTop   = (rawY[0] + rawY[1]) / 2; // screen y = margin
-  long rawAtBot   = (rawY[2] + rawY[3]) / 2; // screen y = SCREEN_H - 1 - margin
+  long rawAtLeft  = (rawX[0] + rawX[3]) / 2;
+  long rawAtRight = (rawX[1] + rawX[2]) / 2;
+  long rawAtTop   = (rawY[0] + rawY[1]) / 2;
+  long rawAtBot   = (rawY[2] + rawY[3]) / 2;
 
-  // Extrapolate from inset targets out to screen edges (0 and SCREEN_W / SCREEN_H)
   float spanX = (float)(SCREEN_W - 1 - 2 * margin);
   float spanY = (float)(SCREEN_H - 1 - 2 * margin);
-  float slopeX = (float)(rawAtLeft - rawAtRight) / spanX; // raw units per pixel from right to left
-  float slopeY = (float)(rawAtBot - rawAtTop) / spanY;    // raw units per pixel from top to bottom
+  float slopeX = (float)(rawAtLeft - rawAtRight) / spanX;
+  float slopeY = (float)(rawAtBot - rawAtTop) / spanY;
 
   int16_t newMaxX = (int16_t)roundf((float)rawAtLeft + slopeX * (float)margin);
   int16_t newMinX = (int16_t)roundf((float)rawAtRight - slopeX * (float)margin);
   int16_t newMinY = (int16_t)roundf((float)rawAtTop - slopeY * (float)margin);
   int16_t newMaxY = (int16_t)roundf((float)rawAtBot + slopeY * (float)margin);
 
-  // Sanity guard against accidental double-taps on the same spot
   if (abs(newMaxX - newMinX) > 800 && abs(newMaxY - newMinY) > 800)
   {
     gTouchMinX = newMinX;
@@ -3932,11 +3970,11 @@ void runTouchCalibration()
     gTouchMinY = newMinY;
     gTouchMaxY = newMaxY;
 
-    prefs.begin("hol", false);
-    prefs.putInt("t_min_x", gTouchMinX);
-    prefs.putInt("t_max_x", gTouchMaxX);
-    prefs.putInt("t_min_y", gTouchMinY);
-    prefs.putInt("t_max_y", gTouchMaxY);
+    prefs.begin("touch", false);
+    prefs.putInt("min_x", gTouchMinX);
+    prefs.putInt("max_x", gTouchMaxX);
+    prefs.putInt("min_y", gTouchMinY);
+    prefs.putInt("max_y", gTouchMaxY);
     prefs.end();
 
     Serial.printf("[TOUCH] Saved cal X:[%d..%d] Y:[%d..%d]\n",
@@ -3959,6 +3997,50 @@ void runTouchCalibration()
   else
   {
     showScreenError("CALIBRATION FAILED", "Touches too close together.\nKeeping previous settings.", true, 2000);
+  }
+}
+
+void purgeLegacyNvsNamespaces()
+{
+  auto isProtectedNamespace = [](const String &ns) -> bool {
+    return (ns == "holiday" || ns == "location" || ns == "birthday" ||
+            ns == "display" || ns == "touch" || ns == "geocode" ||
+            ns == "wifi_networks" ||
+            ns == "nvs.net80211" || ns == "phy" || ns == "dhcp_state");
+  };
+
+  std::vector<String> legacyList;
+  nvs_iterator_t it = nvs_entry_find("nvs", nullptr, NVS_TYPE_ANY);
+  while (it != nullptr)
+  {
+    nvs_entry_info_t info;
+    nvs_entry_info(it, &info);
+    String ns = String(info.namespace_name);
+    if (!isProtectedNamespace(ns))
+    {
+      bool alreadyQueued = false;
+      for (const String &existing : legacyList)
+      {
+        if (existing == ns)
+        {
+          alreadyQueued = true;
+          break;
+        }
+      }
+      if (!alreadyQueued)
+        legacyList.push_back(ns);
+    }
+    it = nvs_entry_next(it);
+  }
+
+  for (const String &ns : legacyList)
+  {
+    if (prefs.begin(ns.c_str(), false))
+    {
+      prefs.clear();
+      prefs.end();
+      Serial.printf("[NVS] Purged legacy namespace: %s\n", ns.c_str());
+    }
   }
 }
 
@@ -3991,6 +4073,7 @@ void setup()
   tft.writedata(0xC0);
   tft.endWrite();
 
+  purgeLegacyNvsNamespaces();  
   initHostname();
   initCpuTelemetry();
   WiFi.mode(WIFI_STA);
@@ -4410,7 +4493,8 @@ void loop()
     if (pastMorningWake && gLastCelebratedBdayYear != curYear)
     {
       gLastCelebratedBdayYear = curYear;
-      prefs.begin("hol", false);
+      prefs.begin("birthday", false);
+      prefs.putInt("celebrated_year", curYear);
       prefs.end();
 
       isClockModePillVisible = false;
@@ -4600,7 +4684,6 @@ void loop()
   {
     if (gF1ModeEnabled && ty >= 172 && ty <= 236)
     {
-      // Tapping bottom 5-session strip opens full Formula 1 Hub
       playBeep(1047, 50);
       openF1HubScreen();
       if (gF1ModeEnabled)
@@ -4622,7 +4705,6 @@ void loop()
     }
     else if (gF1ModeEnabled && ty >= 46 && ty <= 116)
     {
-      // Tapping ghosted 7-segment LED digits cycles Countdown / Local / UK Time
       countdownClockMode = (countdownClockMode + 1) % 3;
       const int beeps[] = {784, 1047, 1319};
       playBeep(beeps[countdownClockMode], 45);

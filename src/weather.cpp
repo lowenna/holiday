@@ -955,16 +955,16 @@ volatile bool weatherReadyToDraw = false;
 static void loadCachedGeoFromNvs()
 {
     Preferences geoPrefs;
-    if (!geoPrefs.begin("geo", true))
+    if (!geoPrefs.begin("geocode", true))
         return;
 
     if (!hasHomeCoords && strlen(gHomeWhere) > 0)
     {
-        String savedHome = geoPrefs.getString("h_name", "");
+        String savedHome = geoPrefs.getString("home_name", "");
         if (savedHome.equalsIgnoreCase(String(gHomeWhere)))
         {
-            float lat = geoPrefs.getFloat("h_lat", 999.0f);
-            float lon = geoPrefs.getFloat("h_lon", 999.0f);
+            float lat = geoPrefs.getFloat("home_latitude", 999.0f);
+            float lon = geoPrefs.getFloat("home_longitude", 999.0f);
             if (lat >= -90.0f && lat <= 90.0f && lon >= -180.0f && lon <= 180.0f)
             {
                 homeLat = lat;
@@ -977,11 +977,11 @@ static void loadCachedGeoFromNvs()
 
     if (!hasCachedCoords && strlen(gWhere) > 0)
     {
-        String savedDest = geoPrefs.getString("d_name", "");
+        String savedDest = geoPrefs.getString("dest_name", "");
         if (savedDest.equalsIgnoreCase(String(gWhere)))
         {
-            float lat = geoPrefs.getFloat("d_lat", 999.0f);
-            float lon = geoPrefs.getFloat("d_lon", 999.0f);
+            float lat = geoPrefs.getFloat("dest_latitude", 999.0f);
+            float lon = geoPrefs.getFloat("dest_longitude", 999.0f);
             if (lat >= -90.0f && lat <= 90.0f && lon >= -180.0f && lon <= 180.0f)
             {
                 cachedLat = lat;
@@ -998,23 +998,24 @@ static void loadCachedGeoFromNvs()
 static void saveCachedGeoToNvs(bool isHome, const char *name, float lat, float lon)
 {
     Preferences geoPrefs;
-    if (!geoPrefs.begin("geo", false))
+    if (!geoPrefs.begin("geocode", false))
         return;
 
     if (isHome)
     {
-        geoPrefs.putString("h_name", String(name));
-        geoPrefs.putFloat("h_lat", lat);
-        geoPrefs.putFloat("h_lon", lon);
+        geoPrefs.putString("home_name", String(name));
+        geoPrefs.putFloat("home_latitude", lat);
+        geoPrefs.putFloat("home_longitude", lon);
     }
     else
     {
-        geoPrefs.putString("d_name", String(name));
-        geoPrefs.putFloat("d_lat", lat);
-        geoPrefs.putFloat("d_lon", lon);
+        geoPrefs.putString("destination_name", String(name));
+        geoPrefs.putFloat("destination_latitude", lat);
+        geoPrefs.putFloat("destination_longitude", lon);
     }
     geoPrefs.end();
 }
+
 
 void fetchDestinationWeather()
 {
