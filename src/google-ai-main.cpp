@@ -79,11 +79,6 @@ char otaHostname[24];
 WebServer otaServer(80);
 bool otaInProgress = false;
 
-extern void updateScreenSaverEyes(bool);                          // eyes.cpp
-extern bool handleScreenSaverTap();                               // eyes.cpp
-extern void releaseCrabSprite();                                  // eyes.cpp
-extern void drawScreenSaverClock(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawlocal, int driftOffset); // eyes.cpp
-extern int getScreenSaverDriftOffset();                           // eyes.cpp
 extern void drawWeatherBadge();                                   // weather.cpp
 extern void fetchDestinationWeather();                            // weather.cpp
 extern void startBackgroundWeatherFetch();
@@ -147,13 +142,6 @@ extern int16_t WHERE_Y;
 extern unsigned long WEATHER_INTERVAL_MS;
 extern unsigned long lastWeatherFetchMs;
 
-// ============================================================================
-// Blinking Eyes Screen Saver (Activates after SCREENSAVER_TIMEROUT_MS of no touch)
-// ============================================================================
-constexpr unsigned long SCREENSAVER_TIMEOUT_MS = 300000UL * 12; // 5 mins is 300000UL
-//const unsigned long SCREENSAVER_TIMEOUT_MS = 15000UL; // 15 seconds for testing (revert to 3600000UL after)
-
-bool inScreenSaver = false;
 unsigned long lastInteractionMillis = 0;
 
 // NTP Timezone (UK GMT/BST) & OTA Hostname
@@ -211,19 +199,10 @@ void playBeep(uint16_t freq, uint16_t durMs)
   }
 }
 
-bool gScreensaverEnabled = true;
 bool gWeatherEnabled = true;
 bool gDimmerEnabled = true;
 bool gIslandPlusOne = false;
-bool gBirthdayEnabled = false;
 bool gRainAsPercent = false;
-int gBdayMonth = 1;
-int gBdayDay = 1;
-int gLastCelebratedBdayYear = -1;
-bool isBirthdayPopupOpen = false;
-unsigned long birthdayPopupOpenedMs = 0;
-bool triggerTestBirthday = false;
-bool triggerTestScreensaver = false;
 String pendingCloudOtaUrl = "";
 bool gUsedHttpTimeFallback = false;
 
@@ -494,7 +473,7 @@ void clearAllUserNvs()
 {
   const char *userNamespaces[] = {
       "hol", "geo", "wifi5",
-      "holiday", "location", "birthday", "display", "touch", "geocode", "wifi_networks"};
+      "holiday", "location", "display", "touch", "geocode", "wifi_networks"};
   for (const char *ns : userNamespaces)
   {
     if (prefs.begin(ns, false))
@@ -552,7 +531,7 @@ String buildNvsJson()
         {
           uint8_t v = 0;
           nvs_get_u8(h, info.key, &v);
-          bool isBoolNs = (ns == "holiday" || ns == "birthday" || ns == "display");
+          bool isBoolNs = (ns == "holiday" || ns == "display");
           valStr = isBoolNs ? (v ? "true" : "false") : String(v);
         }
         else if (info.type == NVS_TYPE_I32)
@@ -705,7 +684,6 @@ void handleScreenBmp()
   gScreenCaptureBusy = false;
 }
 
-
 bool setupOTA()
 {
   bool mdnsOk = MDNS.begin(otaHostname);
@@ -754,11 +732,7 @@ bool setupOTA()
       chipTempC = 0.0f;
 
     int brightnessPct = (int)roundf(((255.0f - (float)currentBacklightLevel) / 255.0f) * 100.0f);
-    String screenMode = "Active (" + String(brightnessPct) + "%)";
-    if (inScreenSaver)
-      screenMode = "Crab Screensaver";
-    else if (inDimClockMode)
-      screenMode = "Dim Clock Only";
+    String screenMode = inDimClockMode ? "Dim Clock Only" : ("Active (" + String(brightnessPct) + "%)");
 
     String lastTouchStr = (gLastTouchX >= 0)
                               ? (String(gLastTouchX) + "," + String(gLastTouchY) + "," + String(gLastTouchZ))
@@ -808,10 +782,9 @@ bool setupOTA()
       }
     }
 
-    char dateBuf[16], timeBuf[16], bdayBuf[16];
+    char dateBuf[16], timeBuf[16];
     snprintf(dateBuf, sizeof(dateBuf), "%04d-%02d-%02d", atoi(gYear), atoi(gMonth), atoi(gDay));
     snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", atoi(gHour), atoi(gMins));
-    snprintf(bdayBuf, sizeof(bdayBuf), "%04d-%02d-%02d", atoi(gYear), gBdayMonth, gBdayDay);
 
     String safeHome = String(gHomeWhere);
     safeHome.replace("\\", "\\\\");
@@ -869,30 +842,15 @@ bool setupOTA()
     json += "\"where\":\"" + safeWhere + "\",";
     json += "\"date\":\"" + String(dateBuf) + "\",";
     json += "\"time\":\"" + String(timeBuf) + "\",";
-    json += "\"bday\":\"" + String(bdayBuf) + "\",";
-    json += "\"ssaver\":" + String(gScreensaverEnabled ? "true" : "false") + ",";
     json += "\"dim\":" + String(gDimmerEnabled ? "true" : "false") + ",";
     json += "\"wxen\":" + String(gWeatherEnabled ? "true" : "false") + ",";
     json += "\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") + ",";
-    json += "\"bdayen\":" + String(gBirthdayEnabled ? "true" : "false") + ",";
     json += "\"rainpct\":" + String(gRainAsPercent ? "true" : "false") + ",";
     json += "\"sound\":" + String(gSoundEnabled ? "true" : "false") + ",";
     json += "\"nvsEntries\":" + buildNvsJson();
     json += "}";
 
     otaServer.send(200, "application/json", json); });
-
-
-  otaServer.on("/testbday", HTTP_POST, []()
-               {
-    triggerTestBirthday = true;
-    otaServer.send(200, "text/plain", "Birthday celebration triggered!"); });
-
-  otaServer.on("/testssaver", HTTP_POST, []()
-               {
-    triggerTestScreensaver = true;
-    otaServer.send(200, "text/plain", "Screensaver triggered!"); });
-
   otaServer.on("/openiss", HTTP_POST, []()
                {
     triggerOpenIssFromWeb = true;
@@ -927,11 +885,11 @@ bool setupOTA()
       otaServer.send(400, "text/plain", "Missing url");
     } });
 
-    otaServer.on("/resetnvs", HTTP_POST, []()
+  otaServer.on("/resetnvs", HTTP_POST, []()
                {
     String ns = otaServer.arg("ns");
     ns.trim();
-    if (ns != "holiday" && ns != "location" && ns != "birthday" &&
+    if (ns != "holiday" && ns != "location" &&
         ns != "display" && ns != "touch" && ns != "geocode" && ns != "wifi_networks")
     {
       otaServer.send(400, "text/plain", "Invalid NVS category");
@@ -962,7 +920,6 @@ bool setupOTA()
     String where = otaServer.arg("where");
     String dateStr = otaServer.arg("date");
     String timeStr = otaServer.arg("time");
-    String bdayStr = otaServer.arg("bday");
 
     if (dateStr.length() < 10 || timeStr.length() < 5)
     {
@@ -982,35 +939,14 @@ bool setupOTA()
       return;
     }
 
-    gScreensaverEnabled = otaServer.hasArg("ssaver") || otaServer.hasArg("screensaver");
     gDimmerEnabled = otaServer.hasArg("dim");
     gIslandPlusOne = otaServer.hasArg("isl1h");
-    gBirthdayEnabled = otaServer.hasArg("bdayen") || otaServer.hasArg("birthday.celebrate");
-
-    if (bdayStr.length() >= 10)
-    {
-      int bm = bdayStr.substring(5, 7).toInt();
-      int bd = bdayStr.substring(8, 10).toInt();
-      if (bm >= 1 && bm <= 12 && bd >= 1 && bd <= 31)
-      {
-        gBdayMonth = bm;
-        gBdayDay = bd;
-      }
-    }
 
     prefs.begin("location", false);
     prefs.putString("home_city", String(gHomeWhere));
     prefs.end();
 
-    prefs.begin("birthday", false);
-    prefs.putBool("enabled", gBirthdayEnabled);
-    prefs.putInt("month", gBdayMonth);
-    prefs.putInt("day", gBdayDay);
-    prefs.putInt("celebrated_year", -1);
-    prefs.end();
-
     prefs.begin("display", false);
-    prefs.putBool("screensaver", gScreensaverEnabled);
     prefs.putBool("auto_dim", gDimmerEnabled);
     prefs.end();
 
@@ -1180,192 +1116,6 @@ void drawSettingsGearIcon(TFT_eSprite &spr, int cx, int cy, uint16_t col)
   spr.drawCircle(cx, cy, 3, 0x7BEF);
 }
 
-struct tm getActiveLocalTm(time_t rawLocal)
-{
-  struct tm resTm;
-  if (hasDestUtcOffset)
-  {
-    time_t destEpoch = rawLocal + getEffectiveDestOffsetSec();
-    gmtime_r(&destEpoch, &resTm);
-  }
-  else
-  {
-    localtime_r(&rawLocal, &resTm);
-  }
-  return resTm;
-}
-
-bool isBirthdayToday(time_t rawLocal)
-{
-  if (!gBirthdayEnabled)
-    return false;
-
-  struct tm localTm = getActiveLocalTm(rawLocal);
-  return ((localTm.tm_mon + 1) == gBdayMonth) && (localTm.tm_mday == gBdayDay);
-}
-
-void playBirthdayTune()
-{
-  if (!gSoundEnabled)
-    return;
-
-  const int notes[] = {
-      262, 262, 294, 262, 349, 330,
-      262, 262, 294, 262, 392, 349,
-      262, 262, 523, 440, 349, 330, 294,
-      466, 466, 440, 349, 392, 349};
-  const int durs[] = {
-      180, 120, 300, 300, 300, 550,
-      180, 120, 300, 300, 300, 550,
-      180, 120, 300, 300, 300, 300, 500,
-      180, 120, 300, 300, 300, 600};
-
-  const int count = sizeof(notes) / sizeof(notes[0]);
-  for (int i = 0; i < count; i++)
-  {
-    tone(AZTOUCH_BEEPER, notes[i], durs[i]);
-    delay(durs[i] + 35);
-  }
-  noTone(AZTOUCH_BEEPER);
-}
-
-void drawBirthdayPopupCard()
-{
-  const int16_t popW = 288;
-  const int16_t popH = 172;
-  const int16_t popX = (SCREEN_W - popW) / 2;
-  const int16_t popY = 34;
-
-  // Deep midnight-navy card with double gold & magenta festive border
-  tft.fillRoundRect(popX, popY, popW, popH, 12, TFT_NAVY);
-  tft.drawRoundRect(popX, popY, popW, popH, 12, TFT_GOLD);
-  tft.drawRoundRect(popX + 2, popY + 2, popW - 4, popH - 4, 10, TFT_MAGENTA);
-
-  // Decorative confetti & sparkles around the edges (keeping the centre text zone clear)
-  const uint16_t confettiCols[] = {TFT_GOLD, TFT_MAGENTA, TFT_CYAN, TFT_GREEN, TFT_ORANGE, TFT_YELLOW};
-  for (int i = 0; i < 34; i++)
-  {
-    int cx = popX + 12 + ((i * 61) % (popW - 24));
-    int cy = popY + 10 + ((i * 43) % (popH - 20));
-
-    // Skip the central text zone so lettering stays crisp
-    if (cx > popX + 48 && cx < popX + popW - 48 && cy > popY + 66 && cy < popY + 144)
-      continue;
-
-    uint16_t col = confettiCols[i % 6];
-    if (i % 3 == 0)
-    {
-      // Tiny diamond / streamer
-      tft.fillRect(cx, cy, 4, 2, col);
-    }
-    else if (i % 3 == 1)
-    {
-      // 4-point sparkle
-      tft.drawPixel(cx, cy, TFT_WHITE);
-      tft.drawLine(cx - 2, cy, cx + 2, cy, col);
-      tft.drawLine(cx, cy - 2, cx, cy + 2, col);
-    }
-    else
-    {
-      tft.fillCircle(cx, cy, 2, col);
-    }
-  }
-
-  // Left & Right Glossy Balloons with knots and wavy strings
-  const int bx[] = {popX + 46, popX + popW - 46};
-  const int by[] = {popY + 34, popY + 34};
-  const uint16_t bCol[] = {TFT_RED, TFT_CYAN};
-
-  for (int i = 0; i < 2; i++)
-  {
-    int x = bx[i];
-    int y = by[i];
-
-    // Balloon body & subtle border
-    tft.fillCircle(x, y, 16, bCol[i]);
-    tft.drawCircle(x, y, 16, TFT_WHITE);
-
-    // Glossy shine highlight on upper-left of balloon
-    tft.fillCircle(x - 5, y - 6, 3, TFT_WHITE);
-
-    // Balloon knot triangle
-    tft.fillTriangle(x - 3, y + 16, x + 3, y + 16, x, y + 20, bCol[i]);
-
-    // Gentle S-curve string
-    tft.drawLine(x, y + 20, x - 3, y + 28, TFT_SILVER);
-    tft.drawLine(x - 3, y + 28, x + 2, y + 36, TFT_SILVER);
-    tft.drawLine(x + 2, y + 36, x - 1, y + 44, TFT_SILVER);
-  }
-
-  // Centre Birthday Cake & Lit Candle (between the two balloons)
-  int cakeCx = popX + (popW / 2);
-  int cakeBaseY = popY + 58;
-
-  // Cake plate
-  tft.fillRoundRect(cakeCx - 32, cakeBaseY, 64, 4, 2, TFT_SILVER);
-
-  // Bottom tier (strawberry pink/magenta with white icing trim)
-  tft.fillRoundRect(cakeCx - 26, cakeBaseY - 14, 52, 14, 3, TFT_MAGENTA);
-  tft.fillRect(cakeCx - 26, cakeBaseY - 14, 52, 4, TFT_WHITE);
-
-  // Top tier (golden sponge with cyan icing trim)
-  tft.fillRoundRect(cakeCx - 18, cakeBaseY - 26, 36, 12, 3, TFT_ORANGE);
-  tft.fillRect(cakeCx - 18, cakeBaseY - 26, 36, 3, TFT_CYAN);
-
-  // Candle & glowing flame
-  tft.fillRect(cakeCx - 2, cakeBaseY - 38, 4, 12, TFT_WHITE);
-  tft.drawFastHLine(cakeCx - 2, cakeBaseY - 34, 4, TFT_RED);
-  tft.drawFastHLine(cakeCx - 2, cakeBaseY - 30, 4, TFT_RED);
-
-  // Outer orange glow + inner bright yellow flame
-  tft.fillCircle(cakeCx, cakeBaseY - 43, 4, TFT_ORANGE);
-  tft.fillTriangle(cakeCx - 3, cakeBaseY - 42, cakeCx + 3, cakeBaseY - 42, cakeCx, cakeBaseY - 50, TFT_YELLOW);
-  tft.fillCircle(cakeCx, cakeBaseY - 43, 2, TFT_WHITE);
-
-  // Bold Celebration Text with subtle drop shadow
-  tft.setFreeFont(nullptr);
-  tft.setTextDatum(MC_DATUM);
-
-  tft.setTextColor(TFT_BLACK, TFT_NAVY);
-  tft.drawString("HAPPY", cakeCx + 2, popY + 86, 4);
-  tft.setTextColor(TFT_GOLD, TFT_NAVY);
-  tft.drawString("HAPPY", cakeCx, popY + 84, 4);
-
-  tft.setTextColor(TFT_BLACK, TFT_NAVY);
-  tft.drawString("BIRTHDAY!", cakeCx + 2, popY + 118, 4);
-  tft.setTextColor(TFT_WHITE, TFT_NAVY);
-  tft.drawString("BIRTHDAY!", cakeCx, popY + 116, 4);
-
-  // Subtle footer hint
-  tft.setTextColor(TFT_LIGHTGREY, TFT_NAVY);
-  tft.drawString("Tap anywhere to close", cakeCx, popY + popH - 13, 1);
-  tft.setTextDatum(TL_DATUM);
-}
-
-void triggerBirthdayCelebration(bool playSound)
-{
-  isWeatherPopupOpen = false;
-  isBirthdayPopupOpen = true;
-  birthdayPopupOpenedMs = millis();
-  drawBirthdayPopupCard();
-  if (playSound)
-  {
-    playBirthdayTune();
-  }
-}
-
-void closeBirthdayCelebration(bool isArrived)
-{
-  if (!isBirthdayPopupOpen)
-    return;
-
-  isBirthdayPopupOpen = false;
-  tft.fillScreen(TFT_BLACK);
-  displaySSIDAndWhen();
-  drawStaticBackgroundImage();
-  drawWhere(isArrived);
-  drawWeatherBadge();
-}
 
 void displayCurrentTimeSprite(time_t rawLocal)
 {
@@ -1415,14 +1165,6 @@ void displayCurrentTimeSprite(time_t rawLocal)
     topTimeSprite.drawString(f1Bar, x + 1, midY + 1, 2);
     topTimeSprite.setTextColor(TFT_GOLD);
     topTimeSprite.drawString(f1Bar, x, midY, 2);
-  }
-  // On your birthday, alternate "HAPPY BIRTHDAY!" every 4 seconds with the status line
-  else if (isBirthdayToday(rawLocal) && ((rawLocal / 4) % 2 == 1))
-  {
-    topTimeSprite.setTextColor(TFT_NAVY);
-    topTimeSprite.drawString("HAPPY BIRTHDAY!", x + 1, midY + 1, 2);
-    topTimeSprite.setTextColor(TFT_GOLD);
-    topTimeSprite.drawString("HAPPY BIRTHDAY!", x, midY, 2);
   }
   else
   {
@@ -1896,7 +1638,6 @@ bool isValidDateTime(int hour, int mins, int day, int month, int year)
     return false;
   return true;
 }
-
 void readPreferences()
 {
   // 1. Holiday Destination & Departure Date/Time
@@ -1947,27 +1688,8 @@ void readPreferences()
   }
   prefs.end();
 
-  // 3. Birthday Celebration (all keys <= 15 chars)
-  prefs.begin("birthday", false);
-  if (!prefs.isKey("enabled"))
-    prefs.putBool("enabled", false);
-  if (!prefs.isKey("month"))
-    prefs.putInt("month", 1);
-  if (!prefs.isKey("day"))
-    prefs.putInt("day", 1);
-  if (!prefs.isKey("celebrated_year"))
-    prefs.putInt("celebrated_year", -1);
-
-  gBirthdayEnabled = prefs.getBool("enabled", false);
-  gBdayMonth = prefs.getInt("month", 1);
-  gBdayDay = prefs.getInt("day", 1);
-  gLastCelebratedBdayYear = prefs.getInt("celebrated_year", -1);
-  prefs.end();
-
-  // 4. Display, Weather, Audio & App Mode (all keys <= 15 chars)
+  // 3. Display, Weather, Audio & App Mode
   prefs.begin("display", false);
-  if (!prefs.isKey("screensaver"))
-    prefs.putBool("screensaver", true);
   if (!prefs.isKey("auto_dim"))
     prefs.putBool("auto_dim", true);
   if (!prefs.isKey("weather_enabled"))
@@ -1979,7 +1701,6 @@ void readPreferences()
   if (!prefs.isKey("formula1_mode"))
     prefs.putBool("formula1_mode", false);
 
-  gScreensaverEnabled = prefs.getBool("screensaver", true);
   gDimmerEnabled = prefs.getBool("auto_dim", true);
   gWeatherEnabled = prefs.getBool("weather_enabled", true);
   gRainAsPercent = prefs.getBool("rain_as_percent", false);
@@ -1987,7 +1708,7 @@ void readPreferences()
   gF1ModeEnabled = prefs.getBool("formula1_mode", false);
   prefs.end();
 
-  // 5. Touchscreen Calibration
+  // 4. Touchscreen Calibration
   prefs.begin("touch", true);
   gTouchMinX = (int16_t)prefs.getInt("min_x", DEFAULT_TOUCH_MIN_X);
   gTouchMaxX = (int16_t)prefs.getInt("max_x", DEFAULT_TOUCH_MAX_X);
@@ -2560,16 +2281,6 @@ void displaySSIDAndWhen()
   displayCurrentTimeSprite(time(nullptr));
 }
 
-void wakeFromScreenSaver(bool isArrived)
-{
-  inScreenSaver = false;
-  releaseCrabSprite();
-  tft.fillScreen(TFT_BLACK);
-  displaySSIDAndWhen();
-  drawStaticBackgroundImage();
-  drawWhere(isArrived);
-  drawWeatherBadge();
-}
 
 // ============================================================================
 // Automatic Nighttime Backlight Dimming (Smooth 30s PWM Fade)
@@ -2626,16 +2337,6 @@ void updateAutoBacklight(bool isArrived)
   unsigned long now = millis();
   unsigned long sinceTouch = now - lastBacklightBoostMs;
 
-  if (inScreenSaver)
-  {
-    if (currentBacklightLevel != BL_BRIGHT_NIGHT)
-    {
-      currentBacklightLevel = BL_BRIGHT_NIGHT;
-      ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel);
-    }
-    return;
-  }
-
   if (sinceTouch < BL_BOOST_MS)
   {
     if (inDimClockMode)
@@ -2671,7 +2372,7 @@ void updateAutoBacklight(bool isArrived)
       ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel);
     }
 
-    if (!inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen &&
+    if (!inDimClockMode && !isWeatherPopupOpen &&
         sinceTouch >= (BL_BOOST_MS + BL_FADE_MS + BL_CLOCK_ONLY_DELAY_MS))
     {
       inDimClockMode = true;
@@ -3492,14 +3193,7 @@ constexpr unsigned long CLOCK_MODE_PILL_MS = 2500UL;
 
 void restoreClockModePillBackground()
 {
-  if (inScreenSaver)
-  {
-    // Restore the twilight strip below the night-sky LED clock (y = 70..95)
-    tft.fillRect(0, 70, SCREEN_W, 12, 0x0085);
-    tft.fillRect(0, 82, SCREEN_W, 8, 0x0108);
-    tft.fillRect(0, 90, SCREEN_W, 6, 0x018B);
-  }
-  else if (inDimClockMode)
+  if (inDimClockMode)
   {
     tft.fillRect(0, 148, SCREEN_W, 24, TFT_BLACK);
   }
@@ -3550,9 +3244,9 @@ void showClockModePill(bool isArrived)
     label = "Countdown";
   }
 
-  int16_t stripY = inScreenSaver ? 70 : (inDimClockMode ? 148 : 218);
-  int16_t stripH = inScreenSaver ? 26 : (inDimClockMode ? 24 : (SCREEN_H - stripY));
-  int16_t pillY  = inScreenSaver ? 4  : (inDimClockMode ? 3  : 2);
+  int16_t stripY = inDimClockMode ? 148 : 218;
+  int16_t stripH = inDimClockMode ? 24 : (SCREEN_H - stripY);
+  int16_t pillY  = inDimClockMode ? 3  : 2;
   int16_t pillH  = 20;
 
   // 1. Prepare 16-bit background strip matching the active screen mode
@@ -3561,13 +3255,7 @@ void showClockModePill(bool isArrived)
   if (bgSpr.createSprite(SCREEN_W, stripH) == nullptr)
     return;
 
-  if (inScreenSaver)
-  {
-    bgSpr.fillRect(0, 0, SCREEN_W, 12, 0x0085);
-    bgSpr.fillRect(0, 12, SCREEN_W, 8, 0x0108);
-    bgSpr.fillRect(0, 20, SCREEN_W, 6, 0x018B);
-  }
-  else if (inDimClockMode)
+  if (inDimClockMode)
   {
     bgSpr.fillSprite(TFT_BLACK);
   }
@@ -3931,7 +3619,7 @@ void runTouchCalibration()
 void purgeLegacyNvsNamespaces()
 {
   auto isProtectedNamespace = [](const String &ns) -> bool {
-    return (ns == "holiday" || ns == "location" || ns == "birthday" ||
+    return (ns == "holiday" || ns == "location" ||
             ns == "display" || ns == "touch" || ns == "geocode" ||
             ns == "wifi_networks" ||
             ns == "nvs.net80211" || ns == "phy" || ns == "dhcp_state");
@@ -3971,6 +3659,7 @@ void purgeLegacyNvsNamespaces()
     }
   }
 }
+
 
 
 // ============================================================================
@@ -4222,7 +3911,6 @@ void setup()
   Serial.printf("=== SETUP COMPLETE (FW v%s) ===\n", FW_VERSION);
 }
 
-
 void loop()
 {
   static time_t lastRenderedSec = 0;
@@ -4290,7 +3978,7 @@ void loop()
 
   if (isClockModePillVisible && (millis() - clockModePillShownMs >= CLOCK_MODE_PILL_MS))
   {
-    if (!gF1ModeEnabled && !isWeatherPopupOpen && !isBirthdayPopupOpen)
+    if (!gF1ModeEnabled && !isWeatherPopupOpen)
     {
       hideClockModePill();
     }
@@ -4302,7 +3990,7 @@ void loop()
 
   if (isForecastPillVisible && (millis() - forecastPillShownMs >= 2500UL))
   {
-    if (!gF1ModeEnabled && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen)
+    if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen)
     {
       hideForecastPill();
     }
@@ -4312,46 +4000,12 @@ void loop()
     }
   }
 
-  if (triggerTestBirthday)
-  {
-    triggerTestBirthday = false;
-    isClockModePillVisible = false;
-    isForecastPillVisible = false;
-    lastInteractionMillis = millis();
-    lastBacklightBoostMs = millis();
-    if (inScreenSaver)
-      wakeFromScreenSaver(isArrived);
-    if (inDimClockMode)
-      wakeFromDimClockMode(isArrived);
-    updateAutoBacklight(isArrived);
-    triggerBirthdayCelebration(true);
-    lastRenderedSec = 0;
-  }
-
-  if (triggerTestScreensaver)
-  {
-    triggerTestScreensaver = false;
-    isClockModePillVisible = false;
-    isForecastPillVisible = false;
-    isWeatherPopupOpen = false;
-    isBirthdayPopupOpen = false;
-    inDimClockMode = false;
-    inScreenSaver = true;
-    updateScreenSaverEyes(true);
-    lastRenderedSec = 0;
-    yield();
-    return;
-  }
-
   if (triggerOpenIssFromWeb)
   {
     triggerOpenIssFromWeb = false;
     isClockModePillVisible = false;
     isForecastPillVisible = false;
     isWeatherPopupOpen = false;
-    isBirthdayPopupOpen = false;
-    if (inScreenSaver)
-      wakeFromScreenSaver(isArrived);
     if (inDimClockMode)
       wakeFromDimClockMode(isArrived);
     updateAutoBacklight(isArrived);
@@ -4380,9 +4034,6 @@ void loop()
     isClockModePillVisible = false;
     isForecastPillVisible = false;
     isWeatherPopupOpen = false;
-    isBirthdayPopupOpen = false;
-    if (inScreenSaver)
-      wakeFromScreenSaver(isArrived);
     if (inDimClockMode)
       wakeFromDimClockMode(isArrived);
     updateAutoBacklight(isArrived);
@@ -4412,33 +4063,6 @@ void loop()
     triggerCloudOTAFromWeb(url);
   }
 
-  if (!gF1ModeEnabled && gBirthdayEnabled && isBirthdayToday(rawlocal))
-  {
-    struct tm localTm = getActiveLocalTm(rawlocal);
-    int curYear = localTm.tm_year + 1900;
-    bool pastMorningWake = (localTm.tm_hour > 8) || (localTm.tm_hour == 8 && localTm.tm_min >= 30);
-
-    if (pastMorningWake && gLastCelebratedBdayYear != curYear)
-    {
-      gLastCelebratedBdayYear = curYear;
-      prefs.begin("birthday", false);
-      prefs.putInt("celebrated_year", curYear);
-      prefs.end();
-
-      isClockModePillVisible = false;
-      isForecastPillVisible = false;
-      lastInteractionMillis = millis();
-      lastBacklightBoostMs = millis();
-      if (inScreenSaver)
-        wakeFromScreenSaver(isArrived);
-      if (inDimClockMode)
-        wakeFromDimClockMode(isArrived);
-      updateAutoBacklight(isArrived);
-      triggerBirthdayCelebration(true);
-      lastRenderedSec = 0;
-    }
-  }
-
   updateAutoBacklight(isArrived);
   // Background F1 schedule refresh when F1 Mode is enabled
   if (gF1ModeEnabled)
@@ -4456,7 +4080,7 @@ void loop()
     if (f1ReadyToDraw)
     {
       f1ReadyToDraw = false;
-      if (!inScreenSaver && !inDimClockMode)
+      if (!inDimClockMode)
       {
         drawF1MainStatic();
         lastRenderedSec = 0;
@@ -4465,7 +4089,7 @@ void loop()
   }
   else if (lastF1ModeState)
   {
-    if (!inScreenSaver && !inDimClockMode)
+    if (!inDimClockMode)
     {
       tft.fillScreen(TFT_BLACK);
       displaySSIDAndWhen();
@@ -4488,44 +4112,9 @@ void loop()
   if (weatherReadyToDraw)
   {
     weatherReadyToDraw = false;
-    if (!gF1ModeEnabled && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen)
+    if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen)
     {
       drawWeatherBadge();
-    }
-  }
-
-  if (inScreenSaver)
-  {
-    if (freshTap)
-    {
-      if (ty <= 78)
-      {
-        cycleCountdownClockMode(isArrived);
-        lastRenderedSec = 0;
-      }
-      else if (handleScreenSaverTap())
-      {
-        isClockModePillVisible = false;
-        isForecastPillVisible = false;
-        playBeep(1047, 50);
-        wakeFromScreenSaver(isArrived);
-        if (gF1ModeEnabled)
-          drawF1MainStatic();
-        lastRenderedSec = 0;
-      }
-      else
-      {
-        playBeep(520, 45);
-        delay(50);
-        playBeep(330, 70);
-        updateScreenSaverEyes(false);
-        yield();
-        return;
-      }
-    }
-    else
-    {
-      updateScreenSaverEyes(false);
     }
   }
 
@@ -4540,23 +4129,13 @@ void loop()
     freshTap = false;
   }
 
-  if (isBirthdayPopupOpen)
-  {
-    if (freshTap || (millis() - birthdayPopupOpenedMs >= 20000UL))
-    {
-      closeBirthdayCelebration(isArrived);
-      lastRenderedSec = 0;
-      freshTap = false;
-    }
-  }
-
   if (isWeatherPopupOpen && (millis() - weatherPopupOpenedMs >= 15000UL))
   {
     closeWeatherDetailPopup(isArrived);
     lastRenderedSec = 0;
   }
 
-  if (freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen && ty <= 40)
+  if (freshTap && !inDimClockMode && !isWeatherPopupOpen && ty <= 40)
   {
     if (!gF1ModeEnabled && tx <= 36)
     {
@@ -4584,31 +4163,9 @@ void loop()
       lastRenderedSec = 0;
       return;
     }
-    else if (!gF1ModeEnabled && isBirthdayToday(rawlocal))
-    {
-      isClockModePillVisible = false;
-      isForecastPillVisible = false;
-      triggerBirthdayCelebration(true);
-      lastRenderedSec = 0;
-      freshTap = false;
-    }
   }
 
-  if (gScreensaverEnabled && !inScreenSaver && (millis() - lastInteractionMillis >= SCREENSAVER_TIMEOUT_MS))
-  {
-    isClockModePillVisible = false;
-    isForecastPillVisible = false;
-    isWeatherPopupOpen = false;
-    isBirthdayPopupOpen = false;
-    inDimClockMode = false;
-    inScreenSaver = true;
-    updateScreenSaverEyes(true);
-    lastRenderedSec = 0;
-    yield();
-    return;
-  }
-
-  if (freshTap && !inScreenSaver && !inDimClockMode && !isBirthdayPopupOpen)
+  if (freshTap && !inDimClockMode)
   {
     if (gF1ModeEnabled && ty >= 172 && ty <= 236)
     {
@@ -4655,7 +4212,7 @@ void loop()
     }
   }
 
-  if (!gF1ModeEnabled && freshTap && !inScreenSaver && !inDimClockMode && !isWeatherPopupOpen && !isBirthdayPopupOpen &&
+  if (!gF1ModeEnabled && freshTap && !inDimClockMode && !isWeatherPopupOpen &&
       ty >= COUNTDOWN_Y && ty <= (COUNTDOWN_Y + COUNTDOWN_H))
   {
     cycleCountdownClockMode(isArrived);
@@ -4677,11 +4234,8 @@ void loop()
         isClockModePillVisible = false;
         isForecastPillVisible = false;
         isWeatherPopupOpen = false;
-        isBirthdayPopupOpen = false;
         if (inDimClockMode)
           wakeFromDimClockMode(true);
-        else if (inScreenSaver)
-          wakeFromScreenSaver(true);
         else
         {
           drawWhere(true);
@@ -4697,23 +4251,16 @@ void loop()
     int diffMins = (totalSecs % 3600) / 60;
     int remSecs = totalSecs % 60;
 
-    if (gF1ModeEnabled && !inScreenSaver && !inDimClockMode)
+    if (gF1ModeEnabled && !inDimClockMode)
     {
       drawF1MainCountdown(diffDays, diffHours, diffMins, remSecs, blinkState, rawlocal);
     }
-    else if (!isWeatherPopupOpen && !isBirthdayPopupOpen)
+    else if (!isWeatherPopupOpen)
     {
-      if (inScreenSaver)
-      {
-        drawScreenSaverClock(diffDays, diffHours, diffMins, remSecs, blinkState, isArrived, rawlocal, getScreenSaverDriftOffset());
-      }
-      else
-      {
-        drawCountdownLeft(diffDays, diffHours, diffMins, remSecs, blinkState, isArrived, rawlocal);
-      }
+      drawCountdownLeft(diffDays, diffHours, diffMins, remSecs, blinkState, isArrived, rawlocal);
     }
 
-    if (!gF1ModeEnabled && !inDimClockMode && !inScreenSaver)
+    if (!gF1ModeEnabled && !inDimClockMode)
     {
       displayCurrentTimeSprite(rawlocal);
     }

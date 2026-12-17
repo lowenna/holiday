@@ -36,9 +36,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     .danger-btn:hover { background: #b71c1c; }
     .mini-reset { width: auto; margin: 0; padding: 4px 10px; font-size: 11px; background: #c62828; border-radius: 6px; }
     .mini-reset:hover { background: #b71c1c; }
-    .test-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .test-btn { margin-top: 0; padding: 10px 8px; font-size: 13px; font-weight: 600; line-height: 1.25; }
-    .test-btn:hover { filter: brightness(0.9); }
     .ota-btn { background: #37474f; }
     .ota-btn:hover { background: #455a64; }
     input[type=file] {
@@ -54,7 +51,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     }
     #progWrap { display: none; margin-top: 14px; background: #2c2c2e; border-radius: 8px; overflow: hidden; height: 22px; }
     #progBar { width: 0%; height: 100%; background: #00acc1; transition: width 0.2s; }
-    #otaStatus, #testStatus { font-size: 12px; color: #aaa; margin-top: 8px; text-align: center; min-height: 16px; }
+    #otaStatus { font-size: 12px; color: #aaa; margin-top: 8px; text-align: center; min-height: 16px; }
     .info-row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #2c2c2e; font-size: 13px; }
     .info-row:last-child { border-bottom: none; }
     .info-k { color: #aaa; }
@@ -97,42 +94,19 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
       <div class="card">
         <h2>You</h2>
-        <div class="row-2" style="margin-top:0">
-          <div>
-            <label class="field">Home City</label>
-            <input type="text" id="fHomeWhere" name="homewhere" maxlength="20" required>
-          </div>
-          <div>
-            <label class="field">Birthday</label>
-            <input type="date" id="fBday" name="bday">
-          </div>
-        </div>
+        <label class="field" style="margin-top:0">Home City</label>
+        <input type="text" id="fHomeWhere" name="homewhere" maxlength="20" required>
       </div>
 
       <div class="card">
         <h2>Options</h2>
-        <div class="grid">
-          <label class="chk"><input type="checkbox" id="cSsaver" name="screensaver" value="1">Screensaver</label>
-          <label class="chk"><input type="checkbox" id="cDim" name="dim" value="1">Auto-Dim</label>
-          <label class="chk"><input type="checkbox" id="cBdayen" name="birthday.celebrate" value="1">Birthday</label>
-        </div>
+        <label class="chk"><input type="checkbox" id="cDim" name="dim" value="1">Auto-Dim</label>
       </div>
 
       <div class="card save-card">
         <button type="submit" class="save-btn">Save &amp; Restart</button>
       </div>
     </form>
-
-    <div class="card">
-      <h2>Test &amp; Live Views</h2>
-      <div class="test-grid">
-        <button type="button" class="test-btn" id="testBdayBtn" style="background:#6a1b9a;">Preview Birthday</button>
-        <button type="button" class="test-btn" id="testSsaverBtn" style="background:#00695c;">Preview Screensaver</button>
-        <button type="button" class="test-btn" id="openIssBtn" style="background:#0277bd;">Live ISS Tracker</button>
-        <button type="button" class="test-btn" id="openPlanetsBtn" style="background:#4527a0;">Planets &amp; Moon</button>
-      </div>
-      <div id="testStatus"></div>
-    </div>
   </div>
 
   <div id="screenTab" class="tab-panel">
@@ -233,7 +207,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     }
 
     function resetAllUserNvs(btn) {
-      if (!confirm('Erase ALL user settings (Holiday, Location, Birthday, Display, Touch, Geocode, Wi-Fi) and reboot into setup?')) return;
+      if (!confirm('Erase ALL user settings (Holiday, Location, Display, Touch, Geocode, Wi-Fi) and reboot into setup?')) return;
       btn.disabled = true;
       btn.textContent = 'Erasing All Settings...';
       fetch('/resetall', { method: 'POST' })
@@ -275,11 +249,10 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       }
     }
 
-    function buildCategorizedNvsHtml(entries) {
+    function buildCategorizedNvsHtml(entries, keepSysOpen) {
       const cats = [
         { ns: 'holiday',       title: 'Holiday Destination & Date' },
         { ns: 'location',      title: 'Home Location' },
-        { ns: 'birthday',      title: 'Birthday Celebration' },
         { ns: 'display',       title: 'Display, Audio & Mode' },
         { ns: 'touch',         title: 'Touchscreen Calibration' },
         { ns: 'geocode',       title: 'Cached Map Coordinates' },
@@ -308,7 +281,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       const sysItems = entries.filter(function(e) { return knownNs.indexOf(e.ns) === -1; })
                               .sort(function(a, b) { return (a.ns + '/' + a.k).localeCompare(b.ns + '/' + b.k); });
       if (sysItems.length > 0) {
-        html += '<details style="margin:10px 0;"><summary style="cursor:pointer;font-size:12px;color:#aaa;padding:6px 0;">System &amp; Legacy Keys (' + sysItems.length + ')</summary>';
+        html += '<details id="sysDetails"' + (keepSysOpen ? ' open' : '') + ' style="margin:10px 0;"><summary style="cursor:pointer;font-size:12px;color:#aaa;padding:6px 0;">System &amp; Legacy Keys (' + sysItems.length + ')</summary>';
         sysItems.forEach(function(e) {
           html += '<div class="info-row"><span class="info-k">' + e.ns + ' / ' + e.k + '</span><span class="info-v">' + e.v + '</span></div>';
         });
@@ -319,6 +292,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     }
     function loadSysInfo(silent) {
       const box = document.getElementById('infoContent');
+      const wasSysOpen = !!(document.getElementById('sysDetails') && document.getElementById('sysDetails').open);
       if (!silent) {
         box.innerHTML = '<div style="text-align:center;padding:16px;color:#aaa;">Loading ESP32 diagnostics...</div>';
       }
@@ -335,11 +309,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('fWhere').value = d.where || "";
             document.getElementById('fDate').value = d.date || "";
             document.getElementById('fTime').value = d.time || "";
-            document.getElementById('fBday').value = d.bday || "";
             document.getElementById('cIsl1h').checked = !!d.isl1h;
-            document.getElementById('cSsaver').checked = !!d.ssaver;
             document.getElementById('cDim').checked = !!d.dim;
-            document.getElementById('cBdayen').checked = !!d.bdayen;
           }
 
           pushHist(hist.cpu0, d.cpu0);
@@ -391,7 +362,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             '<div class="info-row"><span class="info-k">Last Reset</span><span class="info-v">' + rstTxt + '</span></div>' +
 
             '<h3>NVS Flash Storage (' + (d.nvsEntries ? d.nvsEntries.length : 0) + ' Keys)</h3>' +
-            buildCategorizedNvsHtml(d.nvsEntries || []) +
+            buildCategorizedNvsHtml(d.nvsEntries || [], wasSysOpen) +
 
             '<h3>Network &amp; Weather Sync</h3>' +
             '<div class="spark-box"><div class="spark-hdr"><span>Wi-Fi Signal (' + d.ssid + ')</span><b style="color:#ffd54f">' + d.rssi + ' dBm (Ch ' + d.channel + ')</b></div>' +
@@ -475,20 +446,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         .then(function() { ghStatus.textContent = 'Downloading & flashing on screen... Reloading in 15s.'; setTimeout(function() { location.reload(); }, 15000); })
         .catch(function() { ghStatus.textContent = 'Update triggered! Reloading in 15s...'; setTimeout(function() { location.reload(); }, 15000); });
     });
-
-    function triggerAction(url, pendingMsg) {
-      const st = document.getElementById('testStatus');
-      st.textContent = pendingMsg;
-      fetch(url, { method: 'POST' })
-        .then(function(r) { return r.text(); })
-        .then(function(txt) { st.textContent = txt; })
-        .catch(function() { st.textContent = 'Triggered!'; });
-    }
-
-    document.getElementById('testBdayBtn').addEventListener('click', function() { triggerAction('/testbday', 'Showing birthday preview on screen...'); });
-    document.getElementById('testSsaverBtn').addEventListener('click', function() { triggerAction('/testssaver', 'Starting hermit crab screensaver...'); });
-    document.getElementById('openIssBtn').addEventListener('click', function() { triggerAction('/openiss', 'Opening ISS Tracker on screen...'); });
-    document.getElementById('openPlanetsBtn').addEventListener('click', function() { triggerAction('/openplanets', 'Opening Planets & Moon on screen...'); });
 
     const fwInput = document.getElementById('fwFile'), statusEl = document.getElementById('otaStatus'), progWrap = document.getElementById('progWrap'), progBar = document.getElementById('progBar');
     document.getElementById('otaForm').addEventListener('submit', function(e) {
