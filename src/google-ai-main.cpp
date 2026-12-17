@@ -2953,9 +2953,9 @@ void openWebPortalScreen()
 
 void openInAppSetup()
 {
-  const int16_t mainW = 98;
-  const int16_t mainH = 54;
-  const int16_t mainGapX = 6;
+  const int16_t mainW = 149;
+  const int16_t mainH = 56;
+  const int16_t mainGapX = 8;
   const int16_t mainGapY = 6;
   const int16_t mainStartX = 7;
   const int16_t mainStartY = 34;
@@ -2989,21 +2989,30 @@ void openInAppSetup()
     tft.drawRoundRect(x, botY, togW, togH, 8, TOG_BORDER);
   };
 
+  auto drawTileLabel = [&](int16_t cx, int16_t yTop, const char *lbl, uint16_t col = TFT_WHITE) {
+    tft.setFreeFont(nullptr);
+    tft.setTextFont(2);
+    tft.setTextSize(1);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(col, TILE_BG);
+    tft.drawString(lbl, cx, yTop + 44, 2);
+  };
+
   auto drawRainTile = [&]() {
-    int16_t x = mainX(0), y = mainY(0), cy = y + mainH / 2;
+    int16_t x = mainX(0), y = mainY(0), cx = x + mainW / 2, cy = y + 20;
     bool on = gWeatherEnabled;
     drawMainFrame(0, 0);
 
-    int16_t dcx = on ? (x + 34) : (x + mainW / 2);
+    int16_t dcx = on ? (cx - 14) : cx;
     uint16_t dropCol  = on ? 0x5E7F : TFT_DARKGREY;
     uint16_t innerCol = on ? 0x1A68 : 0x2104;
     uint16_t shineCol = on ? TFT_WHITE : TFT_SILVER;
 
-    tft.fillCircle(dcx, cy + 4, 12, dropCol);
-    tft.fillTriangle(dcx - 12, cy + 2, dcx + 12, cy + 2, dcx, cy - 16, dropCol);
-    tft.fillCircle(dcx, cy + 4, 8, innerCol);
-    tft.fillTriangle(dcx - 8, cy + 2, dcx + 8, cy + 2, dcx, cy - 11, innerCol);
-    tft.drawLine(dcx - 6, cy + 1, dcx - 3, cy - 6, shineCol);
+    tft.fillCircle(dcx, cy + 3, 10, dropCol);
+    tft.fillTriangle(dcx - 10, cy + 1, dcx + 10, cy + 1, dcx, cy - 13, dropCol);
+    tft.fillCircle(dcx, cy + 3, 6, innerCol);
+    tft.fillTriangle(dcx - 6, cy + 1, dcx + 6, cy + 1, dcx, cy - 9, innerCol);
+    tft.drawLine(dcx - 5, cy, dcx - 2, cy - 5, shineCol);
 
     if (on)
     {
@@ -3012,92 +3021,81 @@ void openInAppSetup()
       tft.setTextSize(1);
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(TFT_WHITE, TILE_BG);
-      tft.drawString(gRainAsPercent ? "%" : "mm", x + 55, cy + 1, 2);
+      tft.drawString(gRainAsPercent ? "%" : "mm", dcx + 15, cy + 1, 2);
     }
-  };
 
-  auto drawF1Tile = [&]() {
-    int16_t x = mainX(1), y = mainY(0), cx = x + mainW / 2, cy = y + mainH / 2;
-    drawMainFrame(1, 0);
-
-    const uint16_t F1_RED = 0xE8E0;
-    tft.fillTriangle(cx - 34, cy + 10, cx - 21, cy - 10, cx - 26, cy + 10, F1_RED);
-    tft.fillTriangle(cx - 21, cy - 10, cx - 15, cy - 10, cx - 26, cy + 10, F1_RED);
-    tft.fillCircle(cx - 18, cy - 6, 4, F1_RED);
-    tft.fillRect(cx - 18, cy - 10, 32, 6, F1_RED);
-    tft.fillTriangle(cx + 14, cy - 10, cx + 20, cy - 10, cx + 14, cy - 4, F1_RED);
-
-    tft.fillTriangle(cx - 22, cy + 10, cx - 14, cy - 2, cx - 15, cy + 10, F1_RED);
-    tft.fillTriangle(cx - 14, cy - 2, cx - 9, cy - 2, cx - 15, cy + 10, F1_RED);
-    tft.fillCircle(cx - 11, cy + 1, 3, F1_RED);
-    tft.fillRect(cx - 11, cy - 2, 21, 5, F1_RED);
-    tft.fillTriangle(cx + 10, cy - 2, cx + 15, cy - 2, cx + 10, cy + 3, F1_RED);
-
-    tft.fillTriangle(cx + 12, cy + 10, cx + 23, cy - 10, cx + 31, cy - 10, F1_RED);
-    tft.fillTriangle(cx + 12, cy + 10, cx + 31, cy - 10, cx + 20, cy + 10, F1_RED);
-  };
-
-  auto drawSettingsGearOnly = [&]() {
-    int16_t cx = 290, cy = 53;
-    for (int a = 0; a < 8; a++)
-    {
-      float rad = a * 0.785398f;
-      int16_t gx = cx + (int16_t)roundf(cosf(rad) * 13.0f);
-      int16_t gy = cy + (int16_t)roundf(sinf(rad) * 13.0f);
-      tft.fillCircle(gx, gy, 3, TFT_SILVER);
-    }
-    tft.fillCircle(cx, cy, 11, TFT_SILVER);
-    tft.fillCircle(cx, cy, 4, BG_MAIN);
+    drawTileLabel(cx, y, "Rain", on ? TFT_WHITE : TFT_SILVER);
   };
 
   auto drawIssTile = [&]() {
-    int16_t x = mainX(0), y = mainY(1), cx = x + mainW / 2, cy = y + mainH / 2;
-    drawMainFrame(0, 1);
+    int16_t x = mainX(1), y = mainY(0), cx = x + mainW / 2, cy = y + 19;
+    drawMainFrame(1, 0);
 
     tft.drawFastHLine(cx - 34, cy, 68, TFT_SILVER);
     tft.drawFastHLine(cx - 34, cy - 1, 68, TFT_LIGHTGREY);
 
     auto drawSolarWing = [&](int16_t wx, int16_t wy) {
-      tft.fillRect(wx, wy, 17, 10, 0x1B9F);
-      tft.drawRect(wx, wy, 17, 10, 0x7E7F);
-      tft.drawFastVLine(wx + 5, wy, 10, 0x7E7F);
-      tft.drawFastVLine(wx + 11, wy, 10, 0x7E7F);
-      tft.drawFastHLine(wx, wy + 5, 17, 0x5E7F);
+      tft.fillRect(wx, wy, 17, 9, 0x1B9F);
+      tft.drawRect(wx, wy, 17, 9, 0x7E7F);
+      tft.drawFastVLine(wx + 5, wy, 9, 0x7E7F);
+      tft.drawFastVLine(wx + 11, wy, 9, 0x7E7F);
+      tft.drawFastHLine(wx, wy + 4, 17, 0x5E7F);
     };
 
-    drawSolarWing(cx - 33, cy - 14);
-    drawSolarWing(cx - 33, cy + 4);
-    drawSolarWing(cx + 16, cy - 14);
-    drawSolarWing(cx + 16, cy + 4);
+    drawSolarWing(cx - 33, cy - 12);
+    drawSolarWing(cx - 33, cy + 3);
+    drawSolarWing(cx + 16, cy - 12);
+    drawSolarWing(cx + 16, cy + 3);
 
     tft.fillRoundRect(cx - 11, cy - 5, 22, 10, 3, TFT_WHITE);
     tft.fillRect(cx - 4, cy - 6, 8, 12, TFT_GOLD);
-    tft.fillRect(cx - 3, cy - 11, 6, 5, TFT_SILVER);
-    tft.fillRect(cx - 3, cy + 6, 6, 5, TFT_SILVER);
-    tft.drawFastHLine(cx - 6, cy - 9, 12, TFT_WHITE);
-    tft.drawFastHLine(cx - 6, cy + 9, 12, TFT_WHITE);
+    tft.fillRect(cx - 3, cy - 10, 6, 4, TFT_SILVER);
+    tft.fillRect(cx - 3, cy + 6, 6, 4, TFT_SILVER);
+    tft.drawFastHLine(cx - 6, cy - 8, 12, TFT_WHITE);
+    tft.drawFastHLine(cx - 6, cy + 8, 12, TFT_WHITE);
+
+    drawTileLabel(cx, y, "ISS");
   };
 
   auto drawPlanetsTile = [&]() {
-    int16_t x = mainX(1), y = mainY(1), cx = x + mainW / 2, cy = y + mainH / 2;
-    drawMainFrame(1, 1);
+    int16_t x = mainX(0), y = mainY(1), cx = x + mainW / 2, cy = y + 19;
+    drawMainFrame(0, 1);
 
-    tft.drawEllipse(cx, cy, 30, 8, 0xCE59);
-    tft.drawEllipse(cx, cy, 26, 7, 0x9CD3);
-    tft.fillCircle(cx, cy, 12, 0xE580);
-    tft.fillCircle(cx - 3, cy - 3, 9, 0xFEA0);
-    tft.fillCircle(cx - 5, cy - 5, 4, 0xFFE8);
-    tft.drawFastHLine(cx - 9, cy - 1, 18, 0xD4A0);
-    tft.drawFastHLine(cx - 8, cy + 3, 16, 0xC420);
-    for (int dx = -29; dx <= 29; dx++)
+    tft.drawEllipse(cx, cy, 28, 7, 0xCE59);
+    tft.drawEllipse(cx, cy, 24, 6, 0x9CD3);
+    tft.fillCircle(cx, cy, 11, 0xE580);
+    tft.fillCircle(cx - 3, cy - 3, 8, 0xFEA0);
+    tft.fillCircle(cx - 4, cy - 4, 4, 0xFFE8);
+    tft.drawFastHLine(cx - 8, cy - 1, 16, 0xD4A0);
+    tft.drawFastHLine(cx - 7, cy + 3, 14, 0xC420);
+    for (int dx = -27; dx <= 27; dx++)
     {
-      float nx = dx / 29.0f;
-      int16_t ry = (int16_t)roundf(sqrtf(fmaxf(0.0f, 1.0f - nx * nx)) * 7.5f);
+      float nx = dx / 27.0f;
+      int16_t ry = (int16_t)roundf(sqrtf(fmaxf(0.0f, 1.0f - nx * nx)) * 6.8f);
       tft.drawPixel(cx + dx, cy + ry, TFT_WHITE);
       tft.drawPixel(cx + dx, cy + ry + 1, TFT_GOLD);
     }
-    tft.fillCircle(cx + 24, cy - 11, 3, 0x7E7F);
-    tft.fillCircle(cx + 23, cy - 12, 1, TFT_WHITE);
+    tft.fillCircle(cx + 22, cy - 10, 3, 0x7E7F);
+    tft.fillCircle(cx + 21, cy - 11, 1, TFT_WHITE);
+
+    drawTileLabel(cx, y, "Planets");
+  };
+
+  auto drawSettingsTile = [&]() {
+    int16_t x = mainX(1), y = mainY(1), cx = x + mainW / 2, cy = y + 19;
+    drawMainFrame(1, 1);
+
+    for (int a = 0; a < 8; a++)
+    {
+      float rad = a * 0.785398f;
+      int16_t gx = cx + (int16_t)roundf(cosf(rad) * 11.5f);
+      int16_t gy = cy + (int16_t)roundf(sinf(rad) * 11.5f);
+      tft.fillCircle(gx, gy, 3, TFT_SILVER);
+    }
+    tft.fillCircle(cx, cy, 9, TFT_SILVER);
+    tft.fillCircle(cx, cy, 4, TILE_BG);
+
+    drawTileLabel(cx, y, "Settings");
   };
 
   auto drawAudioToggle = [&]() {
@@ -3177,84 +3175,22 @@ void openInAppSetup()
 
     if (isF1)
     {
-      TFT_eSprite carSpr(&tft);
-      carSpr.setColorDepth(16);
-      if (carSpr.createSprite(64, 34) != nullptr)
-      {
-        carSpr.fillSprite(TOG_BG);
+      // Compact bold red F1 logo centered in the Mode tile
+      const uint16_t F1_RED = 0xE8E0;
+      tft.fillTriangle(cx - 26, cy + 8, cx - 16, cy - 8, cx - 20, cy + 8, F1_RED);
+      tft.fillTriangle(cx - 16, cy - 8, cx - 11, cy - 8, cx - 20, cy + 8, F1_RED);
+      tft.fillCircle(cx - 14, cy - 5, 3, F1_RED);
+      tft.fillRect(cx - 14, cy - 8, 25, 5, F1_RED);
+      tft.fillTriangle(cx + 11, cy - 8, cx + 16, cy - 8, cx + 11, cy - 3, F1_RED);
 
-        // Random 2026 Livery: 0 = Ferrari, 1 = McLaren, 2 = Mercedes
-        int livery = esp_random() % 3;
-        uint16_t primaryCol  = (livery == 0) ? 0xE8E0 : ((livery == 1) ? 0xFC60 : 0xCE59);
-        uint16_t shadeCol    = (livery == 0) ? 0x9800 : ((livery == 1) ? 0xB340 : 0x7BEF);
-        uint16_t accentCol   = (livery == 0) ? TFT_WHITE : ((livery == 1) ? 0x18E3 : 0x07F9);
-        uint16_t stripeCol   = (livery == 0) ? TFT_GOLD : ((livery == 1) ? 0x3E7F : 0x07F9);
-        uint16_t helmetCol   = (livery == 0) ? TFT_GOLD : ((livery == 1) ? 0xFFE0 : 0x07F9);
-        uint16_t tireRingCol = (livery == 0) ? 0xF800 : ((livery == 1) ? TFT_GOLD : TFT_WHITE);
+      tft.fillTriangle(cx - 17, cy + 8, cx - 11, cy - 2, cx - 12, cy + 8, F1_RED);
+      tft.fillTriangle(cx - 11, cy - 2, cx - 7, cy - 2, cx - 12, cy + 8, F1_RED);
+      tft.fillCircle(cx - 9, cy + 1, 2, F1_RED);
+      tft.fillRect(cx - 9, cy - 2, 16, 4, F1_RED);
+      tft.fillTriangle(cx + 7, cy - 2, cx + 11, cy - 2, cx + 7, cy + 2, F1_RED);
 
-        // 1. Track ground shadow
-        carSpr.drawFastHLine(3, 30, 58, 0x2104);
-        carSpr.drawFastHLine(6, 31, 52, 0x2945);
-
-        // 2. Carbon Venturi floor & rear diffuser
-        carSpr.fillRect(11, 22, 36, 3, 0x1082);
-        carSpr.drawFastHLine(12, 24, 34, 0x6B4D);
-        carSpr.fillTriangle(8, 22, 12, 19, 12, 24, 0x1082);
-
-        // 3. 2026 Dual-Element Rear Wing + Endplate + Shark Fin
-        carSpr.fillRect(3, 6, 4, 15, 0x1082);
-        carSpr.drawFastVLine(3, 6, 15, accentCol);
-        carSpr.fillRect(2, 5, 8, 3, primaryCol);
-        carSpr.fillRect(4, 9, 6, 2, accentCol);
-        carSpr.fillTriangle(9, 11, 21, 7, 21, 14, primaryCol);
-        carSpr.drawLine(9, 11, 21, 7, accentCol);
-
-        // 4. Sculpted Engine Cover + Overhead Airbox & T-Cam
-        carSpr.fillTriangle(11, 14, 24, 8, 24, 21, primaryCol);
-        carSpr.fillRect(21, 8, 6, 13, primaryCol);
-        carSpr.fillRect(23, 5, 3, 3, 0x1082);
-        carSpr.drawFastHLine(21, 5, 6, (livery == 1) ? TFT_GOLD : TFT_WHITE);
-        carSpr.fillTriangle(23, 9, 26, 9, 26, 12, 0x1082);
-
-        // 5. Deep-Undercut 2026 Sidepod + Livery Swoosh + Cooling Louvers
-        carSpr.fillRoundRect(16, 14, 23, 8, 3, primaryCol);
-        carSpr.fillRect(17, 20, 20, 2, shadeCol);
-        carSpr.drawLine(18, 17, 37, 14, accentCol);
-        carSpr.drawLine(19, 18, 37, 15, stripeCol);
-        for (int g = 0; g < 4; g++)
-          carSpr.drawPixel(22 + g * 3, 14, 0x1082);
-
-        // 6. Cockpit, Driver Helmet & Titanium Halo
-        carSpr.fillRect(27, 11, 8, 4, 0x1082);
-        carSpr.fillCircle(29, 11, 3, helmetCol);
-        carSpr.drawFastHLine(29, 10, 3, 0x18E3);
-        carSpr.drawLine(26, 11, 33, 9, 0x4228);
-        carSpr.drawLine(33, 9, 37, 13, 0x4228);
-
-        // 7. Tapered 2026 Low Nosecone + 3-Element Active Front Wing
-        carSpr.fillTriangle(37, 13, 58, 20, 37, 21, primaryCol);
-        carSpr.fillTriangle(37, 19, 58, 20, 37, 21, shadeCol);
-        carSpr.drawLine(38, 14, 56, 19, accentCol);
-        carSpr.fillRect(51, 21, 11, 3, 0x1082);
-        carSpr.fillRect(53, 19, 8, 2, primaryCol);
-        carSpr.fillRoundRect(58, 17, 4, 7, 1, accentCol);
-
-        // 8. 18-Inch Pirelli Wheels
-        auto drawDetailedWheel = [&](int16_t wx, int16_t wy, int16_t r) {
-          carSpr.fillCircle(wx, wy, r, TFT_BLACK);
-          carSpr.drawCircle(wx, wy, r, 0xB596);
-          carSpr.drawCircle(wx, wy, r - 2, tireRingCol);
-          carSpr.fillCircle(wx, wy, r - 3, 0x2945);
-          carSpr.drawFastHLine(wx - 2, wy, 5, accentCol);
-          carSpr.drawFastVLine(wx, wy - 2, 5, accentCol);
-          carSpr.fillCircle(wx, wy, 1, TFT_GOLD);
-        };
-        drawDetailedWheel(14, 23, 7);
-        drawDetailedWheel(48, 23, 7);
-
-        carSpr.pushSprite(cx - 32, cy - 17);
-        carSpr.deleteSprite();
-      }
+      tft.fillTriangle(cx + 9, cy + 8, cx + 18, cy - 8, cx + 24, cy - 8, F1_RED);
+      tft.fillTriangle(cx + 9, cy + 8, cx + 24, cy - 8, cx + 15, cy + 8, F1_RED);
     }
     else
     {
@@ -3313,7 +3249,6 @@ void openInAppSetup()
     tft.setTextColor(TFT_WHITE, BG_MAIN);
     tft.drawString("Status", 20, 14, 2);
 
-    // Full version string including build time (e.g. v2026.12.15.1032)
     tft.setTextDatum(MR_DATUM);
     tft.setTextColor(TFT_SILVER, BG_MAIN);
     String verStr = String(FW_VERSION);
@@ -3323,10 +3258,9 @@ void openInAppSetup()
     tft.drawFastHLine(0, 28, 320, 0x2965);
 
     drawRainTile();
-    drawF1Tile();
-    drawSettingsGearOnly();
     drawIssTile();
     drawPlanetsTile();
+    drawSettingsTile();
     drawAudioToggle();
     drawDimToggle();
     drawModeToggle();
@@ -3351,7 +3285,7 @@ void openInAppSetup()
       int hitCol = -1, hitRow = -1;
       for (int r = 0; r < 2; r++)
       {
-        for (int c = 0; c < 3; c++)
+        for (int c = 0; c < 2; c++)
         {
           if (tx >= mainX(c) && tx <= mainX(c) + mainW && ty >= mainY(r) && ty <= mainY(r) + mainH)
           {
@@ -3373,28 +3307,22 @@ void openInAppSetup()
         playBeep(980, 45);
         drawRainTile();
       }
-      else if (hitRow == 0 && hitCol == 1) // F1 Hub
-      {
-        playBeep(1047, 50);
-        openF1HubScreen();
-        redrawAllSetup();
-      }
-      else if (tx >= 260 && ty >= 30 && ty <= 82) // Top-right Settings Gear
-      {
-        playBeep(880, 50);
-        openWebPortalScreen();
-        redrawAllSetup();
-      }
-      else if (hitRow == 1 && hitCol == 0) // ISS
+      else if (hitRow == 0 && hitCol == 1) // ISS
       {
         playBeep(1047, 50);
         openIssTrackerScreen();
         redrawAllSetup();
       }
-      else if (hitRow == 1 && hitCol == 1) // Planets
+      else if (hitRow == 1 && hitCol == 0) // Planets
       {
         playBeep(1047, 50);
         openPlanetsTrackerScreen();
+        redrawAllSetup();
+      }
+      else if (hitRow == 1 && hitCol == 1) // Settings
+      {
+        playBeep(880, 50);
+        openWebPortalScreen();
         redrawAllSetup();
       }
       else if (ty >= botY && ty <= (botY + togH))
