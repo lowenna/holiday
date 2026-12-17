@@ -120,12 +120,17 @@ constexpr uint8_t AZTOUCH_BEEPER = 21;
 constexpr uint8_t AZTOUCH_TOUCH_CS = 14;
 constexpr uint8_t AZTOUCH_TOUCH_IRQ = 27;
 
-// AZ-Touch MOD V01-03, 2.8" display fixed calibration values
-constexpr int16_t TOUCH_MIN_X = 370;
-constexpr int16_t TOUCH_MIN_Y = 470;
-constexpr int16_t TOUCH_MAX_X = 3700;
-constexpr int16_t TOUCH_MAX_Y = 3600;
+// AZ-Touch MOD V01-03, 2.8" display default calibration values (overridden by NVS if calibrated)
+constexpr int16_t DEFAULT_TOUCH_MIN_X = 370;
+constexpr int16_t DEFAULT_TOUCH_MIN_Y = 470;
+constexpr int16_t DEFAULT_TOUCH_MAX_X = 3700;
+constexpr int16_t DEFAULT_TOUCH_MAX_Y = 3600;
 constexpr int16_t TOUCH_MIN_Z = 250;
+
+int16_t gTouchMinX = DEFAULT_TOUCH_MIN_X;
+int16_t gTouchMaxX = DEFAULT_TOUCH_MAX_X;
+int16_t gTouchMinY = DEFAULT_TOUCH_MIN_Y;
+int16_t gTouchMaxY = DEFAULT_TOUCH_MAX_Y;
 
 // Screen layout coordinates (320x240 landscape)
 constexpr int16_t SCREEN_W = 320;
@@ -1038,8 +1043,8 @@ bool getTouchPixel(uint16_t &x, uint16_t &y)
   if (p.z <= TOUCH_MIN_Z)
     return false;
 
-  long px = map((long)p.x, TOUCH_MIN_X, TOUCH_MAX_X, SCREEN_W, 0);
-  long py = map((long)p.y, TOUCH_MIN_Y, TOUCH_MAX_Y, SCREEN_H, 0);
+  long px = map((long)p.x, gTouchMinX, gTouchMaxX, SCREEN_W, 0);
+  long py = map((long)p.y, gTouchMinY, gTouchMaxY, SCREEN_H, 0);
 
   x = (uint16_t)constrain(px, 0L, (long)(SCREEN_W - 1));
   y = (uint16_t)constrain(py, 0L, (long)(SCREEN_H - 1));
@@ -1842,6 +1847,10 @@ void readPreferences()
   gBdayDay = prefs.getInt("birthday.day", 1);
   gLastCelebratedBdayYear = prefs.getInt("bdayyr", -1);
   gF1ModeEnabled = prefs.getBool("f1mode", false);
+  gTouchMinX = (int16_t)prefs.getInt("t_min_x", DEFAULT_TOUCH_MIN_X);
+  gTouchMaxX = (int16_t)prefs.getInt("t_max_x", DEFAULT_TOUCH_MAX_X);
+  gTouchMinY = (int16_t)prefs.getInt("t_min_y", DEFAULT_TOUCH_MIN_Y);
+  gTouchMaxY = (int16_t)prefs.getInt("t_max_y", DEFAULT_TOUCH_MAX_Y);
 
   prefs.end();
 
@@ -2153,8 +2162,13 @@ void drawBootWelcomeScreen(const String &savedSsid)
   tft.drawFastHLine(10, 192, SCREEN_W - 20, UI_BORDER);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-  tft.drawString("Touch & hold screen for Settings", SCREEN_W / 2, 214, 2);
+  // Bottom divider & touch calibration prompt
+  tft.drawFastHLine(10, 192, SCREEN_W - 20, UI_BORDER);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(UI_TEXT_MUTED, UI_BG);
+  tft.drawString("Tap screen to calibrate touch", SCREEN_W / 2, 214, 2);
   tft.setTextDatum(TL_DATUM);
+
 }
 
 
@@ -3775,6 +3789,178 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   bgSpr.deleteSprite();
 }
 
+void notifyStartupCalibrationQueued()
+{
+  playBeep(1047, 60);
+  tft.fillRect(10, 196, SCREEN_W - 20, 36, UI_BG);
+  tft.setFreeFont(nullptr);
+  tft.setTextFont(2);
+  tft.setTextSize(1);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(UI_ACCENT, UI_BG);
+  tft.drawString("Touch calibration queued...", SCREEN_W / 2, 214, 2);
+  tft.setTextDatum(TL_DATUM);
+}
+
+void runTouchCalibration()
+{
+  const int16_t margin = 24;
+  const int16_t targets[4][2] = {
+      {margin, margin},                       // 0: Top-Left
+      {SCREEN_W - 1 - margin, margin},        // 1: Top-Right
+      {SCREEN_W - 1 - margin, SCREEN_H - 1 - margin}, // 2: Bottom-Right
+      {margin, SCREEN_H - 1 - margin}         // 3: Bottom-Left
+  };
+
+  long rawX[4] = {};
+  long rawY[4] = {};
+
+  // Wait for finger lift from the startup tap first
+  unsigned long liftWait = millis();
+  while (touch.touched() && (millis() - liftWait < 2000UL))
+  {
+    otaServer.handleClient();
+    delay(20);
+  }
+
+  for (int step = 0; step < 4; step++)
+  {
+    drawModernHeader("Touch Calibration");
+
+    // Step counter badge on header right ("1 / 4")
+    tft.setFreeFont(nullptr);
+    tft.setTextFont(2);
+    tft.setTextSize(1);
+    tft.setTextDatum(MR_DATUM);
+    tft.setTextColor(UI_ACCENT, UI_CARD);
+    tft.drawString(String(step + 1) + " / 4", SCREEN_W - 10, 14, 2);
+
+    // Center instruction card
+    tft.fillRoundRect(46, 86, SCREEN_W - 92, 68, 8, UI_CARD);
+    tft.drawRoundRect(46, 86, SCREEN_W - 92, 68, 8, UI_BORDER);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, UI_CARD);
+    tft.drawString("Tap center of crosshair", SCREEN_W / 2, 108, 2);
+    tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
+    tft.drawString("Use fingernail or stylus", SCREEN_W / 2, 130, 2);
+    tft.setTextDatum(TL_DATUM);
+
+    int16_t cx = targets[step][0];
+    int16_t cy = targets[step][1];
+
+    auto drawCrosshair = [&](uint16_t ringCol, uint16_t coreCol) {
+      tft.drawCircle(cx, cy, 13, ringCol);
+      tft.drawCircle(cx, cy, 7, ringCol);
+      tft.drawFastHLine(cx - 17, cy, 35, ringCol);
+      tft.drawFastVLine(cx, cy - 17, 35, ringCol);
+      tft.fillCircle(cx, cy, 3, coreCol);
+    };
+
+    drawCrosshair(UI_ACCENT, TFT_WHITE);
+
+    // Wait for a clean press and average 8 samples
+    bool captured = false;
+    while (!captured)
+    {
+      otaServer.handleClient();
+      if (touch.touched())
+      {
+        TS_Point p = touch.getPoint();
+        if (p.z > TOUCH_MIN_Z)
+        {
+          long sumX = 0, sumY = 0;
+          int samples = 0;
+          for (int s = 0; s < 10; s++)
+          {
+            if (touch.touched())
+            {
+              TS_Point sp = touch.getPoint();
+              if (sp.z > TOUCH_MIN_Z)
+              {
+                sumX += sp.x;
+                sumY += sp.y;
+                samples++;
+              }
+            }
+            delay(12);
+          }
+
+          if (samples >= 4)
+          {
+            rawX[step] = sumX / samples;
+            rawY[step] = sumY / samples;
+            captured = true;
+            drawCrosshair(UI_SUCCESS, UI_SUCCESS);
+            playBeep(1047, 55);
+          }
+        }
+      }
+      delay(15);
+    }
+
+    // Wait for release before moving to the next corner
+    while (touch.touched())
+    {
+      otaServer.handleClient();
+      delay(20);
+    }
+    delay(180);
+  }
+
+  // Average left/right and top/bottom raw ADC readings (note: screen X=0 maps to rawMaxX)
+  long rawAtLeft  = (rawX[0] + rawX[3]) / 2; // screen x = margin
+  long rawAtRight = (rawX[1] + rawX[2]) / 2; // screen x = SCREEN_W - 1 - margin
+  long rawAtTop   = (rawY[0] + rawY[1]) / 2; // screen y = margin
+  long rawAtBot   = (rawY[2] + rawY[3]) / 2; // screen y = SCREEN_H - 1 - margin
+
+  // Extrapolate from inset targets out to screen edges (0 and SCREEN_W / SCREEN_H)
+  float spanX = (float)(SCREEN_W - 1 - 2 * margin);
+  float spanY = (float)(SCREEN_H - 1 - 2 * margin);
+  float slopeX = (float)(rawAtLeft - rawAtRight) / spanX; // raw units per pixel from right to left
+  float slopeY = (float)(rawAtBot - rawAtTop) / spanY;    // raw units per pixel from top to bottom
+
+  int16_t newMaxX = (int16_t)roundf((float)rawAtLeft + slopeX * (float)margin);
+  int16_t newMinX = (int16_t)roundf((float)rawAtRight - slopeX * (float)margin);
+  int16_t newMinY = (int16_t)roundf((float)rawAtTop - slopeY * (float)margin);
+  int16_t newMaxY = (int16_t)roundf((float)rawAtBot + slopeY * (float)margin);
+
+  // Sanity guard against accidental double-taps on the same spot
+  if (abs(newMaxX - newMinX) > 800 && abs(newMaxY - newMinY) > 800)
+  {
+    gTouchMinX = newMinX;
+    gTouchMaxX = newMaxX;
+    gTouchMinY = newMinY;
+    gTouchMaxY = newMaxY;
+
+    prefs.begin("hol", false);
+    prefs.putInt("t_min_x", gTouchMinX);
+    prefs.putInt("t_max_x", gTouchMaxX);
+    prefs.putInt("t_min_y", gTouchMinY);
+    prefs.putInt("t_max_y", gTouchMaxY);
+    prefs.end();
+
+    Serial.printf("[TOUCH] Saved cal X:[%d..%d] Y:[%d..%d]\n",
+                  gTouchMinX, gTouchMaxX, gTouchMinY, gTouchMaxY);
+
+    drawModernHeader("Touch Calibration");
+    tft.fillRoundRect(20, 66, SCREEN_W - 40, 106, 8, UI_CARD);
+    tft.drawRoundRect(20, 66, SCREEN_W - 40, 106, 8, UI_SUCCESS_DK);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(UI_SUCCESS, UI_CARD);
+    tft.drawString("Calibration Saved!", SCREEN_W / 2, 98, 4);
+    tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
+    tft.drawString("X: " + String(gTouchMinX) + ".." + String(gTouchMaxX) +
+                       "  Y: " + String(gTouchMinY) + ".." + String(gTouchMaxY),
+                   SCREEN_W / 2, 138, 2);
+    tft.setTextDatum(TL_DATUM);
+    playBeep(1319, 90);
+    delay(1400);
+  }
+  else
+  {
+    showScreenError("CALIBRATION FAILED", "Touches too close together.\nKeeping previous settings.", true, 2000);
+  }
+}
 
 
 // ============================================================================
@@ -3838,7 +4024,8 @@ void setup()
   wifiManager.setConfigPortalTimeout(600);
   wifiManager.setConfigPortalBlocking(false);
 
-  // 4. Connect to saved Wi-Fi networks (15s timeout)
+  // 4. Connect to saved Wi-Fi networks (15s timeout) & poll for startup calibration tap
+  bool triggerTouchCal = false;
   bool wifiConnected = false;
   if (savedWifiCount > 0)
   {
@@ -3850,6 +4037,11 @@ void setup()
     while (WiFi.status() != WL_CONNECTED && (millis() - wifiStartMs < 15000UL))
     {
       wifiMulti.run(1500);
+      if (!triggerTouchCal && touch.touched() && touch.getPoint().z > TOUCH_MIN_Z)
+      {
+        triggerTouchCal = true;
+        notifyStartupCalibrationQueued();
+      }
       unsigned long now = millis();
       if (now - lastDotMs >= 300UL)
       {
@@ -3893,7 +4085,6 @@ void setup()
 
   wifiManager.setConfigPortalBlocking(true);
   updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
-
   // 5. Start OTA & check for GitHub updates
   gMdnsOk = setupOTA();
   checkAndPromptFirmwareUpdate();
@@ -3912,6 +4103,12 @@ void setup()
   while (!timeSynced)
   {
     otaServer.handleClient();
+
+    if (!triggerTouchCal && touch.touched() && touch.getPoint().z > TOUCH_MIN_Z)
+    {
+      triggerTouchCal = true;
+      notifyStartupCalibrationQueued();
+    }
 
     if (getLocalTime(&timeinfo, 50) && (timeinfo.tm_year + 1900) >= 2024)
     {
@@ -3962,6 +4159,11 @@ void setup()
   updateBootStepRow(1, BOOT_STEP_DONE, "Internet time synced", timeReadyStr);
   delay(650);
 
+  if (triggerTouchCal)
+  {
+    runTouchCalibration();
+  }
+
   tft.fillScreen(TFT_BLACK);
 
   // 7. Calculate target holiday timestamp
@@ -4008,6 +4210,7 @@ void setup()
 
   Serial.printf("=== SETUP COMPLETE (FW v%s) ===\n", FW_VERSION);
 }
+
 
 void loop()
 {
