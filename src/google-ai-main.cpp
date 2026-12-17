@@ -56,10 +56,13 @@
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/fw_version.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/NotoSansBold36.h
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/f1.cpp
-  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/publish.cmd
+ https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/publish.cmd
  https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/scripts/publish_firmware.py
 
- 
+ Third batch
+ https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/planets.h
+ https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/planets.cpp
+
  Can you confirm you can see ALL these files. I know the URLs are correct, but sometimes
  you only read some of them. Make sure every link above is read.
  
@@ -926,7 +929,7 @@ bool setupOTA()
     prefs.putString("homewhere", String(gHomeWhere));
     prefs.putBool("screensaver", gScreensaverEnabled);
     prefs.putBool("dim", gDimmerEnabled);
-    prefs.putBool("isl1h", gIslandPlusOne);
+    prefs.putBool("islplus1", gIslandPlusOne);
     prefs.putBool("birthday.celebrate", gBirthdayEnabled);
     prefs.putInt("birthday.month", gBdayMonth);
     prefs.putInt("birthday.day", gBdayDay);
@@ -1508,190 +1511,7 @@ void drawQrCodeCard(int16_t cardX, int16_t cardY, int16_t cardSize, const String
   }
 }
 
-void showWebUpdateInfoScreen(bool mdnsOk)
-{
-  drawModernHeader("Change Settings");
 
-  String ipUrl = "http://" + WiFi.localIP().toString();
-  String mdnsUrl = "http://" + String(otaHostname) + ".local";
-
-  // Left: Crisp 104x104 QR code card (x = 10..114, y = 38..142)
-  drawQrCodeCard(10, 38, 104, ipUrl);
-
-  // Right: Word-wrapped paragraph + spacer + aligned cyan URLs with centered "or" (x = 124..312)
-  const int16_t rx = 124;
-  const int16_t maxW = SCREEN_W - rx - 8;
-
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_BG);
-
-  String para = "Scan QR, or browse to one of the following URLs on your PC/Phone:";
-  int16_t curY = 38;
-  String line = "";
-  int start = 0;
-  while (start < (int)para.length())
-  {
-    int sp = para.indexOf(' ', start);
-    String word = (sp < 0) ? para.substring(start) : para.substring(start, sp);
-    String testLine = (line.length() == 0) ? word : (line + " " + word);
-
-    if (tft.textWidth(testLine, 2) <= maxW)
-    {
-      line = testLine;
-    }
-    else
-    {
-      tft.drawString(line, rx, curY, 2);
-      curY += 18;
-      line = word;
-    }
-    if (sp < 0) break;
-    start = sp + 1;
-  }
-  if (line.length() > 0)
-  {
-    tft.drawString(line, rx, curY, 2);
-    curY += 26; // Extra spacer between "or browse to:" and the URLs underneath
-  }
-
-  // Both hyperlinks left-aligned at urlX in sky-cyan; "or" centered between them
-  const int16_t urlX = rx + 8;
-  tft.setTextColor(UI_ACCENT, UI_BG);
-  tft.drawString(ipUrl, urlX, curY, 2);
-
-  if (mdnsOk)
-  {
-    int maxUrlW = max(tft.textWidth(ipUrl, 2), tft.textWidth(mdnsUrl, 2));
-    int16_t midUrlX = urlX + (maxUrlW / 2);
-
-    tft.setTextDatum(TC_DATUM);
-    tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-
-    tft.setTextDatum(TL_DATUM);
-    tft.setTextColor(UI_ACCENT, UI_BG);
-    tft.drawString(mdnsUrl, urlX, curY + 18, 2);
-  }
-
-  // Full-width Wi-Fi network requirement strip (y = 154..180, 26px tall)
-  const int16_t bannerY = 154;
-  const int16_t bannerH = 26;
-  tft.fillRoundRect(10, bannerY, SCREEN_W - 20, bannerH, 6, UI_CARD_ALT);
-  tft.drawRoundRect(10, bannerY, SCREEN_W - 20, bannerH, 6, UI_BORDER);
-
-//  tft.fillCircle(20, bannerY + (bannerH / 2), 3, TFT_GOLD);
-  tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TFT_GOLD, UI_CARD_ALT);
-  const char *prefix = "WiFi must be connected to ";
-  tft.drawString(prefix, 29, bannerY + (bannerH / 2), 2);
-
-  int16_t ssidX = 29 + tft.textWidth(prefix, 2);
-  int16_t maxSsidW = (SCREEN_W - 16) - ssidX;
-  String ssidDisp = (WiFi.status() == WL_CONNECTED) ? WiFi.SSID() : "Not connected";
-  if (tft.textWidth(ssidDisp, 2) > maxSsidW)
-  {
-    while (ssidDisp.length() > 3 && tft.textWidth(ssidDisp + "..", 2) > maxSsidW)
-    {
-      ssidDisp.remove(ssidDisp.length() - 1);
-    }
-    ssidDisp += "..";
-  }
-  tft.setTextColor(TFT_WHITE, UI_CARD_ALT);
-  tft.drawString(ssidDisp, ssidX, bannerY + (bannerH / 2), 2);
-  tft.setTextDatum(TL_DATUM);
-
-  // Bottom divider
-  const int16_t backX = 224;
-  const int16_t btnY  = 197;
-  const int16_t backW = 86;
-  const int16_t btnH  = 34;
-  tft.drawFastHLine(10, 189, SCREEN_W - 20, UI_BORDER);
-
-  // Bottom-left unboxed, greyed-out 8-tooth Settings cog aligned with Back button (cx = 24, cy = 214)
-  {
-    int16_t cx = 24;
-    int16_t cy = btnY + (btnH / 2);
-    for (int t = 0; t < 8; t++)
-    {
-      float rad = (t * 45.0f) * 0.01745329f;
-      int16_t tx = cx + (int16_t)roundf(cosf(rad) * 11.5f);
-      int16_t ty = cy + (int16_t)roundf(sinf(rad) * 11.5f);
-      tft.fillCircle(tx, ty, 3, UI_TEXT_MUTED);
-    }
-    tft.fillCircle(cx, cy, 10, UI_TEXT_MUTED);
-    tft.drawCircle(cx, cy, 7, UI_BORDER);
-    tft.fillCircle(cx, cy, 4, UI_BG);
-    tft.drawCircle(cx, cy, 4, UI_BORDER);
-  }
-
-  // Bottom-right Back button
-  drawModernButton(backX, btnY, backW, btnH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
-
-  unsigned long openedAt = millis();
-  bool wasTouching = true;
-  uint16_t tx, ty;
-
-  // Silent 10-minute (600,000 ms) timeout
-  while (millis() - openedAt < 600000UL)
-  {
-    otaServer.handleClient();
-    LcarsAudio::update();
-
-    bool touching = getTouchPixel(tx, ty);
-    if (touching && !wasTouching)
-    {
-      if (tx >= backX && tx <= (backX + backW) &&
-          ty >= btnY && ty <= (btnY + btnH))
-      {
-        playBeep(440, 60);
-        break;
-      }
-    }
-    wasTouching = touching;
-    delay(25);
-  }
-}
-
-
-void drawSystemMonitorTile(int16_t x, int16_t y, int16_t w, int16_t h)
-{
-  tft.fillRoundRect(x, y, w, h, 8, UI_CARD);
-  tft.drawRoundRect(x, y, w, h, 8, UI_ACCENT);
-
-  int16_t cx = x + (w / 2);
-  int16_t bx = cx - 18;
-  int16_t by = y + 9;
-  int16_t bw = 36;
-  int16_t bh = 30;
-
-  // Bright visible monitor bezel + dark CRT glass interior
-  tft.fillRoundRect(bx, by, bw, bh, 4, 0x0841);
-  tft.drawRoundRect(bx, by, bw, bh, 4, TFT_SILVER);
-  tft.drawRoundRect(bx + 1, by + 1, bw - 2, bh - 2, 3, 0x4A69);
-
-  // Subtle oscilloscope grid lines
-  tft.drawFastHLine(bx + 3, by + (bh / 2), bw - 6, 0x1924);
-  tft.drawFastVLine(cx, by + 3, bh - 6, 0x1924);
-
-  // Crisp green ECG / telemetry trace
-  const int8_t pts[] = {15, 15, 7, 23, 10, 18, 15};
-  for (int i = 0; i < 6; i++)
-  {
-    int16_t x0 = bx + 4 + (i * 28) / 6;
-    int16_t x1 = bx + 4 + ((i + 1) * 28) / 6;
-    tft.drawWideLine(x0, by + pts[i], x1, by + pts[i + 1], 1.8f, UI_SUCCESS, 0x0841);
-  }
-
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString("System", cx, y + h - 11, 2);
-  tft.setTextDatum(TL_DATUM);
-}
 
 
 void drawMiniSparkCard(int16_t x, int16_t y, int16_t w, int16_t h,
@@ -4079,7 +3899,7 @@ void setup()
   checkAndPromptFirmwareUpdate();
 
   // 6. Sync NTP time on the boot screen, falling back to HTTPS Date header if blocked
-  configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "://google.com");
+  configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
 
   struct tm timeinfo;
   unsigned long ntpStartMs = millis();
@@ -4111,7 +3931,7 @@ void setup()
         timeSynced = true;
         break;
       }
-      configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "://google.com");
+      configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
     }
 
     if (now - lastNtpDotMs >= 300UL)

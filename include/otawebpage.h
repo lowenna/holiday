@@ -112,9 +112,9 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div class="card">
         <h2>Options</h2>
         <div class="grid">
-          <label class="chk"><input type="checkbox" id="cSsaver" name="ssaver" value="1">Screensaver</label>
+          <label class="chk"><input type="checkbox" id="cSsaver" name="screensaver" value="1">Screensaver</label>
           <label class="chk"><input type="checkbox" id="cDim" name="dim" value="1">Auto-Dim</label>
-          <label class="chk"><input type="checkbox" id="cBdayen" name="bdayen" value="1">Birthday</label>
+          <label class="chk"><input type="checkbox" id="cBdayen" name="birthday.celebrate" value="1">Birthday</label>
         </div>
       </div>
 

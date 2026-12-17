@@ -209,26 +209,6 @@ static VisiblePassPrediction predictNextVisiblePass(float obsLatDeg, float obsLo
   return res;
 }
 
-static bool isIssInSunlight(float issLatDeg, float issLonDeg, time_t nowUtc)
-{
-  struct tm utcTm;
-  gmtime_r(&nowUtc, &utcTm);
-  int doy = utcTm.tm_yday + 1;
-  float utcHours = utcTm.tm_hour + (utcTm.tm_min / 60.0f) + (utcTm.tm_sec / 3600.0f);
-
-  float sunLat = -23.44f * cosf((360.0f / 365.0f) * (doy + 10) * 0.01745329f);
-  float sunLon = (12.0f - utcHours) * 15.0f;
-  while (sunLon > 180.0f) sunLon -= 360.0f;
-  while (sunLon < -180.0f) sunLon += 360.0f;
-
-  float lat1 = issLatDeg * 0.01745329f;
-  float lat2 = sunLat * 0.01745329f;
-  float dLon = (issLonDeg - sunLon) * 0.01745329f;
-  float cosPsi = sinf(lat1) * sinf(lat2) + cosf(lat1) * cosf(lat2) * cosf(dLon);
-  float psiDeg = acosf(constrain(cosPsi, -1.0f, 1.0f)) * 57.29578f;
-
-  return (psiDeg < 110.0f);
-}
 
 static constexpr int TRAIL_MAX = 140;           // 140 points x 30s = 70 mins (~3/4 of one orbit, never overlaps)
 static constexpr unsigned long TRAIL_STEP_MS = 30000UL;
