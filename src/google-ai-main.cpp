@@ -29,6 +29,8 @@
 #include "otawebpage.h"
 #include "f1.h"
 
+SET_LOOP_TASK_STACK_SIZE(16384);
+
 
 
 /*
@@ -103,6 +105,11 @@ extern bool hasHomeCoords;
 extern bool homeGeoFailed;
 extern long destUtcOffsetSec;                                     // weather.cpp
 extern bool hasDestUtcOffset;                                     // weather.cpp
+
+extern int gSelectedF1Round;
+extern time_t getSelectedF1TargetEpoch(time_t nowUtc);
+extern bool stepSelectedF1Round(int delta);
+
 // 0 = Time Left (DD.HH:MM:SS), 1 = Destination Local Time (HH:MM:SS), 2 = UK Local Time (HH:MM:SS)
 int countdownClockMode = 0;
 void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH);
@@ -143,6 +150,7 @@ extern unsigned long WEATHER_INTERVAL_MS;
 extern unsigned long lastWeatherFetchMs;
 
 unsigned long lastInteractionMillis = 0;
+
 
 // NTP Timezone (UK GMT/BST) & OTA Hostname
 const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
@@ -3902,7 +3910,7 @@ void setup()
   startBackgroundWeatherFetch();
   if (gF1ModeEnabled)
   {
-    startBackgroundF1Fetch(false);
+    startBackgroundF1Fetch(true);
   }
 
   lastInteractionMillis = millis();
@@ -3949,14 +3957,10 @@ void loop()
 
   if (gF1ModeEnabled)
   {
-    F1SessionInfo nextSess = {};
-    String gpTitle, locName;
-    int rnd = 0, ssn = 2026;
-    if (getNextF1Session(nextSess, gpTitle, locName, rnd, ssn) && nextSess.epochUtc > 0)
+    time_t targetEp = getSelectedF1TargetEpoch(nowUtc);
+    if (targetEp > nowUtc)
     {
-      diffSecs = difftime(nextSess.epochUtc, nowUtc);
-      if (diffSecs < 0)
-        diffSecs = 0;
+      diffSecs = difftime(targetEp, nowUtc);
     }
     else
     {
@@ -4013,6 +4017,7 @@ void loop()
 
     if (gF1ModeEnabled)
     {
+      gSelectedF1Round = -1;
       drawF1MainStatic();
     }
     else
@@ -4041,6 +4046,7 @@ void loop()
 
     if (gF1ModeEnabled)
     {
+      gSelectedF1Round = -1;
       drawF1MainStatic();
     }
     else
@@ -4069,13 +4075,14 @@ void loop()
   {
     if (!lastF1ModeState)
     {
+      gSelectedF1Round = -1;
       drawF1MainStatic();
       lastRenderedSec = 0;
     }
     if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= WEATHER_INTERVAL_MS))))
     {
       lastF1FetchMs = millis();
-      startBackgroundF1Fetch(false);
+      startBackgroundF1Fetch(true);
     }
     if (f1ReadyToDraw)
     {
@@ -4124,7 +4131,10 @@ void loop()
     isForecastPillVisible = false;
     wakeFromDimClockMode(isArrived);
     if (gF1ModeEnabled)
+    {
+      gSelectedF1Round = -1;
       drawF1MainStatic();
+    }
     lastRenderedSec = 0;
     freshTap = false;
   }
@@ -4148,6 +4158,7 @@ void loop()
     else if (gF1ModeEnabled && tx >= 210 && tx <= 255)
     {
       openWifiSetupDirect(isArrived);
+      gSelectedF1Round = -1;
       drawF1MainStatic();
       lastRenderedSec = 0;
       return;
@@ -4159,7 +4170,10 @@ void loop()
       playBeep(880, 60);
       openInAppSetup();
       if (gF1ModeEnabled)
+      {
+        gSelectedF1Round = -1;
         drawF1MainStatic();
+      }
       lastRenderedSec = 0;
       return;
     }
@@ -4167,12 +4181,30 @@ void loop()
 
   if (freshTap && !inDimClockMode)
   {
-    if (gF1ModeEnabled && ty >= 172 && ty <= 236)
+    if (gF1ModeEnabled && ty >= 110 && ty <= 162)
+    {
+      if (tx <= 46 && stepSelectedF1Round(-1))
+      {
+        playBeep(880, 40);
+        drawF1MainStatic();
+        lastRenderedSec = 0;
+        freshTap = false;
+      }
+      else if (tx >= 274 && stepSelectedF1Round(1))
+      {
+        playBeep(1047, 40);
+        drawF1MainStatic();
+        lastRenderedSec = 0;
+        freshTap = false;
+      }
+    }
+    else if (gF1ModeEnabled && ty >= 166 && ty <= 236)
     {
       playBeep(1047, 50);
       openF1HubScreen();
       if (gF1ModeEnabled)
       {
+        gSelectedF1Round = -1;
         drawF1MainStatic();
       }
       else
@@ -4185,14 +4217,6 @@ void loop()
       }
       lastInteractionMillis = millis();
       lastBacklightBoostMs = millis();
-      lastRenderedSec = 0;
-      freshTap = false;
-    }
-    else if (gF1ModeEnabled && ty >= 46 && ty <= 116)
-    {
-      countdownClockMode = (countdownClockMode + 1) % 3;
-      const int beeps[] = {784, 1047, 1319};
-      playBeep(beeps[countdownClockMode], 45);
       lastRenderedSec = 0;
       freshTap = false;
     }

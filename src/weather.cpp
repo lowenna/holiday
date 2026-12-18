@@ -995,27 +995,14 @@ static void loadCachedGeoFromNvs()
     geoPrefs.end();
 }
 
-static void saveCachedGeoToNvs(bool isHome, const char *name, float lat, float lon)
+void saveCachedGeoToNvs(const String &targetName, float lat, float lon)
 {
-    Preferences geoPrefs;
-    if (!geoPrefs.begin("geocode", false))
-        return;
-
-    if (isHome)
-    {
-        geoPrefs.putString("home_name", String(name));
-        geoPrefs.putFloat("home_latitude", lat);
-        geoPrefs.putFloat("home_longitude", lon);
-    }
-    else
-    {
-        geoPrefs.putString("destination_name", String(name));
-        geoPrefs.putFloat("destination_latitude", lat);
-        geoPrefs.putFloat("destination_longitude", lon);
-    }
-    geoPrefs.end();
+  prefs.begin("geocode", false);
+  prefs.putString("dest_name", targetName);
+  prefs.putFloat("dest_latitude", lat);
+  prefs.putFloat("dest_longitude", lon);
+  prefs.end();
 }
-
 
 void fetchDestinationWeather()
 {

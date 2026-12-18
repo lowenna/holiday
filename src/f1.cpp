@@ -24,6 +24,7 @@ extern bool getTouchPixel(uint16_t &px, uint16_t &py);
 extern void playBeep(uint16_t freq, uint16_t durationMs);
 extern time_t utcTmToEpoch(const struct tm &t);
 
+
 #define F1_BG          0x0841
 #define F1_CARD        0x18E3
 #define F1_CARD_ALT    0x10A2
@@ -122,6 +123,33 @@ static time_t parseIsoDateTimeUtc(const String &dateStr, const String &timeStr)
   return utcTmToEpoch(t);
 }
 
+
+// Shared holiday/timezone state from google-ai-main.cpp
+extern time_t rawhol;
+extern bool hasDestUtcOffset;
+extern bool gIslandPlusOne;
+extern long getEffectiveDestOffsetSec();
+
+
+
+static bool isCurrentlyOnHoliday(time_t nowUtc)
+{
+  return (rawhol > 0 && nowUtc >= rawhol);
+}
+
+static void getActiveF1Tm(time_t epochUtc, struct tm &outTm)
+{
+  if (isCurrentlyOnHoliday(time(nullptr)) && hasDestUtcOffset)
+  {
+    time_t destEp = epochUtc + getEffectiveDestOffsetSec();
+    gmtime_r(&destEp, &outTm);
+  }
+  else
+  {
+    localtime_r(&epochUtc, &outTm);
+  }
+}
+
 static void formatEpochLocal(time_t epUtc, char *outBuf, size_t bufLen, bool includeDay, bool includeDate = false)
 {
   if (epUtc <= 0)
@@ -130,7 +158,7 @@ static void formatEpochLocal(time_t epUtc, char *outBuf, size_t bufLen, bool inc
     return;
   }
   struct tm localTm = {};
-  localtime_r(&epUtc, &localTm);
+  getActiveF1Tm(epUtc, localTm);
   const char *days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
   const char *mons[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -357,27 +385,56 @@ static void parseConstructorStandingsJson(const String &json)
 
 static void parseSeasonCalendarJson(const String &json)
 {
-  int pos = json.indexOf("\"Races\":[");
+  int pos = json.indexOf("\"Races\"");
   if (pos < 0)
     return;
 
+  F1RaceCalendarItem *tmp = new F1RaceCalendarItem[24]();
+  if (!tmp)
+    return;
+
   time_t nowUtc = time(nullptr);
-  F1RaceCalendarItem tmp[24] = {};
   int count = 0;
+
+  auto parseSubSess = [&](const String &blk, const char *key, const char *sName, const char *fName, F1SessionInfo &outS) -> bool {
+    String pat = String("\"") + key + "\"";
+    int kIdx = blk.indexOf(pat);
+    if (kIdx < 0)
+      return false;
+    int braceStart = blk.indexOf('{', kIdx + pat.length());
+    int braceEnd = blk.indexOf('}', braceStart);
+    if (braceStart < 0 || braceEnd < 0)
+      return false;
+    String sub = blk.substring(braceStart, braceEnd + 1);
+    String dStr, tStr;
+    extractF1String(sub, "date", 0, dStr);
+    extractF1String(sub, "time", 0, tStr);
+    time_t ep = parseIsoDateTimeUtc(dStr, tStr);
+    if (ep <= 0)
+      return false;
+    strlcpy(outS.shortName, sName, sizeof(outS.shortName));
+    strlcpy(outS.fullName, fName, sizeof(outS.fullName));
+    outS.epochUtc = ep;
+    outS.valid = true;
+    return true;
+  };
 
   while (count < 24)
   {
-    int rIdx = json.indexOf("\"round\":\"", pos);
+    int rIdx = json.indexOf("\"round\"", pos);
     if (rIdx < 0)
       break;
 
-    int nextR = json.indexOf("\"round\":\"", rIdx + 10);
+    int nextR = json.indexOf("\"round\"", rIdx + 8);
     String block = (nextR > rIdx) ? json.substring(rIdx, nextR) : json.substring(rIdx);
     pos = (nextR > rIdx) ? nextR : json.length();
 
-    String roundStr, locStr, dateStr, timeStr;
+    String roundStr, raceNameStr, circuitStr, locStr, countryStr, dateStr, timeStr;
     extractF1String(block, "round", 0, roundStr);
+    extractF1String(block, "raceName", 0, raceNameStr);
+    extractF1String(block, "circuitName", 0, circuitStr);
     extractF1String(block, "locality", 0, locStr);
+    extractF1String(block, "country", 0, countryStr);
 
     int fp1Idx = block.indexOf("\"FirstPractice\"");
     String head = (fp1Idx > 0) ? block.substring(0, fp1Idx) : block;
@@ -388,10 +445,37 @@ static void parseSeasonCalendarJson(const String &json)
     if (raceEp > 0 && (nowUtc < 1700000000L || (raceEp + 14400L) >= nowUtc))
     {
       tmp[count].round = roundStr.toInt();
+      strlcpy(tmp[count].raceName, raceNameStr.c_str(), sizeof(tmp[count].raceName));
+      strlcpy(tmp[count].country, countryStr.c_str(), sizeof(tmp[count].country));
       strlcpy(tmp[count].locality, locStr.c_str(), sizeof(tmp[count].locality));
+      strlcpy(tmp[count].circuit, circuitStr.c_str(), sizeof(tmp[count].circuit));
       formatDateShort(dateStr, tmp[count].dateShort, sizeof(tmp[count].dateShort));
       tmp[count].raceEpochUtc = raceEp;
       tmp[count].hasSprint = (block.indexOf("\"Sprint\"") >= 0);
+
+      int sCnt = 0;
+      if (parseSubSess(block, "FirstPractice", "FP1", "Practice 1", tmp[count].sessions[sCnt])) sCnt++;
+      if (tmp[count].hasSprint)
+      {
+        if (parseSubSess(block, "SprintQualifying", "SQ", "Sprint Quali", tmp[count].sessions[sCnt])) sCnt++;
+        if (parseSubSess(block, "Sprint", "SPRINT", "Sprint", tmp[count].sessions[sCnt])) sCnt++;
+      }
+      else
+      {
+        if (parseSubSess(block, "SecondPractice", "FP2", "Practice 2", tmp[count].sessions[sCnt])) sCnt++;
+        if (parseSubSess(block, "ThirdPractice", "FP3", "Practice 3", tmp[count].sessions[sCnt])) sCnt++;
+      }
+      if (parseSubSess(block, "Qualifying", "QUALI", "Qualifying", tmp[count].sessions[sCnt])) sCnt++;
+
+      if (sCnt < 5)
+      {
+        strlcpy(tmp[count].sessions[sCnt].shortName, "RACE", sizeof(tmp[count].sessions[sCnt].shortName));
+        strlcpy(tmp[count].sessions[sCnt].fullName, "Grand Prix", sizeof(tmp[count].sessions[sCnt].fullName));
+        tmp[count].sessions[sCnt].epochUtc = raceEp;
+        tmp[count].sessions[sCnt].valid = true;
+        sCnt++;
+      }
+      tmp[count].sessionCount = sCnt;
       tmp[count].valid = true;
       count++;
     }
@@ -402,7 +486,11 @@ static void parseSeasonCalendarJson(const String &json)
   for (int i = 0; i < 24; i++)
     gF1Calendar[i] = (i < count) ? tmp[i] : F1RaceCalendarItem{};
   taskEXIT_CRITICAL(&gF1Mux);
+
+  delete[] tmp;
 }
+
+
 static bool fetchJolpicaUrl(const char *path, String &outBody)
 {
   WiFiClientSecure secClient;
@@ -826,89 +914,203 @@ bool getNextF1Session(F1SessionInfo &outSession, String &outGpTitle, String &out
 
   return found;
 }
+static uint16_t cfShade565(uint8_t lum)
+{
+  uint8_t v = constrain((int)lum, 10, 170);
+  uint16_t r = (uint16_t)((v * 31) / 255);
+  uint16_t g = (uint16_t)((v * 63) / 255);
+  uint16_t b = (uint16_t)(((v + 6) * 31) / 255); // crisp graphite-silver highlight
+  return (r << 11) | (g << 5) | b;
+}
+
+static void fillCarbonFiberSlice(TFT_eSprite &spr, int16_t startY, int16_t sliceH)
+{
+  static uint8_t tileLum[16][16];
+  static bool tileReady = false;
+  if (!tileReady)
+  {
+    for (int y = 0; y < 16; y++)
+    {
+      for (int x = 0; x < 16; x++)
+      {
+        int diag = (x + y * 2) & 15;
+        int step = (x - y + 32) & 15;
+
+        int cell = ((diag >> 2) + (step >> 2)) & 3;
+        bool isHighlightRib = (cell < 2);
+
+        int across = diag & 3;
+        int along  = step & 7;
+
+        // Stronger 3D specular ridge + deeper shadow seam so weave pops on ILI9341 LCD
+        static const int8_t ribProfile[4]  = {-28, 28, 54, 12};
+        static const int8_t archProfile[8] = {-14, 0, 12, 18, 18, 12, 0, -14};
+        int8_t fiberSheen = ((x ^ y) & 1) ? 4 : -4;
+
+        int val = (isHighlightRib ? 66 : 36) + ribProfile[across] + archProfile[along] + fiberSheen;
+        tileLum[y][x] = (uint8_t)constrain(val, 14, 162);
+      }
+    }
+    tileReady = true;
+  }
+
+  for (int16_t y = 0; y < sliceH; y++)
+  {
+    int16_t screenY = startY + y;
+    float dy = ((float)screenY - 115.0f) / 135.0f;
+    float dy2 = dy * dy;
+    uint8_t ty = (uint8_t)(screenY & 15);
+
+    for (int16_t x = 0; x < 320; x++)
+    {
+      float dx = ((float)x - 160.0f) / 185.0f;
+      float dist2 = dx * dx + dy2;
+      int vignette = (int)(dist2 * 22.0f);
+      int lum = (int)tileLum[ty][x & 15] - vignette;
+      spr.drawPixel(x, y, cfShade565((uint8_t)constrain(lum, 14, 165)));
+    }
+  }
+}
+
+static void fillCarbonFiberScreen(int16_t startY, int16_t height)
+{
+  const int16_t stripH = 24;
+  TFT_eSprite strip(&tft);
+  strip.setColorDepth(16);
+  if (strip.createSprite(320, stripH) == nullptr)
+  {
+    tft.fillRect(0, startY, 320, height, F1_SLATE_BG);
+    return;
+  }
+
+  for (int16_t y = startY; y < (startY + height); y += stripH)
+  {
+    int16_t h = min((int16_t)stripH, (int16_t)((startY + height) - y));
+    fillCarbonFiberSlice(strip, y, h);
+    strip.pushSprite(0, y, 0, 0, 320, h);
+  }
+  strip.deleteSprite();
+}
+int gSelectedF1Round = -1; // -1 = auto-track next upcoming round; 0..23 = user-browsed round index
+
+static String toTitleCaseGp(String raw)
+{
+  raw.trim();
+  raw.replace("FORMULA 1 ", "");
+  raw.replace("Formula 1 ", "");
+  raw.replace(" GP", " Grand Prix");
+  raw.replace(" gp", " Grand Prix");
+
+  bool capNext = true;
+  for (unsigned int i = 0; i < raw.length(); i++)
+  {
+    char c = raw[i];
+    if (c == ' ' || c == '-' || c == '(')
+    {
+      capNext = true;
+    }
+    else if (capNext)
+    {
+      raw.setCharAt(i, toupper(c));
+      capNext = false;
+    }
+    else
+    {
+      raw.setCharAt(i, tolower(c));
+    }
+  }
+  return raw;
+}
+
 void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon, time_t rawLocal)
 {
-  extern int countdownClockMode;
-  extern bool hasDestUtcOffset;
-  extern bool gIslandPlusOne;
-  extern long getEffectiveDestOffsetSec();
-
-  uint16_t topBarBg = tft.alphaBlend(55, TFT_BLACK, F1_SLATE_BG);
-  tft.fillRect(0, 0, 320, 23, topBarBg);
-
-  int rssi = WiFi.RSSI();
-  int bars = (WiFi.status() != WL_CONNECTED) ? 0 : ((rssi > -60) ? 4 : ((rssi > -70) ? 3 : ((rssi > -80) ? 2 : 1)));
-  for (int b = 0; b < 4; b++)
+  const int16_t topH = 24;
+  TFT_eSprite topSpr(&tft);
+  topSpr.setColorDepth(16);
+  if (topSpr.createSprite(320, topH) != nullptr)
   {
-    int16_t bh = 3 + (b * 2);
-    int16_t bx = 5 + (b * 4);
-    int16_t by = 18 - bh;
-    tft.fillRect(bx, by, 3, bh, (b < bars) ? F1_SUCCESS : tft.alphaBlend(80, TFT_SILVER, topBarBg));
+    fillCarbonFiberSlice(topSpr, 0, topH);
+    for (int16_t y = 0; y < topH; y++)
+    {
+      for (int16_t x = 0; x < 320; x++)
+      {
+        uint16_t bgPix = topSpr.readPixel(x, y);
+        topSpr.drawPixel(x, y, tft.alphaBlend(55, TFT_BLACK, bgPix));
+      }
+    }
+    topSpr.drawFastHLine(0, topH - 1, 320, tft.alphaBlend(75, TFT_SILVER, topSpr.readPixel(160, topH - 1)));
+
+    int rssi = WiFi.RSSI();
+    int bars = (WiFi.status() != WL_CONNECTED) ? 0 : ((rssi > -60) ? 4 : ((rssi > -70) ? 3 : ((rssi > -80) ? 2 : 1)));
+    for (int b = 0; b < 4; b++)
+    {
+      int16_t bh = 3 + (b * 2);
+      int16_t bx = 5 + (b * 4);
+      int16_t by = 18 - bh;
+      uint16_t barCol = (b < bars) ? F1_SUCCESS : tft.alphaBlend(80, TFT_SILVER, topSpr.readPixel(bx, by));
+      topSpr.fillRect(bx, by, 3, bh, barCol);
+    }
+
+    struct tm activeTm = {};
+    time_t nowUtc = time(nullptr);
+    if (isCurrentlyOnHoliday(nowUtc) && hasDestUtcOffset)
+    {
+      time_t destEp = rawLocal + getEffectiveDestOffsetSec();
+      gmtime_r(&destEp, &activeTm);
+    }
+    else
+    {
+      localtime_r(&rawLocal, &activeTm);
+    }
+
+    char timeOnlyStr[12];
+    snprintf(timeOnlyStr, sizeof(timeOnlyStr), "%02d:%02d", activeTm.tm_hour, activeTm.tm_min);
+
+    topSpr.setFreeFont(nullptr);
+    topSpr.setTextFont(2);
+    topSpr.setTextSize(1);
+    topSpr.setTextDatum(ML_DATUM);
+    topSpr.setTextColor(TFT_BLACK);
+    topSpr.drawString(timeOnlyStr, 28, 13, 2);
+    topSpr.setTextColor(TFT_WHITE);
+    topSpr.drawString(timeOnlyStr, 27, 12, 2);
+
+    const int16_t gx = 307, gy = 12;
+    topSpr.drawCircle(gx, gy, 6, TFT_WHITE);
+    topSpr.drawCircle(gx, gy, 5, TFT_WHITE);
+    topSpr.drawCircle(gx, gy, 2, TFT_WHITE);
+    for (int a = 0; a < 8; a++)
+    {
+      float rad = a * 0.785398f;
+      int16_t tx = gx + (int16_t)roundf(cosf(rad) * 8.0f);
+      int16_t ty = gy + (int16_t)roundf(sinf(rad) * 8.0f);
+      int16_t tx2 = gx + (int16_t)roundf(cosf(rad) * 9.0f);
+      int16_t ty2 = gy + (int16_t)roundf(sinf(rad) * 9.0f);
+      topSpr.drawPixel(tx, ty, TFT_WHITE);
+      topSpr.drawPixel(tx2, ty2, TFT_WHITE);
+    }
+
+    topSpr.pushSprite(0, 0);
+    topSpr.deleteSprite();
   }
 
-  struct tm ukTm = {};
-  localtime_r(&rawLocal, &ukTm);
-  const char *modeLabel = (countdownClockMode == 1) ? "LOCAL TIME" : ((countdownClockMode == 2) ? "UK TIME" : "COUNTDOWN");
-  char topStr[38];
-  snprintf(topStr, sizeof(topStr), "%s  |  UK %02d:%02d", modeLabel, ukTm.tm_hour, ukTm.tm_min);
-
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString(topStr, 27, 11, 2);
-
-  int16_t gx = 307, gy = 11;
-  tft.drawCircle(gx, gy, 5, TFT_WHITE);
-  tft.drawCircle(gx, gy, 2, TFT_WHITE);
-  for (int a = 0; a < 8; a++)
-  {
-    float rad = a * 0.785398f;
-    tft.drawPixel(gx + (int16_t)roundf(cosf(rad) * 7.0f), gy + (int16_t)roundf(sinf(rad) * 7.0f), TFT_WHITE);
-  }
-  tft.setTextDatum(TL_DATUM);
-
-  const int16_t boxY = 50;
+  // Always use full-size 7-segment LEDs:
+  // - If days >= 100: 7 digits (DDD : HH : MM) -> DAYS, HRS, MINS
+  // - If days <  100: 8 digits (DD : HH : MM : SS) -> DAYS, HRS, MINS, SECS
+  const int16_t boxY = 36;
   const int16_t boxH = 68;
   TFT_eSprite ledSpr(&tft);
   ledSpr.setColorDepth(16);
   if (ledSpr.createSprite(320, boxH) == nullptr)
     return;
-  ledSpr.fillSprite(F1_SLATE_BG);
 
-  int d1 = 0, d2 = 0, h1 = 0, h2 = 0, m1 = 0, m2 = 0, s1 = 0, s2 = 0;
-  uint16_t activeCol = TFT_WHITE;
-  uint16_t ghostCol = tft.alphaBlend(45, 0xF800, F1_SLATE_BG);
+  fillCarbonFiberSlice(ledSpr, boxY, boxH);
 
-  if (countdownClockMode == 0)
-  {
-    int cDays = constrain(days, 0, 99);
-    d1 = cDays / 10; d2 = cDays % 10;
-    h1 = hours / 10; h2 = hours % 10;
-    m1 = mins / 10;  m2 = mins % 10;
-    s1 = secs / 10;  s2 = secs % 10;
-  }
-  else
-  {
-    struct tm dispTm = {};
-    if (countdownClockMode == 1)
-    {
-      long effOff = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
-      time_t destEp = rawLocal + effOff;
-      gmtime_r(&destEp, &dispTm);
-      activeCol = TFT_GOLD;
-    }
-    else
-    {
-      localtime_r(&rawLocal, &dispTm);
-      activeCol = F1_ACCENT;
-    }
-    d1 = 0; d2 = 0;
-    h1 = dispTm.tm_hour / 10; h2 = dispTm.tm_hour % 10;
-    m1 = dispTm.tm_min / 10;  m2 = dispTm.tm_min % 10;
-    s1 = dispTm.tm_sec / 10;  s2 = dispTm.tm_sec % 10;
-  }
+  int cDays = constrain(days, 0, 999);
+  bool omitSecs = (cDays >= 100);
+
+  const uint16_t activeCol = 0xFEA0;
+  const uint16_t ghostTint = 0x9340;
 
   static const uint8_t segMap[10] = {
       0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
@@ -917,7 +1119,15 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     uint8_t mask = (val >= 0 && val <= 9) ? segMap[val] : 0;
     int16_t halfH = h / 2;
     auto seg = [&](uint8_t bit, int16_t sx, int16_t sy, int16_t sw, int16_t sh) {
-      ledSpr.fillRoundRect(sx, sy, sw, sh, 1, (mask & bit) ? activeCol : ghostCol);
+      if (mask & bit)
+      {
+        ledSpr.fillRoundRect(sx, sy, sw, sh, 1, activeCol);
+      }
+      else
+      {
+        uint16_t bgSample = ledSpr.readPixel(sx + sw / 2, sy + sh / 2);
+        ledSpr.fillRoundRect(sx, sy, sw, sh, 1, tft.alphaBlend(38, ghostTint, bgSample));
+      }
     };
     seg(0x01, x + 2,     y,                 w - 4, t);
     seg(0x02, x + w - t, y + 2,             t,     halfH - 2);
@@ -928,12 +1138,29 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     seg(0x40, x + 2,     y + halfH - t / 2, w - 4, t);
   };
 
-  const int16_t dW = 26, dH = 42, dT = 4, pairGap = 5, colGap = 16;
-  const int16_t totalW = (dW * 8) + (pairGap * 4) + (colGap * 3);
+  const int16_t dW = 26;
+  const int16_t dH = 42;
+  const int16_t dT = 4;
+  const int16_t pairGap = 5;
+  const int16_t colGap = 16;
+
+  int numGroups = omitSecs ? 3 : 4;
+  int numDigits = omitSecs ? 7 : 8;
+  int numInnerGaps = 4; // (3-1)+(2-1)+(2-1) = 4 for DDD:HH:MM; (2-1)*4 = 4 for DD:HH:MM:SS
+  int numColons = numGroups - 1;
+  const int16_t totalW = (dW * numDigits) + (pairGap * numInnerGaps) + (colGap * numColons);
+
   int16_t cx = (320 - totalW) / 2;
   const int16_t dy = 4;
 
-  const int vals[8] = {d1, d2, h1, h2, m1, m2, s1, s2};
+  const int groupCounts[4] = {omitSecs ? 3 : 2, 2, 2, 2};
+  const int groupDigits[4][3] = {
+      {omitSecs ? (cDays / 100) : ((cDays / 10) % 10),
+       omitSecs ? ((cDays / 10) % 10) : (cDays % 10),
+       cDays % 10},
+      {hours / 10, hours % 10, 0},
+      {mins / 10,  mins % 10,  0},
+      {secs / 10,  secs % 10,  0}};
   const char *unitLbls[4] = {"DAYS", "HRS", "MINS", "SECS"};
 
   ledSpr.setFreeFont(nullptr);
@@ -941,24 +1168,37 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
   ledSpr.setTextSize(1);
   ledSpr.setTextDatum(TC_DATUM);
 
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < numGroups; p++)
   {
-    int16_t pairStart = cx;
-    drawGhostedDigit(cx, dy, dW, dH, dT, vals[p * 2]);
-    cx += dW + pairGap;
-    drawGhostedDigit(cx, dy, dW, dH, dT, vals[p * 2 + 1]);
-    cx += dW;
+    int16_t groupStart = cx;
+    int gCnt = groupCounts[p];
+    for (int d = 0; d < gCnt; d++)
+    {
+      drawGhostedDigit(cx, dy, dW, dH, dT, groupDigits[p][d]);
+      cx += dW;
+      if (d < gCnt - 1)
+        cx += pairGap;
+    }
 
-    int16_t pairMid = (pairStart + cx) / 2;
+    int16_t groupMid = (groupStart + cx) / 2;
     ledSpr.setTextColor(TFT_SILVER);
-    ledSpr.drawString(unitLbls[p], pairMid, dy + dH + 5, 2);
+    ledSpr.drawString(unitLbls[p], groupMid, dy + dH + 5, 2);
 
-    if (p < 3)
+    if (p < numGroups - 1)
     {
       int16_t dotX = cx + (colGap / 2);
-      uint16_t dotCol = showColon ? activeCol : ghostCol;
-      ledSpr.fillRect(dotX - 2, dy + 12, 4, 4, dotCol);
-      ledSpr.fillRect(dotX - 2, dy + 27, 4, 4, dotCol);
+      if (showColon)
+      {
+        ledSpr.fillRect(dotX - 2, dy + 12, 4, 4, activeCol);
+        ledSpr.fillRect(dotX - 2, dy + 27, 4, 4, activeCol);
+      }
+      else
+      {
+        uint16_t bg1 = ledSpr.readPixel(dotX, dy + 14);
+        uint16_t bg2 = ledSpr.readPixel(dotX, dy + 29);
+        ledSpr.fillRect(dotX - 2, dy + 12, 4, 4, tft.alphaBlend(38, ghostTint, bg1));
+        ledSpr.fillRect(dotX - 2, dy + 27, 4, 4, tft.alphaBlend(38, ghostTint, bg2));
+      }
       cx += colGap;
     }
   }
@@ -973,222 +1213,404 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
   int count = 0;
 
   taskENTER_CRITICAL(&gF1Mux);
-  count = gF1SessionCount;
-  for (int i = 0; i < 5; i++)
-    snap[i] = gF1Sessions[i];
+  if (gSelectedF1Round >= 0 && gSelectedF1Round < gF1CalendarCount)
+  {
+    if (gF1Calendar[gSelectedF1Round].sessionCount > 0)
+    {
+      count = gF1Calendar[gSelectedF1Round].sessionCount;
+      for (int i = 0; i < 5; i++)
+        snap[i] = gF1Calendar[gSelectedF1Round].sessions[i];
+    }
+    else if (gF1Calendar[gSelectedF1Round].raceEpochUtc > 0)
+    {
+      snap[0].valid = true;
+      strlcpy(snap[0].shortName, "RACE", sizeof(snap[0].shortName));
+      strlcpy(snap[0].fullName, "Grand Prix", sizeof(snap[0].fullName));
+      snap[0].epochUtc = gF1Calendar[gSelectedF1Round].raceEpochUtc;
+      count = 1;
+    }
+  }
+  else
+  {
+    count = gF1SessionCount;
+    for (int i = 0; i < 5; i++)
+      snap[i] = gF1Sessions[i];
+  }
   taskEXIT_CRITICAL(&gF1Mux);
+
+  // If only 1 session (Race) is known, right-align it into slot 4 and omit the 4 empty boxes
+  F1SessionInfo slots[5] = {};
+  if (count == 1 && snap[0].valid)
+  {
+    slots[4] = snap[0];
+  }
+  else
+  {
+    for (int i = 0; i < count && i < 5; i++)
+      slots[i] = snap[i];
+  }
 
   const int16_t marginX = 6;
   const int16_t gap = 5;
   const int16_t cardW = (320 - (marginX * 2) - (gap * 4)) / 5;
 
-  int nextIdx = -1;
-  for (int i = 0; i < count; i++)
+  int nextSlot = -1;
+  for (int i = 0; i < 5; i++)
   {
-    if (snap[i].valid && snap[i].epochUtc > nowUtc)
+    if (slots[i].valid && slots[i].epochUtc > nowUtc)
     {
-      nextIdx = i;
+      nextSlot = i;
       break;
     }
   }
 
   const char *days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
-  uint16_t cardBgNorm   = tft.alphaBlend(85,  TFT_BLACK, F1_SLATE_BG);
-  uint16_t cardBgNext   = tft.alphaBlend(110, 0x4800,    F1_SLATE_BG);
-  uint16_t cardBdNorm   = tft.alphaBlend(90,  TFT_SILVER, F1_SLATE_BG);
-  uint16_t cardBdDone   = tft.alphaBlend(55,  TFT_SILVER, F1_SLATE_BG);
+  TFT_eSprite rowSpr(&tft);
+  rowSpr.setColorDepth(16);
+  bool useSpr = (rowSpr.createSprite(320, stripH) != nullptr);
+  if (useSpr)
+  {
+    fillCarbonFiberSlice(rowSpr, stripY, stripH);
+  }
 
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(MC_DATUM);
+  auto drawCardGlass = [&](int16_t x, int16_t w, int16_t h, bool isNext, bool isDone) {
+    uint16_t tintCol   = isNext ? 0x0A42 : TFT_BLACK;
+    uint8_t  tintAlpha = isNext ? 145 : 135;
+    uint16_t borderCol = isNext ? F1_SUCCESS : (isDone ? 0x528A : 0x7BEF);
+
+    if (useSpr)
+    {
+      for (int16_t py = 1; py < h - 1; py++)
+      {
+        for (int16_t px = x + 1; px < x + w - 1; px++)
+        {
+          rowSpr.drawPixel(px, py, tft.alphaBlend(tintAlpha, tintCol, rowSpr.readPixel(px, py)));
+        }
+      }
+      rowSpr.drawRoundRect(x, 0, w, h, 7, borderCol);
+    }
+    else
+    {
+      uint16_t fallbackBg = isNext ? 0x09A2 : 0x10A2;
+      tft.fillRoundRect(x, stripY, w, h, 7, fallbackBg);
+      tft.drawRoundRect(x, stripY, w, h, 7, borderCol);
+    }
+  };
 
   for (int i = 0; i < 5; i++)
   {
+    if (!slots[i].valid)
+      continue;
+
     int16_t cx = marginX + i * (cardW + gap);
     int16_t midX = cx + (cardW / 2);
-    bool isNext = (i == nextIdx);
-    bool isDone = (i < count && snap[i].valid && snap[i].epochUtc <= nowUtc && !isNext);
+    bool isNext = (i == nextSlot);
+    bool isDone = (slots[i].epochUtc <= nowUtc && !isNext);
 
-    uint16_t bgCol     = isNext ? cardBgNext : cardBgNorm;
-    uint16_t borderCol = isNext ? F1_DANGER : (isDone ? cardBdDone : cardBdNorm);
-    uint16_t titleCol  = isNext ? TFT_WHITE : (isDone ? F1_TEXT_MUTED : TFT_SILVER);
+    drawCardGlass(cx, cardW, stripH, isNext, isDone);
 
-    tft.fillRoundRect(cx, stripY, cardW, stripH, 7, bgCol);
-    tft.drawRoundRect(cx, stripY, cardW, stripH, 7, borderCol);
+    uint16_t titleCol = isNext ? TFT_WHITE : (isDone ? F1_TEXT_MUTED : TFT_SILVER);
 
-    if (isNext && i > 0)
+    if (useSpr)
     {
-      int16_t ax = cx - 3;
-      int16_t ay = stripY + (stripH / 2);
-      tft.drawLine(ax - 3, ay, ax + 1, ay, TFT_SILVER);
-      tft.drawPixel(ax, ay - 1, TFT_SILVER);
-      tft.drawPixel(ax, ay + 1, TFT_SILVER);
-    }
+      rowSpr.setFreeFont(nullptr);
+      rowSpr.setTextFont(2);
+      rowSpr.setTextSize(1);
+      rowSpr.setTextDatum(MC_DATUM);
 
-    if (i < count && snap[i].valid)
-    {
-      bool isRace = (strcmp(snap[i].shortName, "RACE") == 0);
+      if (isNext && i > 0 && slots[i - 1].valid)
+      {
+        int16_t ax = cx - 3;
+        int16_t ay = stripH / 2;
+        rowSpr.drawLine(ax - 3, ay, ax + 1, ay, F1_SUCCESS);
+        rowSpr.drawPixel(ax, ay - 1, F1_SUCCESS);
+        rowSpr.drawPixel(ax, ay + 1, F1_SUCCESS);
+      }
+
+      bool isRace = (strcmp(slots[i].shortName, "RACE") == 0);
       if (isRace)
       {
         int16_t fx = cx + 6;
-        int16_t fy = stripY + 7;
+        int16_t fy = 9;
         for (int r = 0; r < 3; r++)
           for (int c = 0; c < 4; c++)
-            tft.fillRect(fx + c * 2, fy + r * 2, 2, 2, ((r + c) % 2 == 0) ? (isDone ? TFT_SILVER : TFT_WHITE) : bgCol);
-        tft.setTextColor(titleCol);
-        tft.drawString("RACE", midX + 5, stripY + 11, 2);
+            if ((r + c) % 2 == 0)
+              rowSpr.fillRect(fx + c * 2, fy + r * 2, 2, 2, isDone ? TFT_SILVER : TFT_WHITE);
+        rowSpr.setTextColor(titleCol);
+        rowSpr.drawString("RACE", midX + 5, 13, 2);
       }
       else
       {
-        tft.setTextColor(titleCol);
-        tft.drawString(snap[i].shortName, midX, stripY + 11, 2);
+        rowSpr.setTextColor(titleCol);
+        rowSpr.drawString(slots[i].shortName, midX, 13, 2);
       }
 
       if (isDone)
       {
-        tft.setTextColor(F1_TEXT_MUTED);
-        tft.drawString("Done", midX, stripY + 36, 2);
+        rowSpr.setTextColor(F1_TEXT_MUTED);
+        rowSpr.drawString("Done", midX, 40, 2);
       }
       else
       {
         struct tm locTm = {};
-        localtime_r(&snap[i].epochUtc, &locTm);
+        getActiveF1Tm(slots[i].epochUtc, locTm);
         char dayDateBuf[12];
         char timeBuf[8];
         snprintf(dayDateBuf, sizeof(dayDateBuf), "%s %02d",
                  days[constrain(locTm.tm_wday, 0, 6)], locTm.tm_mday);
         snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", locTm.tm_hour, locTm.tm_min);
 
-        tft.setTextColor(isNext ? TFT_GOLD : TFT_SILVER);
-        tft.drawString(dayDateBuf, midX, stripY + 28, 2);
-        tft.setTextColor(isNext ? F1_DANGER : F1_TEXT_MUTED);
-        tft.drawString(timeBuf, midX, stripY + 44, 2);
+        rowSpr.setTextColor(isNext ? TFT_GOLD : TFT_SILVER);
+        rowSpr.drawString(dayDateBuf, midX, 32, 2);
+        rowSpr.setTextColor(isNext ? F1_SUCCESS : F1_TEXT_MUTED);
+        rowSpr.drawString(timeBuf, midX, 49, 2);
       }
     }
-    else
-    {
-      tft.setTextColor(F1_TEXT_MUTED);
-      tft.drawString("--", midX, stripY + (stripH / 2), 2);
-    }
+  }
+
+  if (useSpr)
+  {
+    rowSpr.pushSprite(0, stripY);
+    rowSpr.deleteSprite();
   }
 
   tft.setTextDatum(TL_DATUM);
 }
+
+static String localityToCountryGp(const String &loc)
+{
+  String l = loc;
+  l.toLowerCase();
+  if (l.indexOf("melbourne") >= 0)   return "Australian Grand Prix";
+  if (l.indexOf("shanghai") >= 0)    return "Chinese Grand Prix";
+  if (l.indexOf("suzuka") >= 0)      return "Japanese Grand Prix";
+  if (l.indexOf("sakhir") >= 0)      return "Bahrain Grand Prix";
+  if (l.indexOf("jeddah") >= 0)      return "Saudi Arabian Grand Prix";
+  if (l.indexOf("miami") >= 0)       return "Miami Grand Prix";
+  if (l.indexOf("imola") >= 0)       return "Emilia Romagna Grand Prix";
+  if (l.indexOf("monte") >= 0)       return "Monaco Grand Prix";
+  if (l.indexOf("montreal") >= 0)    return "Canadian Grand Prix";
+  if (l.indexOf("barcelona") >= 0)   return "Spanish Grand Prix";
+  if (l.indexOf("spielberg") >= 0)   return "Austrian Grand Prix";
+  if (l.indexOf("silverstone") >= 0) return "British Grand Prix";
+  if (l.indexOf("spa") >= 0)         return "Belgian Grand Prix";
+  if (l.indexOf("budapest") >= 0)    return "Hungarian Grand Prix";
+  if (l.indexOf("zandvoort") >= 0)   return "Dutch Grand Prix";
+  if (l.indexOf("monza") >= 0)       return "Italian Grand Prix";
+  if (l.indexOf("madrid") >= 0)      return "Spanish Grand Prix";
+  if (l.indexOf("portim") >= 0)      return "Portuguese Grand Prix";
+  if (l.indexOf("istanbul") >= 0)    return "Turkish Grand Prix";
+  if (l.indexOf("baku") >= 0)        return "Azerbaijan Grand Prix";
+  if (l.indexOf("singapore") >= 0)   return "Singapore Grand Prix";
+  if (l.indexOf("austin") >= 0)      return "United States Grand Prix";
+  if (l.indexOf("mexico") >= 0)      return "Mexico City Grand Prix";
+  if (l.indexOf("paulo") >= 0)       return "Sao Paulo Grand Prix";
+  if (l.indexOf("las vegas") >= 0)   return "Las Vegas Grand Prix";
+  if (l.indexOf("lusail") >= 0 || l.indexOf("doha") >= 0) return "Qatar Grand Prix";
+  if (l.indexOf("abu dhabi") >= 0 || l.indexOf("yas") >= 0) return "Abu Dhabi Grand Prix";
+  return loc + " Grand Prix";
+}
+
 void drawF1MainStatic()
 {
-  tft.fillScreen(F1_SLATE_BG);
-
-  uint16_t topBarBg = tft.alphaBlend(55, TFT_BLACK, F1_SLATE_BG);
-  uint16_t topLineCol = tft.alphaBlend(75, TFT_SILVER, F1_SLATE_BG);
-  tft.fillRect(0, 0, 320, 23, topBarBg);
-  tft.drawFastHLine(0, 23, 320, topLineCol);
-
-  tft.fillRoundRect(10, 28, 28, 20, 4, 0xD800);
-  tft.fillTriangle(13, 43, 17, 33, 16, 43, TFT_WHITE);
-  tft.fillTriangle(17, 33, 19, 33, 16, 43, TFT_WHITE);
-  tft.fillTriangle(17, 33, 29, 33, 27, 35, TFT_WHITE);
-  tft.fillTriangle(17, 33, 27, 35, 16, 35, TFT_WHITE);
-  tft.fillTriangle(17, 43, 19, 38, 19, 43, TFT_WHITE);
-  tft.fillTriangle(19, 38, 27, 38, 25, 40, TFT_WHITE);
-  tft.fillTriangle(19, 38, 25, 40, 18, 40, TFT_WHITE);
-  tft.fillTriangle(28, 43, 31, 33, 34, 33, TFT_WHITE);
-  tft.fillTriangle(28, 43, 34, 33, 31, 43, TFT_WHITE);
+  fillCarbonFiberScreen(0, 240);
 
   F1SessionInfo nextSess = {};
-  String gpTitle, locName, circName;
+  String gpTitle, locName, countryName;
   int rnd = 0, ssn = 2026;
-  bool hasNext = getNextF1Session(nextSess, gpTitle, locName, rnd, ssn);
+  getNextF1Session(nextSess, gpTitle, locName, rnd, ssn);
   time_t raceEp = 0;
   time_t nowUtc = time(nullptr);
+  int calCount = 0;
+  int activeCalIdx = -1;
 
   taskENTER_CRITICAL(&gF1Mux);
-  circName = gF1CircuitName;
+  calCount = gF1CalendarCount;
+  countryName = gF1Country;
   if (gF1SessionCount > 0 && gF1Sessions[gF1SessionCount - 1].valid)
   {
     raceEp = gF1Sessions[gF1SessionCount - 1].epochUtc;
   }
-  taskEXIT_CRITICAL(&gF1Mux);
 
-  bool isFutureSession = (hasNext && nextSess.epochUtc > nowUtc);
-
-  tft.fillSmoothCircle(46, 38, 3, isFutureSession ? F1_SUCCESS : TFT_GOLD, F1_SLATE_BG);
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TFT_SILVER);
-  String nextLbl = isFutureSession
-                       ? ("Next: " + String(nextSess.fullName))
-                       : (f1FetchInProgress ? "Syncing schedule..." : (String(ssn) + " Season Complete"));
-  tft.drawString(nextLbl, 54, 38, 2);
-
-  const int16_t cardX = 8, cardY = 122, cardW = 304, cardH = 46;
-  uint16_t cardFill = tft.alphaBlend(85, TFT_BLACK, F1_SLATE_BG);
-  uint16_t cardEdge = tft.alphaBlend(90, TFT_SILVER, F1_SLATE_BG);
-  tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, cardFill);
-  tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, cardEdge);
-
-  String gpUpper = gpTitle;
-  gpUpper.replace(" GP", " GRAND PRIX");
-  gpUpper.toUpperCase();
-  if (gpUpper.length() == 0)
-    gpUpper = "FORMULA 1 WORLD CHAMPIONSHIP";
-  else if (!gpUpper.startsWith("FORMULA 1"))
-    gpUpper = "FORMULA 1 " + gpUpper;
-
-  while (gpUpper.length() > 10 && tft.textWidth(gpUpper, 2) > (cardW - 16))
+  if (gSelectedF1Round >= 0 && gSelectedF1Round < calCount)
   {
-    gpUpper.remove(gpUpper.length() - 1);
-  }
-
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString(gpUpper, 160, cardY + 14, 2);
-
-  String raceDateStr = "";
-  if (raceEp > 0)
-  {
-    const char *days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-    const char *mons[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-    struct tm rTm = {};
-    localtime_r(&raceEp, &rTm);
-    char dBuf[16];
-    snprintf(dBuf, sizeof(dBuf), "%s %02d %s",
-             days[constrain(rTm.tm_wday, 0, 6)],
-             rTm.tm_mday,
-             mons[constrain(rTm.tm_mon, 0, 11)]);
-    raceDateStr = String(dBuf);
-  }
-
-  String baseLoc = (circName.length() > 0) ? circName : locName;
-  String suffix = "";
-  if (rnd > 0 && raceDateStr.length() > 0)
-    suffix = " | R" + String(rnd) + " | " + raceDateStr;
-  else if (rnd > 0)
-    suffix = " | Round " + String(rnd);
-
-  String subLine = "";
-  if (baseLoc.length() > 0)
-  {
-    while (baseLoc.length() > 6 && tft.textWidth(baseLoc + suffix, 2) > (cardW - 14))
-    {
-      baseLoc.remove(baseLoc.length() - 1);
-    }
-    subLine = baseLoc + suffix;
+    activeCalIdx = gSelectedF1Round;
   }
   else
   {
-    subLine = "Season " + String(ssn);
+    for (int i = 0; i < calCount; i++)
+    {
+      if (gF1Calendar[i].round == rnd)
+      {
+        activeCalIdx = i;
+        gSelectedF1Round = i;
+        break;
+      }
+    }
   }
 
-  tft.setTextColor(TFT_GOLD);
-  tft.drawString(subLine, 160, cardY + 32, 2);
-  tft.setTextDatum(TL_DATUM);
+  if (activeCalIdx >= 0 && activeCalIdx < calCount)
+  {
+    String calGp = String(gF1Calendar[activeCalIdx].raceName);
+    String calCountry = String(gF1Calendar[activeCalIdx].country);
+    locName = String(gF1Calendar[activeCalIdx].locality);
+    rnd     = gF1Calendar[activeCalIdx].round;
+    raceEp  = gF1Calendar[activeCalIdx].raceEpochUtc;
 
-  drawF1WeekendStrip(176, 56, nowUtc);
+    if (calGp.length() > 0)
+      gpTitle = calGp;
+    else if (calCountry.length() > 0)
+      gpTitle = calCountry + " Grand Prix";
+    else
+      gpTitle = localityToCountryGp(locName);
+  }
+  else if (gpTitle.length() == 0 && locName.length() > 0)
+  {
+    gpTitle = (countryName.length() > 0) ? (countryName + " Grand Prix") : localityToCountryGp(locName);
+  }
+  taskEXIT_CRITICAL(&gF1Mux);
+
+  bool canGoPrev = (activeCalIdx > 0);
+  bool canGoNext = (activeCalIdx >= 0 && activeCalIdx < (calCount - 1));
+
+  const int16_t cardX = 8, cardY = 112, cardW = 304, cardH = 48;
+  TFT_eSprite cardSpr(&tft);
+  cardSpr.setColorDepth(16);
+  if (cardSpr.createSprite(cardW, cardH) != nullptr)
+  {
+    TFT_eSprite rowTmp(&tft);
+    rowTmp.setColorDepth(16);
+    if (rowTmp.createSprite(320, cardH) != nullptr)
+    {
+      fillCarbonFiberSlice(rowTmp, cardY, cardH);
+      for (int16_t py = 1; py < cardH - 1; py++)
+      {
+        for (int16_t px = 1; px < cardW - 1; px++)
+        {
+          uint16_t bg = rowTmp.readPixel(cardX + px, py);
+          cardSpr.drawPixel(px, py, tft.alphaBlend(135, TFT_BLACK, bg));
+        }
+      }
+      for (int16_t px = 0; px < cardW; px++)
+      {
+        cardSpr.drawPixel(px, 0, rowTmp.readPixel(cardX + px, 0));
+        cardSpr.drawPixel(px, cardH - 1, rowTmp.readPixel(cardX + px, cardH - 1));
+      }
+      rowTmp.deleteSprite();
+    }
+    cardSpr.drawRoundRect(0, 0, cardW, cardH, 8, 0x7BEF);
+
+    if (canGoPrev)
+    {
+      int16_t ax = 14, ay = cardH / 2;
+      cardSpr.fillTriangle(ax - 5, ay, ax + 3, ay - 7, ax + 3, ay + 7, TFT_GOLD);
+    }
+    if (canGoNext)
+    {
+      int16_t ax = cardW - 14, ay = cardH / 2;
+      cardSpr.fillTriangle(ax + 5, ay, ax - 3, ay - 7, ax - 3, ay + 7, TFT_GOLD);
+    }
+
+    const int16_t maxTitleW = cardW - 52;
+    String gpClean = toTitleCaseGp(gpTitle);
+    if (gpClean.length() == 0)
+      gpClean = f1FetchInProgress ? "Syncing F1 Schedule..." : "Formula 1 World Championship";
+
+    while (gpClean.length() > 10 && cardSpr.textWidth(gpClean, 2) > maxTitleW)
+    {
+      gpClean.remove(gpClean.length() - 1);
+    }
+
+    cardSpr.setFreeFont(nullptr);
+    cardSpr.setTextFont(2);
+    cardSpr.setTextSize(1);
+    cardSpr.setTextDatum(MC_DATUM);
+    cardSpr.setTextColor(TFT_WHITE);
+    cardSpr.drawString(gpClean, cardW / 2, 15, 2);
+
+    String raceDateStr = "";
+    if (raceEp > 0)
+    {
+      const char *days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+      const char *mons[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+      struct tm rTm = {};
+      getActiveF1Tm(raceEp, rTm);
+      char dBuf[16];
+      snprintf(dBuf, sizeof(dBuf), "%s %02d %s",
+               days[constrain(rTm.tm_wday, 0, 6)],
+               rTm.tm_mday,
+               mons[constrain(rTm.tm_mon, 0, 11)]);
+      raceDateStr = String(dBuf);
+    }
+
+    String cityStr = locName;
+    String suffix = "";
+    if (rnd > 0 && raceDateStr.length() > 0)
+      suffix = " | R" + String(rnd) + " | " + raceDateStr;
+    else if (rnd > 0)
+      suffix = " | Round " + String(rnd);
+
+    String subLine = "";
+    if (cityStr.length() > 0)
+    {
+      while (cityStr.length() > 6 && cardSpr.textWidth(cityStr + suffix, 2) > maxTitleW)
+      {
+        cityStr.remove(cityStr.length() - 1);
+      }
+      subLine = cityStr + suffix;
+    }
+    else
+    {
+      subLine = "Season " + String(ssn);
+    }
+
+    cardSpr.setTextColor(TFT_GOLD);
+    cardSpr.drawString(subLine, cardW / 2, 33, 2);
+
+    cardSpr.pushSprite(cardX, cardY);
+    cardSpr.deleteSprite();
+  }
+
+  tft.setTextDatum(TL_DATUM);
+  drawF1WeekendStrip(168, 64, nowUtc);
+}
+
+time_t getSelectedF1TargetEpoch(time_t nowUtc)
+{
+  time_t targetEp = 0;
+  taskENTER_CRITICAL(&gF1Mux);
+  if (gSelectedF1Round >= 0 && gSelectedF1Round < gF1CalendarCount)
+  {
+    int sCnt = gF1Calendar[gSelectedF1Round].sessionCount;
+    for (int i = 0; i < sCnt; i++)
+    {
+      if (gF1Calendar[gSelectedF1Round].sessions[i].valid &&
+          gF1Calendar[gSelectedF1Round].sessions[i].epochUtc > nowUtc)
+      {
+        targetEp = gF1Calendar[gSelectedF1Round].sessions[i].epochUtc;
+        break;
+      }
+    }
+    if (targetEp == 0)
+    {
+      targetEp = gF1Calendar[gSelectedF1Round].raceEpochUtc;
+    }
+  }
+  else
+  {
+    for (int i = 0; i < gF1SessionCount; i++)
+    {
+      if (gF1Sessions[i].valid && gF1Sessions[i].epochUtc > nowUtc)
+      {
+        targetEp = gF1Sessions[i].epochUtc;
+        break;
+      }
+    }
+  }
+  taskEXIT_CRITICAL(&gF1Mux);
+  return targetEp;
 }
 
 static void renderF1HubPage(int activeTab, int calPageOffset)
@@ -1378,9 +1800,12 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
       tft.drawString(String(snap[i].points) + "p", rx + 138, ry, 2);
     }
   }
-  else
+    else
   {
-    F1RaceCalendarItem snap[24] = {};
+    F1RaceCalendarItem *snap = new F1RaceCalendarItem[24]();
+    if (!snap)
+      return;
+
     int count = 0;
     taskENTER_CRITICAL(&gF1Mux);
     count = gF1CalendarCount;
@@ -1390,6 +1815,7 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
 
     if (count == 0)
     {
+      delete[] snap;
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading Calendar..." : "2027 Calendar Not Published Yet", 160, cardY + 50, 2);
@@ -1426,6 +1852,8 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
       tft.setTextColor(snap[idx].hasSprint ? F1_ACCENT : TFT_GOLD, F1_CARD);
       tft.drawString(snap[idx].dateShort, rx + 138, ry, 2);
     }
+
+    delete[] snap;
   }
 
   tft.setTextDatum(TL_DATUM);
@@ -1530,4 +1958,22 @@ void openF1HubScreen()
   }
 
   initSprites();
+}
+
+bool stepSelectedF1Round(int delta)
+{
+  bool changed = false;
+  taskENTER_CRITICAL(&gF1Mux);
+  if (gF1CalendarCount > 0)
+  {
+    int cur = (gSelectedF1Round >= 0 && gSelectedF1Round < gF1CalendarCount) ? gSelectedF1Round : 0;
+    int nxt = cur + delta;
+    if (nxt >= 0 && nxt < gF1CalendarCount)
+    {
+      gSelectedF1Round = nxt;
+      changed = true;
+    }
+  }
+  taskEXIT_CRITICAL(&gF1Mux);
+  return changed;
 }

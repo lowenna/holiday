@@ -34,12 +34,18 @@ struct F1ConstructorStanding
 struct F1RaceCalendarItem
 {
   int round;
+  char raceName[32];
+  char country[20];
   char locality[18];
+  char circuit[28];
   char dateShort[10];
   time_t raceEpochUtc;
+  F1SessionInfo sessions[5];
+  int sessionCount;
   bool hasSprint;
   bool valid;
 };
+
 
 extern bool gF1ModeEnabled;
 extern volatile bool f1FetchInProgress;
