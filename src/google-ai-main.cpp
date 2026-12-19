@@ -4024,7 +4024,8 @@ void loop()
    if (!testedF1AudioOnce && hasF1ScheduleLoaded())
    {
      testedF1AudioOnce = true;
-     playF1ThemeMelody(); // Temporary test: swap to playF1StartingLightsSequence() to test the 5-light beeps
+     //playF1ThemeMelody(); // Temporary test: swap to playF1StartingLightsSequence() to test the 5-light beeps
+     playF1StartingLightsSequence();
    }
    if (!inDimClockMode)
    {

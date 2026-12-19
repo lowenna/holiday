@@ -6459,7 +6459,8 @@ void loop()
    if (!testedF1AudioOnce && hasF1ScheduleLoaded())
    {
      testedF1AudioOnce = true;
-     playF1ThemeMelody(); // Temporary test: swap to playF1StartingLightsSequence() to test the 5-light beeps
+     //playF1ThemeMelody(); // Temporary test: swap to playF1StartingLightsSequence() to test the 5-light beeps
+     playF1StartingLightsSequence();
    }
    if (!inDimClockMode)
    {
@@ -9997,7 +9998,7 @@ void updateF1Audio();
 
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.19.0654"
+#define FW_VERSION "2026.12.19.0658"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
