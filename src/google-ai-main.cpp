@@ -28,54 +28,10 @@
 #include <esp_ota_ops.h>
 #include "otawebpage.h"
 #include "f1.h"
+#include "gpiopins.h"
 
 SET_LOOP_TASK_STACK_SIZE(16384);
 
-
-
-/*
- AI Prompt
- You've been helping me with this project. I'm not including all files, but the main
- ones for now can be at
-
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/google-ai-main.cpp
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/iss.cpp
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/weather.cpp
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/audio.cpp
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/eyes.cpp
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/ota_updater.cpp
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/maldives.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/platformio.ini
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/ota_updater.h
-
-
- This is the second batch of files
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/otawebpage.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/f1.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/iss.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/audio.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/FreeSans7pt7b.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/fw_version.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/NotoSansBold36.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/f1.cpp
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/publish.cmd
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/scripts/publish_firmware.py
-
- Third batch
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/include/planets.h
- https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/src/planets.cpp
-
- Can you confirm you can see ALL these files. I know the URLs are correct, but sometimes
- you only read some of them. Make sure every link above is read.
- 
- Once read, please confirm what they do so I can be sure
- you can help me update it. 
- 
- The target device is an ESP32 AZ-Delivery DevKit V4 with a 2.8" AZ-Touch MOD display. 
- 
- The project is a holiday countdown timer with OTA firmware update, weather info, 
- and birthday celebration features.
- */
 
 char otaHostname[24];
 WebServer otaServer(80);
@@ -115,12 +71,6 @@ int countdownClockMode = 0;
 void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH);
 void drawWifiSignalBars(int x, int y);
 
-// ============================================================================
-// Hardware & Layout Constants
-// ============================================================================
-constexpr uint8_t AZTOUCH_BEEPER = 21;
-constexpr uint8_t AZTOUCH_TOUCH_CS = 14;
-constexpr uint8_t AZTOUCH_TOUCH_IRQ = 27;
 
 // AZ-Touch MOD V01-03, 2.8" display default calibration values (overridden by NVS if calibrated)
 constexpr int16_t DEFAULT_TOUCH_MIN_X = 370;
@@ -1277,7 +1227,6 @@ bool gMdnsOk = false;
 
 void drawModernHeader(const char *title, const char *badgeText)
 {
-  (void)badgeText; // Unused; kept in signature so existing callers need no changes
   tft.fillScreen(UI_BG);
   tft.fillRect(0, 0, SCREEN_W, 28, UI_CARD);
   tft.drawFastHLine(0, 28, SCREEN_W, UI_BORDER);
@@ -1291,8 +1240,17 @@ void drawModernHeader(const char *title, const char *badgeText)
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TFT_WHITE, UI_CARD);
   tft.drawString(title, 18, 14, 2);
+
+  if (badgeText != nullptr && badgeText[0] != '\0')
+  {
+    tft.setTextDatum(MR_DATUM);
+    tft.setTextColor(UI_ACCENT, UI_CARD);
+    tft.drawString(badgeText, SCREEN_W - 10, 14, 2);
+  }
+
   tft.setTextDatum(TL_DATUM);
 }
+
 
 void drawModernButton(int16_t x, int16_t y, int16_t w, int16_t h,
                       const String &label, uint16_t fillCol, uint16_t borderCol, uint16_t textCol = TFT_WHITE)
@@ -1932,10 +1890,10 @@ void drawBootClockIcon(int cx, int cy, uint16_t col)
   tft.fillCircle(cx, cy, 2, col);
 }
 
+static BootStepState gBootRowLastState[2] = {(BootStepState)-1, (BootStepState)-1};
+
 void updateBootStepRow(int rowIndex, BootStepState state, const String &line1, const String &line2 = "")
 {
-  static BootStepState lastState[2] = {(BootStepState)-1, (BootStepState)-1};
-
   const int16_t cardX = 10;
   const int16_t cardW = SCREEN_W - 20;
   const int16_t cardH = 66;
@@ -1972,12 +1930,11 @@ void updateBootStepRow(int rowIndex, BootStepState state, const String &line1, c
     subCol     = TFT_WHITE;
   }
 
-  // Only redraw the card background & icon when the row's state changes
-  if (rowIndex < 0 || rowIndex > 1 || lastState[rowIndex] != state)
+  if (rowIndex < 0 || rowIndex > 1 || gBootRowLastState[rowIndex] != state)
   {
     if (rowIndex >= 0 && rowIndex <= 1)
     {
-      lastState[rowIndex] = state;
+      gBootRowLastState[rowIndex] = state;
     }
     tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, 0x18E3); // UI_CARD
     tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, cardBorder);
@@ -2016,9 +1973,11 @@ void updateBootStepRow(int rowIndex, BootStepState state, const String &line1, c
 
 void drawBootWelcomeScreen(const String &savedSsid)
 {
+  gBootRowLastState[0] = (BootStepState)-1;
+  gBootRowLastState[1] = (BootStepState)-1;
+
   drawModernHeader("Startup");
 
-  // Show current firmware version right-aligned in Font 2 (matching "Starting Up")
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
   tft.setTextSize(1);
@@ -2038,18 +1997,13 @@ void drawBootWelcomeScreen(const String &savedSsid)
 
   updateBootStepRow(1, BOOT_STEP_PENDING, "Waiting for network...", "Time sync pending");
 
-  // Bottom divider & subtle touch hint matching the configuration screens
-  tft.drawFastHLine(10, 192, SCREEN_W - 20, UI_BORDER);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-  // Bottom divider & touch calibration prompt
   tft.drawFastHLine(10, 192, SCREEN_W - 20, UI_BORDER);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(UI_TEXT_MUTED, UI_BG);
   tft.drawString("Tap screen to calibrate touch", SCREEN_W / 2, 214, 2);
   tft.setTextDatum(TL_DATUM);
-
 }
+
 
 
 void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
@@ -2316,11 +2270,24 @@ void wakeFromDimClockMode(bool isArrived)
     return;
 
   inDimClockMode = false;
+
+  if (gF1ModeEnabled)
+  {
+    if (hasF1ScheduleLoaded())
+      drawF1MainStatic();
+    else
+      drawF1SplashScreen();
+    return;
+  }
+
   tft.fillScreen(TFT_BLACK);
   displaySSIDAndWhen();
   drawStaticBackgroundImage();
   drawWhere(isArrived);
-  drawWeatherBadge();
+  if (gWeatherEnabled)
+  {
+    drawWeatherBadge();
+  }
 }
 
 void updateAutoBacklight(bool isArrived)
@@ -2390,7 +2357,6 @@ void updateAutoBacklight(bool isArrived)
     }
   }
 }
-
 void openWifiSetupDirect(bool isArrived)
 {
   playBeep(880, 60);
@@ -2437,14 +2403,26 @@ void openWifiSetupDirect(bool isArrived)
   }
   otaServer.begin();
 
-  tft.fillScreen(TFT_BLACK);
-  displaySSIDAndWhen();
-  drawStaticBackgroundImage();
-  drawWhere(isArrived);
-  if (gWeatherEnabled)
+  if (gF1ModeEnabled)
   {
-    drawWeatherBadge();
+    gSelectedF1Round = -1;
+    if (hasF1ScheduleLoaded())
+      drawF1MainStatic();
+    else
+      drawF1SplashScreen();
   }
+  else
+  {
+    tft.fillScreen(TFT_BLACK);
+    displaySSIDAndWhen();
+    drawStaticBackgroundImage();
+    drawWhere(isArrived);
+    if (gWeatherEnabled)
+    {
+      drawWeatherBadge();
+    }
+  }
+
   lastInteractionMillis = millis();
   lastBacklightBoostMs = millis();
 }
@@ -3094,6 +3072,123 @@ void openInAppSetup()
   }
 }
 
+void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
+{
+  if (gF1ModeEnabled && !inDimClockMode)
+    return;
+
+  const int16_t boxY = 166;
+  const int16_t boxH = COUNTDOWN_H; // 48px — matches pre-allocated countdownFgSprite
+
+  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() != boxH)
+  {
+    countdownFgSprite.setColorDepth(16);
+    if (countdownFgSprite.createSprite(SCREEN_W, boxH) == nullptr)
+      return;
+  }
+
+  if (inDimClockMode)
+  {
+    countdownFgSprite.fillSprite(TFT_BLACK);
+  }
+  else
+  {
+    fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
+  }
+
+  TFT_eSprite fgSpr(&tft);
+  fgSpr.setColorDepth(8);
+  if (fgSpr.createSprite(SCREEN_W, boxH) == nullptr)
+    return;
+
+  fgSpr.fillSprite(TFT_BLACK);
+  fgSpr.setFreeFont(nullptr);
+
+  int activeMode = countdownClockMode;
+  if (isArrived && activeMode == 0)
+  {
+    activeMode = 1;
+  }
+
+  char mainStr[20];
+  char subStr[36] = "";
+  uint16_t mainCol = inDimClockMode ? TFT_WHITE : TFT_NAVY;
+
+  if (activeMode == 0)
+  {
+    char sep = showColon ? ':' : ' ';
+    if (days > 0)
+    {
+      snprintf(mainStr, sizeof(mainStr), "%d.%02d%c%02d%c%02d", days, hours, sep, mins, sep, secs);
+      snprintf(subStr, sizeof(subStr), "DAYS       HRS       MINS       SECS");
+    }
+    else
+    {
+      snprintf(mainStr, sizeof(mainStr), "%02d%c%02d%c%02d", hours, sep, mins, sep, secs);
+      snprintf(subStr, sizeof(subStr), "HRS         MINS         SECS");
+    }
+  }
+  else
+  {
+    struct tm dispTm = {};
+    if (activeMode == 1)
+    {
+      long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
+      time_t destEp = rawLocal + effOffset;
+      gmtime_r(&destEp, &dispTm);
+    }
+    else
+    {
+      localtime_r(&rawLocal, &dispTm);
+    }
+    char sep = showColon ? ':' : ' ';
+    snprintf(mainStr, sizeof(mainStr), "%02d%c%02d%c%02d", dispTm.tm_hour, sep, dispTm.tm_min, sep, dispTm.tm_sec);
+  }
+
+  fgSpr.setTextDatum(TC_DATUM);
+  fgSpr.setTextColor(TFT_NAVY, TFT_BLACK);
+  fgSpr.drawString(mainStr, (SCREEN_W / 2) + 1, 1, 7);
+
+  fgSpr.setTextColor(TFT_WHITE, TFT_BLACK);
+  fgSpr.drawString(mainStr, SCREEN_W / 2, 0, 7);
+
+  if (!inDimClockMode && subStr[0] != '\0')
+  {
+    fgSpr.setTextFont(2);
+    fgSpr.setTextSize(1);
+    fgSpr.setTextColor(TFT_NAVY, TFT_BLACK);
+    fgSpr.drawString(subStr, (SCREEN_W / 2) + 1, 34, 2);
+    fgSpr.setTextColor(TFT_WHITE, TFT_BLACK);
+    fgSpr.drawString(subStr, SCREEN_W / 2, 33, 2);
+  }
+
+  fgSpr.setTextDatum(TL_DATUM);
+
+  for (int16_t y = 0; y < boxH; y++)
+  {
+    for (int16_t x = 0; x < SCREEN_W; x++)
+    {
+      uint16_t fgPix = fgSpr.readPixel(x, y);
+      if (fgPix != TFT_BLACK)
+      {
+        uint16_t bgPix = countdownFgSprite.readPixel(x, y);
+        if (fgPix == TFT_WHITE)
+        {
+          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(235, mainCol, bgPix));
+        }
+        else
+        {
+          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(140, TFT_WHITE, bgPix));
+        }
+      }
+    }
+  }
+
+  fgSpr.deleteSprite();
+  countdownFgSprite.pushSprite(0, boxY);
+}
+
+
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)
 time_t utcTmToEpoch(const struct tm &t)
 {
@@ -3194,6 +3289,8 @@ bool syncTimeFromHttpHeader()
   }
   return false;
 }
+
+
 
 bool isClockModePillVisible = false;
 unsigned long clockModePillShownMs = 0;
@@ -3344,119 +3441,6 @@ void cycleCountdownClockMode(bool isArrived)
   showClockModePill(isArrived);
 }
 
-void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
-{
-  const int16_t boxY = 166;
-  const int16_t boxH = 50;
-
-  TFT_eSprite bgSpr(&tft);
-  bgSpr.setColorDepth(16);
-  if (bgSpr.createSprite(SCREEN_W, boxH) == nullptr)
-    return;
-
-  if (inDimClockMode)
-  {
-    bgSpr.fillSprite(TFT_BLACK);
-  }
-  else
-  {
-    fillSpriteWithMaldivesSlice(bgSpr, boxY, boxH);
-  }
-
-  TFT_eSprite fgSpr(&tft);
-  fgSpr.setColorDepth(8);
-  if (fgSpr.createSprite(SCREEN_W, boxH) == nullptr)
-  {
-    bgSpr.deleteSprite();
-    return;
-  }
-  fgSpr.fillSprite(TFT_BLACK);
-  fgSpr.setFreeFont(nullptr);
-
-  int activeMode = countdownClockMode;
-  if (isArrived && activeMode == 0)
-  {
-    activeMode = 1;
-  }
-
-  char mainStr[20];
-  char subStr[36] = "";
-  uint16_t mainCol = inDimClockMode ? TFT_WHITE : (gF1ModeEnabled ? TFT_GOLD : TFT_NAVY);
-
-  if (activeMode == 0)
-  {
-    char sep = showColon ? ':' : ' ';
-    if (days > 0)
-    {
-      snprintf(mainStr, sizeof(mainStr), "%d.%02d%c%02d%c%02d", days, hours, sep, mins, sep, secs);
-      snprintf(subStr, sizeof(subStr), "DAYS       HRS       MINS       SECS");
-    }
-    else
-    {
-      snprintf(mainStr, sizeof(mainStr), "%02d%c%02d%c%02d", hours, sep, mins, sep, secs);
-      snprintf(subStr, sizeof(subStr), "HRS         MINS         SECS");
-    }
-  }
-  else
-  {
-    struct tm dispTm = {};
-    if (activeMode == 1)
-    {
-      long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
-      time_t destEp = rawLocal + effOffset;
-      gmtime_r(&destEp, &dispTm);
-    }
-    else
-    {
-      localtime_r(&rawLocal, &dispTm);
-    }
-    char sep = showColon ? ':' : ' ';
-    snprintf(mainStr, sizeof(mainStr), "%02d%c%02d%c%02d", dispTm.tm_hour, sep, dispTm.tm_min, sep, dispTm.tm_sec);
-  }
-
-  fgSpr.setTextDatum(TC_DATUM);
-  fgSpr.setTextColor(TFT_NAVY, TFT_BLACK);
-  fgSpr.drawString(mainStr, (SCREEN_W / 2) + 1, 1, 7);
-
-  fgSpr.setTextColor(TFT_WHITE, TFT_BLACK);
-  fgSpr.drawString(mainStr, SCREEN_W / 2, 0, 7);
-
-  if (!inDimClockMode && subStr[0] != '\0')
-  {
-    fgSpr.setTextFont(2);
-    fgSpr.setTextSize(1);
-    fgSpr.setTextColor(TFT_NAVY, TFT_BLACK);
-    fgSpr.drawString(subStr, (SCREEN_W / 2) + 1, 35, 2);
-    fgSpr.setTextColor(TFT_WHITE, TFT_BLACK);
-    fgSpr.drawString(subStr, SCREEN_W / 2, 34, 2);
-  }
-
-  fgSpr.setTextDatum(TL_DATUM);
-
-  for (int16_t y = 0; y < boxH; y++)
-  {
-    for (int16_t x = 0; x < SCREEN_W; x++)
-    {
-      uint16_t fgPix = fgSpr.readPixel(x, y);
-      if (fgPix != TFT_BLACK)
-      {
-        uint16_t bgPix = bgSpr.readPixel(x, y);
-        if (fgPix == TFT_WHITE)
-        {
-          bgSpr.drawPixel(x, y, tft.alphaBlend(235, mainCol, bgPix));
-        }
-        else
-        {
-          bgSpr.drawPixel(x, y, tft.alphaBlend(140, TFT_WHITE, bgPix));
-        }
-      }
-    }
-  }
-
-  fgSpr.deleteSprite();
-  bgSpr.pushSprite(0, boxY);
-  bgSpr.deleteSprite();
-}
 
 void notifyStartupCalibrationQueued()
 {
@@ -3922,6 +3906,7 @@ void setup()
 
   Serial.printf("=== SETUP COMPLETE (FW v%s) ===\n", FW_VERSION);
 }
+
 void loop()
 {
   static time_t lastRenderedSec = 0;
@@ -3948,6 +3933,8 @@ void loop()
     return;
 
   LcarsAudio::update();
+  updateF1Audio();
+
 
   if (WiFi.status() != WL_CONNECTED && (millis() - lastWifiCheckMs >= 30000UL))
   {
@@ -4012,6 +3999,7 @@ void loop()
   }
 
   updateAutoBacklight(isArrived);
+
   // Background F1 schedule refresh when F1 Mode is enabled
   if (gF1ModeEnabled)
   {
@@ -4029,15 +4017,22 @@ void loop()
       lastF1FetchMs = millis();
       startBackgroundF1Fetch(true);
     }
-    if (f1ReadyToDraw)
-    {
-      f1ReadyToDraw = false;
-      if (!inDimClockMode)
-      {
-        drawF1MainStatic();
-        lastRenderedSec = 0;
-      }
-    }
+  if (f1ReadyToDraw)
+ {
+   f1ReadyToDraw = false;
+   static bool testedF1AudioOnce = false;
+   if (!testedF1AudioOnce && hasF1ScheduleLoaded())
+   {
+     testedF1AudioOnce = true;
+     playF1ThemeMelody(); // Temporary test: swap to playF1StartingLightsSequence() to test the 5-light beeps
+   }
+   if (!inDimClockMode)
+   {
+     drawF1MainStatic();
+     lastRenderedSec = 0;
+   }
+ }
+
   }
   else if (lastF1ModeState)
   {
@@ -4069,20 +4064,13 @@ void loop()
       drawWeatherBadge();
     }
   }
-
   if (inDimClockMode && freshTap)
   {
     isClockModePillVisible = false;
     isForecastPillVisible = false;
-    wakeFromDimClockMode(isArrived);
     if (gF1ModeEnabled)
-    {
       gSelectedF1Round = -1;
-      if (hasF1ScheduleLoaded())
-        drawF1MainStatic();
-      else
-        drawF1SplashScreen();
-    }
+    wakeFromDimClockMode(isArrived);
     lastRenderedSec = 0;
     freshTap = false;
   }
@@ -4095,22 +4083,11 @@ void loop()
 
   if (freshTap && !inDimClockMode && !isWeatherPopupOpen && ty <= 40)
   {
-    if (!gF1ModeEnabled && tx <= 36)
+    if (tx <= 36)
     {
       isClockModePillVisible = false;
       isForecastPillVisible = false;
       openWifiSetupDirect(isArrived);
-      lastRenderedSec = 0;
-      return;
-    }
-    else if (gF1ModeEnabled && tx >= 210 && tx <= 255)
-    {
-      openWifiSetupDirect(isArrived);
-      gSelectedF1Round = -1;
-      if (hasF1ScheduleLoaded())
-        drawF1MainStatic();
-      else
-        drawF1SplashScreen();
       lastRenderedSec = 0;
       return;
     }

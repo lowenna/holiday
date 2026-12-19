@@ -7,6 +7,7 @@
 #include <Preferences.h>
 #include <time.h>
 #include <WiFiClientSecure.h>
+#include "gpiopins.h"
 
 // Shared globals & UI helpers from google-ai-main.cpp
 extern TFT_eSPI tft;
@@ -1025,20 +1026,24 @@ static String toTitleCaseGp(String raw)
 void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon, time_t rawLocal)
 {
   const int16_t topH = 24;
-  TFT_eSprite topSpr(&tft);
-  topSpr.setColorDepth(16);
-  if (topSpr.createSprite(320, topH) != nullptr)
+  if (topTimeSprite.width() != 320 || topTimeSprite.height() != topH)
   {
-    fillCarbonFiberSlice(topSpr, 0, topH);
+    topTimeSprite.setColorDepth(16);
+    topTimeSprite.createSprite(320, topH);
+  }
+
+  if (topTimeSprite.width() == 320)
+  {
+    fillCarbonFiberSlice(topTimeSprite, 0, topH);
     for (int16_t y = 0; y < topH; y++)
     {
       for (int16_t x = 0; x < 320; x++)
       {
-        uint16_t bgPix = topSpr.readPixel(x, y);
-        topSpr.drawPixel(x, y, tft.alphaBlend(55, TFT_BLACK, bgPix));
+        uint16_t bgPix = topTimeSprite.readPixel(x, y);
+        topTimeSprite.drawPixel(x, y, tft.alphaBlend(55, TFT_BLACK, bgPix));
       }
     }
-    topSpr.drawFastHLine(0, topH - 1, 320, tft.alphaBlend(75, TFT_SILVER, topSpr.readPixel(160, topH - 1)));
+    topTimeSprite.drawFastHLine(0, topH - 1, 320, tft.alphaBlend(75, TFT_SILVER, topTimeSprite.readPixel(160, topH - 1)));
 
     int rssi = WiFi.RSSI();
     int bars = (WiFi.status() != WL_CONNECTED) ? 0 : ((rssi > -60) ? 4 : ((rssi > -70) ? 3 : ((rssi > -80) ? 2 : 1)));
@@ -1047,8 +1052,8 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
       int16_t bh = 3 + (b * 2);
       int16_t bx = 5 + (b * 4);
       int16_t by = 18 - bh;
-      uint16_t barCol = (b < bars) ? F1_SUCCESS : tft.alphaBlend(80, TFT_SILVER, topSpr.readPixel(bx, by));
-      topSpr.fillRect(bx, by, 3, bh, barCol);
+      uint16_t barCol = (b < bars) ? F1_SUCCESS : tft.alphaBlend(80, TFT_SILVER, topTimeSprite.readPixel(bx, by));
+      topTimeSprite.fillRect(bx, by, 3, bh, barCol);
     }
 
     struct tm activeTm = {};
@@ -1066,19 +1071,19 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     char timeOnlyStr[12];
     snprintf(timeOnlyStr, sizeof(timeOnlyStr), "%02d:%02d", activeTm.tm_hour, activeTm.tm_min);
 
-    topSpr.setFreeFont(nullptr);
-    topSpr.setTextFont(2);
-    topSpr.setTextSize(1);
-    topSpr.setTextDatum(ML_DATUM);
-    topSpr.setTextColor(TFT_BLACK);
-    topSpr.drawString(timeOnlyStr, 28, 13, 2);
-    topSpr.setTextColor(TFT_WHITE);
-    topSpr.drawString(timeOnlyStr, 27, 12, 2);
+    topTimeSprite.setFreeFont(nullptr);
+    topTimeSprite.setTextFont(2);
+    topTimeSprite.setTextSize(1);
+    topTimeSprite.setTextDatum(ML_DATUM);
+    topTimeSprite.setTextColor(TFT_BLACK);
+    topTimeSprite.drawString(timeOnlyStr, 28, 13, 2);
+    topTimeSprite.setTextColor(TFT_WHITE);
+    topTimeSprite.drawString(timeOnlyStr, 27, 12, 2);
 
     const int16_t gx = 307, gy = 12;
-    topSpr.drawCircle(gx, gy, 6, TFT_WHITE);
-    topSpr.drawCircle(gx, gy, 5, TFT_WHITE);
-    topSpr.drawCircle(gx, gy, 2, TFT_WHITE);
+    topTimeSprite.drawCircle(gx, gy, 6, TFT_WHITE);
+    topTimeSprite.drawCircle(gx, gy, 5, TFT_WHITE);
+    topTimeSprite.drawCircle(gx, gy, 2, TFT_WHITE);
     for (int a = 0; a < 8; a++)
     {
       float rad = a * 0.785398f;
@@ -1086,25 +1091,24 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
       int16_t ty = gy + (int16_t)roundf(sinf(rad) * 8.0f);
       int16_t tx2 = gx + (int16_t)roundf(cosf(rad) * 9.0f);
       int16_t ty2 = gy + (int16_t)roundf(sinf(rad) * 9.0f);
-      topSpr.drawPixel(tx, ty, TFT_WHITE);
-      topSpr.drawPixel(tx2, ty2, TFT_WHITE);
+      topTimeSprite.drawPixel(tx, ty, TFT_WHITE);
+      topTimeSprite.drawPixel(tx2, ty2, TFT_WHITE);
     }
 
-    topSpr.pushSprite(0, 0);
-    topSpr.deleteSprite();
+    topTimeSprite.pushSprite(0, 0);
   }
 
-  // Always use full-size 7-segment LEDs:
-  // - If days >= 100: 7 digits (DDD : HH : MM) -> DAYS, HRS, MINS
-  // - If days <  100: 8 digits (DD : HH : MM : SS) -> DAYS, HRS, MINS, SECS
+  // Render 7-segment LEDs in two 34px horizontal strips using pre-allocated countdownFgSprite (320x48 = 30.7 KB)
   const int16_t boxY = 36;
   const int16_t boxH = 68;
-  TFT_eSprite ledSpr(&tft);
-  ledSpr.setColorDepth(16);
-  if (ledSpr.createSprite(320, boxH) == nullptr)
-    return;
+  const int16_t halfStripH = 34;
 
-  fillCarbonFiberSlice(ledSpr, boxY, boxH);
+  if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < halfStripH)
+  {
+    countdownFgSprite.setColorDepth(16);
+    if (countdownFgSprite.createSprite(320, 48) == nullptr)
+      return;
+  }
 
   int cDays = constrain(days, 0, 999);
   bool omitSecs = (cDays >= 100);
@@ -1115,29 +1119,6 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
   static const uint8_t segMap[10] = {
       0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
 
-  auto drawGhostedDigit = [&](int16_t x, int16_t y, int16_t w, int16_t h, int16_t t, int val) {
-    uint8_t mask = (val >= 0 && val <= 9) ? segMap[val] : 0;
-    int16_t halfH = h / 2;
-    auto seg = [&](uint8_t bit, int16_t sx, int16_t sy, int16_t sw, int16_t sh) {
-      if (mask & bit)
-      {
-        ledSpr.fillRoundRect(sx, sy, sw, sh, 1, activeCol);
-      }
-      else
-      {
-        uint16_t bgSample = ledSpr.readPixel(sx + sw / 2, sy + sh / 2);
-        ledSpr.fillRoundRect(sx, sy, sw, sh, 1, tft.alphaBlend(38, ghostTint, bgSample));
-      }
-    };
-    seg(0x01, x + 2,     y,                 w - 4, t);
-    seg(0x02, x + w - t, y + 2,             t,     halfH - 2);
-    seg(0x04, x + w - t, y + halfH + 1,     t,     halfH - 2);
-    seg(0x08, x + 2,     y + h - t,         w - 4, t);
-    seg(0x10, x,         y + halfH + 1,     t,     halfH - 2);
-    seg(0x20, x,         y + 2,             t,     halfH - 2);
-    seg(0x40, x + 2,     y + halfH - t / 2, w - 4, t);
-  };
-
   const int16_t dW = 26;
   const int16_t dH = 42;
   const int16_t dT = 4;
@@ -1146,11 +1127,10 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
 
   int numGroups = omitSecs ? 3 : 4;
   int numDigits = omitSecs ? 7 : 8;
-  int numInnerGaps = 4; // (3-1)+(2-1)+(2-1) = 4 for DDD:HH:MM; (2-1)*4 = 4 for DD:HH:MM:SS
+  int numInnerGaps = 4;
   int numColons = numGroups - 1;
   const int16_t totalW = (dW * numDigits) + (pairGap * numInnerGaps) + (colGap * numColons);
-
-  int16_t cx = (320 - totalW) / 2;
+  const int16_t startX = (320 - totalW) / 2;
   const int16_t dy = 4;
 
   const int groupCounts[4] = {omitSecs ? 3 : 2, 2, 2, 2};
@@ -1163,48 +1143,89 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
       {secs / 10,  secs % 10,  0}};
   const char *unitLbls[4] = {"DAYS", "HRS", "MINS", "SECS"};
 
-  ledSpr.setFreeFont(nullptr);
-  ledSpr.setTextFont(2);
-  ledSpr.setTextSize(1);
-  ledSpr.setTextDatum(TC_DATUM);
-
-  for (int p = 0; p < numGroups; p++)
+  for (int strip = 0; strip < 2; strip++)
   {
-    int16_t groupStart = cx;
-    int gCnt = groupCounts[p];
-    for (int d = 0; d < gCnt; d++)
+    int16_t yOff = strip * halfStripH;
+    fillCarbonFiberSlice(countdownFgSprite, boxY + yOff, halfStripH);
+
+    auto drawGhostedDigit = [&](int16_t x, int16_t y, int16_t w, int16_t h, int16_t t, int val) {
+      uint8_t mask = (val >= 0 && val <= 9) ? segMap[val] : 0;
+      int16_t halfH = h / 2;
+      auto seg = [&](uint8_t bit, int16_t sx, int16_t sy, int16_t sw, int16_t sh) {
+        int16_t localY = sy - yOff;
+        if (localY + sh <= 0 || localY >= halfStripH)
+          return;
+        if (mask & bit)
+        {
+          countdownFgSprite.fillRoundRect(sx, localY, sw, sh, 1, activeCol);
+        }
+        else
+        {
+          int16_t sampleY = constrain(localY + sh / 2, 0, halfStripH - 1);
+          uint16_t bgSample = countdownFgSprite.readPixel(sx + sw / 2, sampleY);
+          countdownFgSprite.fillRoundRect(sx, localY, sw, sh, 1, tft.alphaBlend(38, ghostTint, bgSample));
+        }
+      };
+      seg(0x01, x + 2,     y,                 w - 4, t);
+      seg(0x02, x + w - t, y + 2,             t,     halfH - 2);
+      seg(0x04, x + w - t, y + halfH + 1,     t,     halfH - 2);
+      seg(0x08, x + 2,     y + h - t,         w - 4, t);
+      seg(0x10, x,         y + halfH + 1,     t,     halfH - 2);
+      seg(0x20, x,         y + 2,             t,     halfH - 2);
+      seg(0x40, x + 2,     y + halfH - t / 2, w - 4, t);
+    };
+
+    countdownFgSprite.setFreeFont(nullptr);
+    countdownFgSprite.setTextFont(2);
+    countdownFgSprite.setTextSize(1);
+    countdownFgSprite.setTextDatum(TC_DATUM);
+
+    int16_t cx = startX;
+    for (int p = 0; p < numGroups; p++)
     {
-      drawGhostedDigit(cx, dy, dW, dH, dT, groupDigits[p][d]);
-      cx += dW;
-      if (d < gCnt - 1)
-        cx += pairGap;
+      int16_t groupStart = cx;
+      int gCnt = groupCounts[p];
+      for (int d = 0; d < gCnt; d++)
+      {
+        drawGhostedDigit(cx, dy, dW, dH, dT, groupDigits[p][d]);
+        cx += dW;
+        if (d < gCnt - 1)
+          cx += pairGap;
+      }
+
+      if (strip == 1)
+      {
+        int16_t groupMid = (groupStart + cx) / 2;
+        countdownFgSprite.setTextColor(TFT_SILVER);
+        countdownFgSprite.drawString(unitLbls[p], groupMid, (dy + dH + 5) - yOff, 2);
+      }
+
+      if (p < numGroups - 1)
+      {
+        int16_t dotX = cx + (colGap / 2);
+        auto drawDot = [&](int16_t dotY) {
+          int16_t localY = dotY - yOff;
+          if (localY + 4 <= 0 || localY >= halfStripH)
+            return;
+          if (showColon)
+          {
+            countdownFgSprite.fillRect(dotX - 2, localY, 4, 4, activeCol);
+          }
+          else
+          {
+            int16_t sampleY = constrain(localY + 2, 0, halfStripH - 1);
+            uint16_t bg = countdownFgSprite.readPixel(dotX, sampleY);
+            countdownFgSprite.fillRect(dotX - 2, localY, 4, 4, tft.alphaBlend(38, ghostTint, bg));
+          }
+        };
+        drawDot(dy + 12);
+        drawDot(dy + 27);
+        cx += colGap;
+      }
     }
 
-    int16_t groupMid = (groupStart + cx) / 2;
-    ledSpr.setTextColor(TFT_SILVER);
-    ledSpr.drawString(unitLbls[p], groupMid, dy + dH + 5, 2);
-
-    if (p < numGroups - 1)
-    {
-      int16_t dotX = cx + (colGap / 2);
-      if (showColon)
-      {
-        ledSpr.fillRect(dotX - 2, dy + 12, 4, 4, activeCol);
-        ledSpr.fillRect(dotX - 2, dy + 27, 4, 4, activeCol);
-      }
-      else
-      {
-        uint16_t bg1 = ledSpr.readPixel(dotX, dy + 14);
-        uint16_t bg2 = ledSpr.readPixel(dotX, dy + 29);
-        ledSpr.fillRect(dotX - 2, dy + 12, 4, 4, tft.alphaBlend(38, ghostTint, bg1));
-        ledSpr.fillRect(dotX - 2, dy + 27, 4, 4, tft.alphaBlend(38, ghostTint, bg2));
-      }
-      cx += colGap;
-    }
+    countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, 320, halfStripH);
   }
-
-  ledSpr.pushSprite(0, boxY);
-  ledSpr.deleteSprite();
 }
 
 void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
@@ -1412,10 +1433,8 @@ static String localityToCountryGp(const String &loc)
   return loc + " Grand Prix";
 }
 
-void drawF1MainStatic()
+void drawF1RoundPanel()
 {
-  fillCarbonFiberScreen(0, 240);
-
   F1SessionInfo nextSess = {};
   String gpTitle, locName, countryName;
   int rnd = 0, ssn = 2026;
@@ -1577,6 +1596,13 @@ void drawF1MainStatic()
   drawF1WeekendStrip(168, 64, nowUtc);
 }
 
+void drawF1MainStatic()
+{
+  fillCarbonFiberScreen(0, 240);
+  drawF1RoundPanel();
+}
+
+
 time_t getSelectedF1TargetEpoch(time_t nowUtc)
 {
   time_t targetEp = 0;
@@ -1643,7 +1669,6 @@ static void drawHubBottomBar(int activeTab, int calPageOffset, int totalCalCount
     drawModernButton(82, 198, 156, 34, "Back", F1_CARD, F1_BORDER, TFT_WHITE);
   }
 }
-
 static void renderF1HubPage(int activeTab, int calPageOffset)
 {
   int rnd = 0, ssn = 2026, calCountSnap = 0;
@@ -1651,9 +1676,12 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
   rnd = gF1Round;
   ssn = gF1Season;
   calCountSnap = gF1CalendarCount;
+  if (gSelectedF1Round >= 0 && gSelectedF1Round < gF1CalendarCount)
+  {
+    rnd = gF1Calendar[gSelectedF1Round].round;
+  }
   taskEXIT_CRITICAL(&gF1Mux);
 
-  // Draw top header FIRST so it never overwrites the tab bar at y = 34..60
   int totalPages = (calCountSnap > 0) ? ((calCountSnap + 4) / 5) : 1;
   if (calPageOffset >= totalPages)
     calPageOffset = 0;
@@ -1703,11 +1731,34 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
     int count = 0;
     String gpName, locName;
     taskENTER_CRITICAL(&gF1Mux);
-    count = gF1SessionCount;
-    gpName = gF1RaceName;
-    locName = gF1Locality;
-    for (int i = 0; i < 5; i++)
-      snap[i] = gF1Sessions[i];
+    if (gSelectedF1Round >= 0 && gSelectedF1Round < gF1CalendarCount)
+    {
+      const F1RaceCalendarItem &item = gF1Calendar[gSelectedF1Round];
+      gpName = (strlen(item.raceName) > 0) ? String(item.raceName) : localityToCountryGp(String(item.locality));
+      locName = String(item.locality);
+      if (item.sessionCount > 0)
+      {
+        count = item.sessionCount;
+        for (int i = 0; i < 5; i++)
+          snap[i] = item.sessions[i];
+      }
+      else if (item.raceEpochUtc > 0)
+      {
+        snap[0].valid = true;
+        strlcpy(snap[0].shortName, "RACE", sizeof(snap[0].shortName));
+        strlcpy(snap[0].fullName, "Grand Prix", sizeof(snap[0].fullName));
+        snap[0].epochUtc = item.raceEpochUtc;
+        count = 1;
+      }
+    }
+    else
+    {
+      count = gF1SessionCount;
+      gpName = gF1RaceName;
+      locName = gF1Locality;
+      for (int i = 0; i < 5; i++)
+        snap[i] = gF1Sessions[i];
+    }
     taskEXIT_CRITICAL(&gF1Mux);
 
     if (count == 0)
@@ -1734,6 +1785,10 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_GOLD, F1_CARD);
     String titleLine = toTitleCaseGp(gpName) + (locName.length() > 0 ? (" (" + locName + ")") : "");
+    while (titleLine.length() > 10 && tft.textWidth(titleLine, 2) > (cardW - 20))
+    {
+      titleLine.remove(titleLine.length() - 1);
+    }
     tft.drawString(titleLine, cardX + 10, cardY + 12, 2);
 
     for (int i = 0; i < count && i < 5; i++)
@@ -1886,7 +1941,6 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
     if (startIdx >= count)
       startIdx = 0;
 
-    // 5 full-width rows: "R1  Bahrain - Sakhir          14 Mar" (zero abbreviations!)
     for (int i = 0; i < 5 && (startIdx + i) < count; i++)
     {
       int idx = startIdx + i;
@@ -1901,7 +1955,6 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
       tft.setTextColor(idx == 0 ? F1_SUCCESS : F1_TEXT_MUTED, rowBg);
       tft.drawString("R" + String(snap[idx].round), cardX + 12, ry, 2);
 
-      // Build "Country/GP - City" (e.g. "Bahrain - Sakhir", "Japanese - Suzuka")
       String gpShort = String(snap[idx].raceName);
       if (gpShort.length() == 0)
         gpShort = localityToCountryGp(String(snap[idx].locality));
@@ -2128,4 +2181,131 @@ void drawF1SplashScreen()
     cardSpr.pushSprite(cardX, cardY);
     cardSpr.deleteSprite();
   }
+}
+
+extern bool gSoundEnabled;
+
+struct F1NoteStep
+{
+  uint16_t freqHz;   // 0 = silence / gap
+  uint16_t durMs;    // duration in ms
+};
+
+enum F1AudioSeqType
+{
+  F1_SEQ_NONE = 0,
+  F1_SEQ_LIGHTS,
+  F1_SEQ_THEME
+};
+
+// Locked-in 5 red gantry lights (1.0s apart: 140ms @ 587Hz + 860ms gap) -> 300ms @ 1175Hz release
+static const F1NoteStep kF1LightsSeq[] = {
+  {587, 140}, {0, 860},
+  {587, 140}, {0, 860},
+  {587, 140}, {0, 860},
+  {587, 140}, {0, 860},
+  {587, 140}, {0, 860},
+  {1175, 300}
+};
+static const int kF1LightsLen = sizeof(kF1LightsSeq) / sizeof(kF1LightsSeq[0]);
+
+// Verified Phrases 1-4 + Top D5 held (with crisp 25ms articulation gaps between notes)
+static const F1NoteStep kF1ThemeSeq[] = {
+  // Phrase 1: D4(900), E4(150), F4(150), D4(600), C4(600), C4(600), A3(600), B3(1200)
+  {294, 875}, {0, 25}, {330, 135}, {0, 15}, {349, 135}, {0, 15},
+  {294, 575}, {0, 25}, {262, 575}, {0, 25}, {262, 575}, {0, 25},
+  {220, 575}, {0, 25}, {247, 1150}, {0, 50},
+
+  // Phrase 2: D4(900), E4(150), F4(150), D4(600), C4(600), C4(600), F4(600), G4(1200)
+  {294, 875}, {0, 25}, {330, 135}, {0, 15}, {349, 135}, {0, 15},
+  {294, 575}, {0, 25}, {262, 575}, {0, 25}, {262, 575}, {0, 25},
+  {349, 575}, {0, 25}, {392, 1150}, {0, 50},
+
+  // Phrase 3: G4(900), A4(150), Bb4(150), G4(600), F4(600), F4(600), D4(600), E4(1200)
+  {392, 875}, {0, 25}, {440, 135}, {0, 15}, {466, 135}, {0, 15},
+  {392, 575}, {0, 25}, {349, 575}, {0, 25}, {349, 575}, {0, 25},
+  {294, 575}, {0, 25}, {330, 1150}, {0, 50},
+
+  // Phrase 4: G4(900), A4(150), Bb4(150), G4(600), F4(600), F4(600), Bb4(600), C5(1200)
+  {392, 875}, {0, 25}, {440, 135}, {0, 15}, {466, 135}, {0, 15},
+  {392, 575}, {0, 25}, {349, 575}, {0, 25}, {349, 575}, {0, 25},
+  {466, 575}, {0, 25}, {523, 1150}, {0, 50},
+
+  // Phrase 5 start: Top D5 held for 4 beats (2400ms)
+  {587, 2400}
+};
+static const int kF1ThemeLen = sizeof(kF1ThemeSeq) / sizeof(kF1ThemeSeq[0]);
+
+static F1AudioSeqType gF1SeqType = F1_SEQ_NONE;
+static int gF1SeqIndex = 0;
+static unsigned long gF1StepEndMs = 0;
+
+static void startF1AudioSequence(F1AudioSeqType type)
+{
+  if (!gSoundEnabled)
+    return;
+
+  const F1NoteStep *seq = (type == F1_SEQ_LIGHTS) ? kF1LightsSeq : kF1ThemeSeq;
+  gF1SeqType = type;
+  gF1SeqIndex = 0;
+
+  if (seq[0].freqHz > 0)
+    tone(AZTOUCH_BEEPER, seq[0].freqHz);
+  else
+    noTone(AZTOUCH_BEEPER);
+
+  gF1StepEndMs = millis() + seq[0].durMs;
+}
+
+void playF1StartingLightsSequence()
+{
+  startF1AudioSequence(F1_SEQ_LIGHTS);
+}
+
+void playF1ThemeMelody()
+{
+  startF1AudioSequence(F1_SEQ_THEME);
+}
+
+void stopF1Audio()
+{
+  if (gF1SeqType != F1_SEQ_NONE)
+  {
+    gF1SeqType = F1_SEQ_NONE;
+    gF1SeqIndex = 0;
+    noTone(AZTOUCH_BEEPER);
+  }
+}
+
+void updateF1Audio()
+{
+  if (gF1SeqType == F1_SEQ_NONE)
+    return;
+
+  if (!gSoundEnabled)
+  {
+    stopF1Audio();
+    return;
+  }
+
+  unsigned long now = millis();
+  if ((long)(now - gF1StepEndMs) < 0)
+    return;
+
+  const F1NoteStep *seq = (gF1SeqType == F1_SEQ_LIGHTS) ? kF1LightsSeq : kF1ThemeSeq;
+  int len = (gF1SeqType == F1_SEQ_LIGHTS) ? kF1LightsLen : kF1ThemeLen;
+
+  gF1SeqIndex++;
+  if (gF1SeqIndex >= len)
+  {
+    stopF1Audio();
+    return;
+  }
+
+  if (seq[gF1SeqIndex].freqHz > 0)
+    tone(AZTOUCH_BEEPER, seq[gF1SeqIndex].freqHz);
+  else
+    noTone(AZTOUCH_BEEPER);
+
+  gF1StepEndMs = now + seq[gF1SeqIndex].durMs;
 }

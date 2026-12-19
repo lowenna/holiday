@@ -59,3 +59,8 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
 void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc);
 bool hasF1ScheduleLoaded();
 void drawF1SplashScreen();
+void playF1StartingLightsSequence();
+void playF1ThemeMelody();
+void stopF1Audio();
+void updateF1Audio();
+
