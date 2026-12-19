@@ -1613,9 +1613,62 @@ time_t getSelectedF1TargetEpoch(time_t nowUtc)
   return targetEp;
 }
 
+static void drawHubBottomBar(int activeTab, int calPageOffset, int totalCalCount)
+{
+  tft.fillRect(0, 194, 320, 46, F1_BG);
+
+  int totalPages = (totalCalCount > 0) ? ((totalCalCount + 4) / 5) : 1;
+  bool showPager = (activeTab == 3 && totalPages > 1);
+
+  if (showPager)
+  {
+    bool hasPrev = (calPageOffset > 0);
+    bool hasNext = (calPageOffset < totalPages - 1);
+
+    drawModernButton(10, 198, 64, 34, "<",
+                     hasPrev ? F1_CARD : F1_BG,
+                     hasPrev ? F1_ACCENT : F1_BORDER,
+                     hasPrev ? TFT_WHITE : F1_TEXT_MUTED);
+
+    drawModernButton(82, 198, 156, 34, "Back",
+                     F1_CARD, F1_BORDER, TFT_WHITE);
+
+    drawModernButton(246, 198, 64, 34, ">",
+                     hasNext ? F1_CARD : F1_BG,
+                     hasNext ? F1_ACCENT : F1_BORDER,
+                     hasNext ? TFT_WHITE : F1_TEXT_MUTED);
+  }
+  else
+  {
+    drawModernButton(82, 198, 156, 34, "Back", F1_CARD, F1_BORDER, TFT_WHITE);
+  }
+}
+
 static void renderF1HubPage(int activeTab, int calPageOffset)
 {
-  tft.fillRect(0, 32, 320, 158, F1_BG);
+  int rnd = 0, ssn = 2026, calCountSnap = 0;
+  taskENTER_CRITICAL(&gF1Mux);
+  rnd = gF1Round;
+  ssn = gF1Season;
+  calCountSnap = gF1CalendarCount;
+  taskEXIT_CRITICAL(&gF1Mux);
+
+  // Draw top header FIRST so it never overwrites the tab bar at y = 34..60
+  int totalPages = (calCountSnap > 0) ? ((calCountSnap + 4) / 5) : 1;
+  if (calPageOffset >= totalPages)
+    calPageOffset = 0;
+
+  String headerBadge;
+  if (activeTab == 3 && calCountSnap > 0)
+    headerBadge = "Pg " + String(calPageOffset + 1) + "/" + String(totalPages);
+  else if (rnd > 0)
+    headerBadge = "R" + String(rnd) + " | " + String(ssn);
+  else
+    headerBadge = String(ssn);
+
+  drawModernHeader("Formula 1", headerBadge.c_str());
+
+  tft.fillRect(0, 32, 320, 162, F1_BG);
 
   const char *tabNames[] = {"Weekend", "Drivers", "Teams", "Calendar"};
   const int16_t tabX = 10, tabY = 34, tabGap = 4;
@@ -1663,6 +1716,7 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading F1 schedule..." : "No schedule loaded", 160, cardY + 60, 2);
       tft.setTextDatum(TL_DATUM);
+      drawHubBottomBar(activeTab, calPageOffset, calCountSnap);
       return;
     }
 
@@ -1679,7 +1733,7 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
 
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_GOLD, F1_CARD);
-    String titleLine = gpName + (locName.length() > 0 ? (" (" + locName + ")") : "");
+    String titleLine = toTitleCaseGp(gpName) + (locName.length() > 0 ? (" (" + locName + ")") : "");
     tft.drawString(titleLine, cardX + 10, cardY + 12, 2);
 
     for (int i = 0; i < count && i < 5; i++)
@@ -1730,6 +1784,7 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading Drivers..." : "No standings available", 160, cardY + 60, 2);
       tft.setTextDatum(TL_DATUM);
+      drawHubBottomBar(activeTab, calPageOffset, calCountSnap);
       return;
     }
 
@@ -1771,6 +1826,7 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading Teams..." : "No team standings", 160, cardY + 60, 2);
       tft.setTextDatum(TL_DATUM);
+      drawHubBottomBar(activeTab, calPageOffset, calCountSnap);
       return;
     }
 
@@ -1800,7 +1856,7 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
       tft.drawString(String(snap[i].points) + "p", rx + 138, ry, 2);
     }
   }
-    else
+  else
   {
     F1RaceCalendarItem *snap = new F1RaceCalendarItem[24]();
     if (!snap)
@@ -1818,83 +1874,86 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
       delete[] snap;
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading Calendar..." : "2027 Calendar Not Published Yet", 160, cardY + 50, 2);
+      tft.drawString(f1FetchInProgress ? "Loading Calendar..." : "Calendar Not Published Yet", 160, cardY + 50, 2);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString("Will auto-populate once Jolpica updates", 160, cardY + 72, 2);
+      tft.drawString("Will auto-populate once schedule updates", 160, cardY + 72, 2);
       tft.setTextDatum(TL_DATUM);
+      drawHubBottomBar(activeTab, calPageOffset, 0);
       return;
     }
 
-    int startIdx = calPageOffset * 10;
+    int startIdx = calPageOffset * 5;
     if (startIdx >= count)
       startIdx = 0;
 
-    tft.drawFastVLine(160, cardY + 8, cardH - 16, F1_BORDER);
-    for (int i = 0; i < 10 && (startIdx + i) < count; i++)
+    // 5 full-width rows: "R1  Bahrain - Sakhir          14 Mar" (zero abbreviations!)
+    for (int i = 0; i < 5 && (startIdx + i) < count; i++)
     {
       int idx = startIdx + i;
-      int col = i / 5;
-      int row = i % 5;
-      int16_t rx = cardX + 8 + (col * 148);
-      int16_t ry = cardY + 15 + (row * 22);
+      int16_t ry = cardY + 15 + (i * 22);
+
+      if (idx == 0)
+        tft.fillRoundRect(cardX + 6, ry - 9, cardW - 12, 19, 4, 0x0A4F);
+
+      uint16_t rowBg = (idx == 0) ? 0x0A4F : F1_CARD;
 
       tft.setTextDatum(ML_DATUM);
-      tft.setTextColor(idx == 0 ? F1_SUCCESS : F1_TEXT_MUTED, F1_CARD);
-      tft.drawString("R" + String(snap[idx].round), rx, ry, 2);
+      tft.setTextColor(idx == 0 ? F1_SUCCESS : F1_TEXT_MUTED, rowBg);
+      tft.drawString("R" + String(snap[idx].round), cardX + 12, ry, 2);
 
-      String loc = String(snap[idx].locality);
-      if (loc.length() > 9)
-        loc = loc.substring(0, 9);
-      tft.setTextColor(idx == 0 ? TFT_WHITE : TFT_SILVER, F1_CARD);
-      tft.drawString(loc, rx + 28, ry, 2);
+      // Build "Country/GP - City" (e.g. "Bahrain - Sakhir", "Japanese - Suzuka")
+      String gpShort = String(snap[idx].raceName);
+      if (gpShort.length() == 0)
+        gpShort = localityToCountryGp(String(snap[idx].locality));
+      gpShort = toTitleCaseGp(gpShort);
+      gpShort.replace(" Grand Prix", "");
+
+      String city = String(snap[idx].locality);
+      String fullLabel = (city.length() > 0 && !gpShort.equalsIgnoreCase(city))
+                             ? (gpShort + " - " + city)
+                             : gpShort;
+
+      const int16_t maxLabelW = 190;
+      while (fullLabel.length() > 8 && tft.textWidth(fullLabel, 2) > maxLabelW)
+      {
+        fullLabel.remove(fullLabel.length() - 1);
+      }
+
+      tft.setTextColor(idx == 0 ? TFT_WHITE : TFT_SILVER, rowBg);
+      tft.drawString(fullLabel, cardX + 44, ry, 2);
 
       tft.setTextDatum(MR_DATUM);
-      tft.setTextColor(snap[idx].hasSprint ? F1_ACCENT : TFT_GOLD, F1_CARD);
-      tft.drawString(snap[idx].dateShort, rx + 138, ry, 2);
+      tft.setTextColor(TFT_GOLD, rowBg);
+      tft.drawString(snap[idx].dateShort, cardX + cardW - 12, ry, 2);
     }
 
     delete[] snap;
   }
 
   tft.setTextDatum(TL_DATUM);
+  drawHubBottomBar(activeTab, calPageOffset, calCountSnap);
 }
+
 
 void openF1HubScreen()
 {
   topTimeSprite.deleteSprite();
   countdownFgSprite.deleteSprite();
 
-  drawModernHeader("Formula 1");
-
-  int roundNum = 0, seasonNum = 2026;
-  taskENTER_CRITICAL(&gF1Mux);
-  roundNum = gF1Round;
-  seasonNum = gF1Season;
-  taskEXIT_CRITICAL(&gF1Mux);
-
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(MR_DATUM);
-  tft.setTextColor(F1_ACCENT, F1_CARD);
-  String badge = (roundNum > 0) ? ("R" + String(roundNum) + " | " + String(seasonNum)) : String(seasonNum);
-  tft.drawString(badge, 310, 14, 2);
-  tft.setTextDatum(TL_DATUM);
-
-  startBackgroundF1Fetch(true);
-
-  tft.drawFastHLine(10, 191, 300, F1_BORDER);
-  const int16_t backX = 95, backW = 130;
-  const int16_t btnY = 197, btnH = 34;
-
-  drawModernButton(backX, btnY, backW, btnH, "Back", F1_DANGER_DK, F1_DANGER, TFT_WHITE);
+  tft.fillScreen(F1_BG);
 
   int activeTab = 0;
-  int calPage = 0;
-  renderF1HubPage(activeTab, calPage);
+  int calPageOffset = 0;
+  renderF1HubPage(activeTab, calPageOffset);
+
+  if (!f1FetchInProgress)
+  {
+    startBackgroundF1Fetch(true);
+  }
 
   bool wasTouching = true;
   uint16_t tx, ty;
+  unsigned long openedMs = millis();
 
   while (true)
   {
@@ -1904,55 +1963,73 @@ void openF1HubScreen()
     if (f1ReadyToDraw)
     {
       f1ReadyToDraw = false;
-      int rNow = 0, sNow = 2026;
-      taskENTER_CRITICAL(&gF1Mux);
-      rNow = gF1Round;
-      sNow = gF1Season;
-      taskEXIT_CRITICAL(&gF1Mux);
-      if (rNow > 0)
-      {
-        tft.fillRect(220, 4, 92, 20, F1_CARD);
-        tft.setTextDatum(MR_DATUM);
-        tft.setTextColor(F1_ACCENT, F1_CARD);
-        tft.drawString("R" + String(rNow) + " | " + String(sNow), 310, 14, 2);
-        tft.setTextDatum(TL_DATUM);
-      }
-      renderF1HubPage(activeTab, calPage);
+      renderF1HubPage(activeTab, calPageOffset);
     }
 
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching)
     {
-      if (tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
+      openedMs = millis();
+
+      // Tab bar tap (y = 32..62)
+      if (ty >= 32 && ty <= 62)
       {
-        LcarsAudio::beepLow();
-        break;
-      }
-      else if (ty >= 30 && ty <= 64)
-      {
-        int newTab = constrain((tx - 10) / 76, 0, 3);
-        if (newTab != activeTab)
+        const int16_t tabX = 10, tabGap = 4;
+        const int16_t tabW = (300 - (tabGap * 3)) / 4;
+        for (int t = 0; t < 4; t++)
         {
-          activeTab = newTab;
-          calPage = 0;
-          LcarsAudio::beepHigh();
-          renderF1HubPage(activeTab, calPage);
+          int16_t x0 = tabX + t * (tabW + tabGap);
+          if (tx >= x0 && tx <= (x0 + tabW))
+          {
+            if (activeTab != t)
+            {
+              activeTab = t;
+              calPageOffset = 0;
+              playBeep(980, 40);
+              renderF1HubPage(activeTab, calPageOffset);
+            }
+            break;
+          }
         }
       }
-      else if (activeTab == 3 && ty >= 65 && ty <= 187)
+      // Bottom button bar tap (y = 194..238)
+      else if (ty >= 194 && ty <= 238)
       {
-        int totalRaces = 0;
+        int calCount = 0;
         taskENTER_CRITICAL(&gF1Mux);
-        totalRaces = gF1CalendarCount;
+        calCount = gF1CalendarCount;
         taskEXIT_CRITICAL(&gF1Mux);
-        if (totalRaces > 10)
+        int totalPages = (calCount > 0) ? ((calCount + 4) / 5) : 1;
+
+        if (activeTab == 3 && totalPages > 1 && tx >= 10 && tx <= 74)
         {
-          calPage = (calPage + 1) % ((totalRaces + 9) / 10);
-          LcarsAudio::beepHigh();
-          renderF1HubPage(activeTab, calPage);
+          if (calPageOffset > 0)
+          {
+            calPageOffset--;
+            playBeep(880, 40);
+            renderF1HubPage(activeTab, calPageOffset);
+          }
+        }
+        else if (activeTab == 3 && totalPages > 1 && tx >= 246 && tx <= 310)
+        {
+          if (calPageOffset < totalPages - 1)
+          {
+            calPageOffset++;
+            playBeep(1047, 40);
+            renderF1HubPage(activeTab, calPageOffset);
+          }
+        }
+        else if (tx >= 80 && tx <= 240)
+        {
+          playBeep(880, 50);
+          break;
         }
       }
     }
+
+    if (millis() - openedMs >= 45000UL)
+      break;
+
     wasTouching = touching;
     delay(25);
   }
@@ -1976,4 +2053,79 @@ bool stepSelectedF1Round(int delta)
   }
   taskEXIT_CRITICAL(&gF1Mux);
   return changed;
+}
+
+bool hasF1ScheduleLoaded()
+{
+  bool loaded = false;
+  taskENTER_CRITICAL(&gF1Mux);
+  loaded = (gF1SessionCount > 0 || gF1CalendarCount > 0);
+  taskEXIT_CRITICAL(&gF1Mux);
+  return loaded;
+}
+
+void drawF1SplashScreen()
+{
+  // Fill background with 3D diagonal carbon-fiber weave
+  fillCarbonFiberScreen(0, 240);
+
+  // Translucent dark-glass center splash card (x = 34, y = 58, w = 252, h = 124)
+  const int16_t cardX = 34, cardY = 58, cardW = 252, cardH = 124;
+  TFT_eSprite cardSpr(&tft);
+  cardSpr.setColorDepth(16);
+  if (cardSpr.createSprite(cardW, cardH) != nullptr)
+  {
+    TFT_eSprite rowTmp(&tft);
+    rowTmp.setColorDepth(16);
+    if (rowTmp.createSprite(320, cardH) != nullptr)
+    {
+      fillCarbonFiberSlice(rowTmp, cardY, cardH);
+      for (int16_t py = 1; py < cardH - 1; py++)
+      {
+        for (int16_t px = 1; px < cardW - 1; px++)
+        {
+          uint16_t bg = rowTmp.readPixel(cardX + px, py);
+          cardSpr.drawPixel(px, py, tft.alphaBlend(145, TFT_BLACK, bg));
+        }
+      }
+      for (int16_t px = 0; px < cardW; px++)
+      {
+        cardSpr.drawPixel(px, 0, rowTmp.readPixel(cardX + px, 0));
+        cardSpr.drawPixel(px, cardH - 1, rowTmp.readPixel(cardX + px, cardH - 1));
+      }
+      rowTmp.deleteSprite();
+    }
+    cardSpr.drawRoundRect(0, 0, cardW, cardH, 10, F1_DANGER);
+
+    // Centered Red F1 Badge
+    int16_t bx = (cardW / 2) - 24;
+    int16_t by = 18;
+    cardSpr.fillRoundRect(bx, by, 48, 28, 5, 0xD800);
+    cardSpr.fillTriangle(bx + 6,  by + 22, bx + 12, by + 6,  bx + 11, by + 22, TFT_WHITE);
+    cardSpr.fillTriangle(bx + 12, by + 6,  bx + 15, by + 6,  bx + 11, by + 22, TFT_WHITE);
+    cardSpr.fillTriangle(bx + 12, by + 6,  bx + 32, by + 6,  bx + 29, by + 10, TFT_WHITE);
+    cardSpr.fillTriangle(bx + 12, by + 6,  bx + 29, by + 10, bx + 11, by + 10, TFT_WHITE);
+    cardSpr.fillTriangle(bx + 13, by + 22, bx + 16, by + 14, bx + 16, by + 22, TFT_WHITE);
+    cardSpr.fillTriangle(bx + 16, by + 14, bx + 29, by + 14, bx + 26, by + 17, TFT_WHITE);
+    cardSpr.fillTriangle(bx + 16, by + 14, bx + 26, by + 17, bx + 15, by + 17, TFT_WHITE);
+    cardSpr.fillTriangle(bx + 31, by + 22, bx + 36, by + 6,  bx + 41, by + 6,  TFT_WHITE);
+    cardSpr.fillTriangle(bx + 31, by + 22, bx + 41, by + 6,  bx + 36, by + 22, TFT_WHITE);
+
+    cardSpr.setFreeFont(nullptr);
+    cardSpr.setTextFont(2);
+    cardSpr.setTextSize(1);
+    cardSpr.setTextDatum(MC_DATUM);
+
+    cardSpr.setTextColor(TFT_WHITE);
+    cardSpr.drawString("FORMULA 1", cardW / 2, 60, 2);
+
+    cardSpr.setTextColor(TFT_GOLD);
+    cardSpr.drawString("WORLD CHAMPIONSHIP", cardW / 2, 78, 2);
+
+    cardSpr.setTextColor(F1_SUCCESS);
+    cardSpr.drawString("Syncing race schedule...", cardW / 2, 102, 2);
+
+    cardSpr.pushSprite(cardX, cardY);
+    cardSpr.deleteSprite();
+  }
 }

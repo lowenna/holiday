@@ -3673,6 +3673,7 @@ void purgeLegacyNvsNamespaces()
 // ============================================================================
 // Setup & Loop
 // ============================================================================
+
 void setup()
 {
   Serial.begin(115200);
@@ -3893,7 +3894,10 @@ void setup()
   initSprites();
   if (gF1ModeEnabled)
   {
-    drawF1MainStatic();
+    if (hasF1ScheduleLoaded())
+      drawF1MainStatic();
+    else
+      drawF1SplashScreen();
   }
   else
   {
@@ -3918,14 +3922,22 @@ void setup()
 
   Serial.printf("=== SETUP COMPLETE (FW v%s) ===\n", FW_VERSION);
 }
-
 void loop()
 {
   static time_t lastRenderedSec = 0;
   static bool blinkState = false;
   static unsigned long lastWifiCheckMs = 0;
   static unsigned long lastF1FetchMs = 0;
+  static bool firstLoopInit = true;
   static bool lastF1ModeState = false;
+
+  if (firstLoopInit)
+  {
+    firstLoopInit = false;
+    lastF1ModeState = gF1ModeEnabled;
+    if (gF1ModeEnabled)
+      lastF1FetchMs = millis();
+  }
 
   unsigned long loopStartMs = millis();
   gLoopCount++;
@@ -3959,13 +3971,9 @@ void loop()
   {
     time_t targetEp = getSelectedF1TargetEpoch(nowUtc);
     if (targetEp > nowUtc)
-    {
       diffSecs = difftime(targetEp, nowUtc);
-    }
     else
-    {
       diffSecs = 0;
-    }
   }
 
   uint16_t tx, ty;
@@ -3983,83 +3991,17 @@ void loop()
   if (isClockModePillVisible && (millis() - clockModePillShownMs >= CLOCK_MODE_PILL_MS))
   {
     if (!gF1ModeEnabled && !isWeatherPopupOpen)
-    {
       hideClockModePill();
-    }
     else
-    {
       isClockModePillVisible = false;
-    }
   }
 
   if (isForecastPillVisible && (millis() - forecastPillShownMs >= 2500UL))
   {
     if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen)
-    {
       hideForecastPill();
-    }
     else
-    {
       isForecastPillVisible = false;
-    }
-  }
-
-  if (triggerOpenIssFromWeb)
-  {
-    triggerOpenIssFromWeb = false;
-    isClockModePillVisible = false;
-    isForecastPillVisible = false;
-    isWeatherPopupOpen = false;
-    if (inDimClockMode)
-      wakeFromDimClockMode(isArrived);
-    updateAutoBacklight(isArrived);
-    openIssTrackerScreen();
-
-    if (gF1ModeEnabled)
-    {
-      gSelectedF1Round = -1;
-      drawF1MainStatic();
-    }
-    else
-    {
-      tft.fillScreen(TFT_BLACK);
-      displaySSIDAndWhen();
-      drawStaticBackgroundImage();
-      drawWhere(isArrived);
-      drawWeatherBadge();
-    }
-    lastInteractionMillis = millis();
-    lastBacklightBoostMs = millis();
-    lastRenderedSec = 0;
-  }
-
-  if (triggerOpenPlanetsFromWeb)
-  {
-    triggerOpenPlanetsFromWeb = false;
-    isClockModePillVisible = false;
-    isForecastPillVisible = false;
-    isWeatherPopupOpen = false;
-    if (inDimClockMode)
-      wakeFromDimClockMode(isArrived);
-    updateAutoBacklight(isArrived);
-    openPlanetsTrackerScreen();
-
-    if (gF1ModeEnabled)
-    {
-      gSelectedF1Round = -1;
-      drawF1MainStatic();
-    }
-    else
-    {
-      tft.fillScreen(TFT_BLACK);
-      displaySSIDAndWhen();
-      drawStaticBackgroundImage();
-      drawWhere(isArrived);
-      drawWeatherBadge();
-    }
-    lastInteractionMillis = millis();
-    lastBacklightBoostMs = millis();
-    lastRenderedSec = 0;
   }
 
   if (pendingCloudOtaUrl.length() > 0)
@@ -4076,7 +4018,10 @@ void loop()
     if (!lastF1ModeState)
     {
       gSelectedF1Round = -1;
-      drawF1MainStatic();
+      if (hasF1ScheduleLoaded())
+        drawF1MainStatic();
+      else
+        drawF1SplashScreen();
       lastRenderedSec = 0;
     }
     if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= WEATHER_INTERVAL_MS))))
@@ -4133,7 +4078,10 @@ void loop()
     if (gF1ModeEnabled)
     {
       gSelectedF1Round = -1;
-      drawF1MainStatic();
+      if (hasF1ScheduleLoaded())
+        drawF1MainStatic();
+      else
+        drawF1SplashScreen();
     }
     lastRenderedSec = 0;
     freshTap = false;
@@ -4159,7 +4107,10 @@ void loop()
     {
       openWifiSetupDirect(isArrived);
       gSelectedF1Round = -1;
-      drawF1MainStatic();
+      if (hasF1ScheduleLoaded())
+        drawF1MainStatic();
+      else
+        drawF1SplashScreen();
       lastRenderedSec = 0;
       return;
     }
@@ -4172,7 +4123,10 @@ void loop()
       if (gF1ModeEnabled)
       {
         gSelectedF1Round = -1;
-        drawF1MainStatic();
+        if (hasF1ScheduleLoaded())
+          drawF1MainStatic();
+        else
+          drawF1SplashScreen();
       }
       lastRenderedSec = 0;
       return;
@@ -4181,7 +4135,7 @@ void loop()
 
   if (freshTap && !inDimClockMode)
   {
-    if (gF1ModeEnabled && ty >= 110 && ty <= 162)
+    if (gF1ModeEnabled && ty >= 110 && ty <= 162 && hasF1ScheduleLoaded())
     {
       if (tx <= 46 && stepSelectedF1Round(-1))
       {
@@ -4198,7 +4152,7 @@ void loop()
         freshTap = false;
       }
     }
-    else if (gF1ModeEnabled && ty >= 166 && ty <= 236)
+    else if (gF1ModeEnabled && ty >= 166 && ty <= 236 && hasF1ScheduleLoaded())
     {
       playBeep(1047, 50);
       openF1HubScreen();
@@ -4223,13 +4177,9 @@ void loop()
     else if (!gF1ModeEnabled && handleWeatherForecastTouch(tx, ty))
     {
       if (isWeatherPopupOpen)
-      {
         isClockModePillVisible = false;
-      }
       else
-      {
         hideClockModePill();
-      }
       playBeep(880, 45);
       lastRenderedSec = 0;
       freshTap = false;
@@ -4277,7 +4227,10 @@ void loop()
 
     if (gF1ModeEnabled && !inDimClockMode)
     {
-      drawF1MainCountdown(diffDays, diffHours, diffMins, remSecs, blinkState, rawlocal);
+      if (hasF1ScheduleLoaded())
+      {
+        drawF1MainCountdown(diffDays, diffHours, diffMins, remSecs, blinkState, rawlocal);
+      }
     }
     else if (!isWeatherPopupOpen)
     {

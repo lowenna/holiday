@@ -57,3 +57,5 @@ bool getNextF1Session(F1SessionInfo &outSession, String &outGpTitle, String &out
 void drawF1MainStatic();
 void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon, time_t rawLocal);
 void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc);
+bool hasF1ScheduleLoaded();
+void drawF1SplashScreen();
