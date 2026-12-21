@@ -758,8 +758,10 @@ static void f1FetchTask(void *pvParameters)
     if (!gotWeekend)
     {
       triedStFallback = true;
-      if (fetchSportstimesYearJson(curYear + 1, stFallbackBody) &&
-          parseSportstimesFallback(stFallbackBody, curYear + 1, true, gFetchFullF1Hub))
+      if ((fetchSportstimesYearJson(curYear + 1, stFallbackBody) &&
+           parseSportstimesFallback(stFallbackBody, curYear + 1, true, gFetchFullF1Hub)) ||
+          (fetchSportstimesYearJson(curYear, stFallbackBody) &&
+           parseSportstimesFallback(stFallbackBody, curYear, true, gFetchFullF1Hub)))
       {
         gotWeekend = true;
       }
@@ -817,7 +819,7 @@ static void f1FetchTask(void *pvParameters)
         }
       }
 
-      // 4. Calendar: Jolpica current -> Jolpica curYear+1 -> Sportstimes curYear+1
+      // 4. Calendar: Jolpica current -> Jolpica curYear+1 -> Sportstimes fallback
       if (fetchJolpicaUrl("current.json", body))
       {
         parseSeasonCalendarJson(body);
@@ -844,11 +846,13 @@ static void f1FetchTask(void *pvParameters)
         if (!triedStFallback)
         {
           triedStFallback = true;
-          fetchSportstimesYearJson(curYear + 1, stFallbackBody);
+          if (!fetchSportstimesYearJson(curYear + 1, stFallbackBody))
+            fetchSportstimesYearJson(curYear, stFallbackBody);
         }
         if (stFallbackBody.length() > 0)
         {
-          parseSportstimesFallback(stFallbackBody, curYear + 1, false, true);
+          if (!parseSportstimesFallback(stFallbackBody, curYear + 1, false, true))
+            parseSportstimesFallback(stFallbackBody, curYear, false, true);
         }
       }
     }
@@ -1100,7 +1104,6 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
 
   // Render 7-segment LEDs in two 34px horizontal strips using pre-allocated countdownFgSprite (320x48 = 30.7 KB)
   const int16_t boxY = 36;
-  const int16_t boxH = 68;
   const int16_t halfStripH = 34;
 
   if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < halfStripH)
@@ -1114,7 +1117,6 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
   bool omitSecs = (cDays >= 100);
 
   const uint16_t activeCol = 0xFEA0;
-  const uint16_t ghostTint = 0x9340;
 
   static const uint8_t segMap[10] = {
       0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
@@ -1148,23 +1150,16 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     int16_t yOff = strip * halfStripH;
     fillCarbonFiberSlice(countdownFgSprite, boxY + yOff, halfStripH);
 
-    auto drawGhostedDigit = [&](int16_t x, int16_t y, int16_t w, int16_t h, int16_t t, int val) {
+    auto drawDigit = [&](int16_t x, int16_t y, int16_t w, int16_t h, int16_t t, int val) {
       uint8_t mask = (val >= 0 && val <= 9) ? segMap[val] : 0;
       int16_t halfH = h / 2;
       auto seg = [&](uint8_t bit, int16_t sx, int16_t sy, int16_t sw, int16_t sh) {
+        if (!(mask & bit))
+          return;
         int16_t localY = sy - yOff;
         if (localY + sh <= 0 || localY >= halfStripH)
           return;
-        if (mask & bit)
-        {
-          countdownFgSprite.fillRoundRect(sx, localY, sw, sh, 1, activeCol);
-        }
-        else
-        {
-          int16_t sampleY = constrain(localY + sh / 2, 0, halfStripH - 1);
-          uint16_t bgSample = countdownFgSprite.readPixel(sx + sw / 2, sampleY);
-          countdownFgSprite.fillRoundRect(sx, localY, sw, sh, 1, tft.alphaBlend(38, ghostTint, bgSample));
-        }
+        countdownFgSprite.fillRoundRect(sx, localY, sw, sh, 1, activeCol);
       };
       seg(0x01, x + 2,     y,                 w - 4, t);
       seg(0x02, x + w - t, y + 2,             t,     halfH - 2);
@@ -1187,7 +1182,7 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
       int gCnt = groupCounts[p];
       for (int d = 0; d < gCnt; d++)
       {
-        drawGhostedDigit(cx, dy, dW, dH, dT, groupDigits[p][d]);
+        drawDigit(cx, dy, dW, dH, dT, groupDigits[p][d]);
         cx += dW;
         if (d < gCnt - 1)
           cx += pairGap;
@@ -1204,19 +1199,12 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
       {
         int16_t dotX = cx + (colGap / 2);
         auto drawDot = [&](int16_t dotY) {
+          if (!showColon)
+            return;
           int16_t localY = dotY - yOff;
           if (localY + 4 <= 0 || localY >= halfStripH)
             return;
-          if (showColon)
-          {
-            countdownFgSprite.fillRect(dotX - 2, localY, 4, 4, activeCol);
-          }
-          else
-          {
-            int16_t sampleY = constrain(localY + 2, 0, halfStripH - 1);
-            uint16_t bg = countdownFgSprite.readPixel(dotX, sampleY);
-            countdownFgSprite.fillRect(dotX - 2, localY, 4, 4, tft.alphaBlend(38, ghostTint, bg));
-          }
+          countdownFgSprite.fillRect(dotX - 2, localY, 4, 4, activeCol);
         };
         drawDot(dy + 12);
         drawDot(dy + 27);
@@ -1494,41 +1482,36 @@ void drawF1RoundPanel()
   bool canGoNext = (activeCalIdx >= 0 && activeCalIdx < (calCount - 1));
 
   const int16_t cardX = 8, cardY = 112, cardW = 304, cardH = 48;
-  TFT_eSprite cardSpr(&tft);
-  cardSpr.setColorDepth(16);
-  if (cardSpr.createSprite(cardW, cardH) != nullptr)
+
+  if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < cardH)
   {
-    TFT_eSprite rowTmp(&tft);
-    rowTmp.setColorDepth(16);
-    if (rowTmp.createSprite(320, cardH) != nullptr)
+    countdownFgSprite.setColorDepth(16);
+    countdownFgSprite.createSprite(320, 48);
+  }
+
+  if (countdownFgSprite.width() == 320 && countdownFgSprite.height() >= cardH)
+  {
+    fillCarbonFiberSlice(countdownFgSprite, cardY, cardH);
+
+    for (int16_t py = 1; py < cardH - 1; py++)
     {
-      fillCarbonFiberSlice(rowTmp, cardY, cardH);
-      for (int16_t py = 1; py < cardH - 1; py++)
+      for (int16_t px = cardX + 1; px < cardX + cardW - 1; px++)
       {
-        for (int16_t px = 1; px < cardW - 1; px++)
-        {
-          uint16_t bg = rowTmp.readPixel(cardX + px, py);
-          cardSpr.drawPixel(px, py, tft.alphaBlend(135, TFT_BLACK, bg));
-        }
+        uint16_t bg = countdownFgSprite.readPixel(px, py);
+        countdownFgSprite.drawPixel(px, py, tft.alphaBlend(135, TFT_BLACK, bg));
       }
-      for (int16_t px = 0; px < cardW; px++)
-      {
-        cardSpr.drawPixel(px, 0, rowTmp.readPixel(cardX + px, 0));
-        cardSpr.drawPixel(px, cardH - 1, rowTmp.readPixel(cardX + px, cardH - 1));
-      }
-      rowTmp.deleteSprite();
     }
-    cardSpr.drawRoundRect(0, 0, cardW, cardH, 8, 0x7BEF);
+    countdownFgSprite.drawRoundRect(cardX, 0, cardW, cardH, 8, 0x7BEF);
 
     if (canGoPrev)
     {
-      int16_t ax = 14, ay = cardH / 2;
-      cardSpr.fillTriangle(ax - 5, ay, ax + 3, ay - 7, ax + 3, ay + 7, TFT_GOLD);
+      int16_t ax = cardX + 14, ay = cardH / 2;
+      countdownFgSprite.fillTriangle(ax - 5, ay, ax + 3, ay - 7, ax + 3, ay + 7, TFT_GOLD);
     }
     if (canGoNext)
     {
-      int16_t ax = cardW - 14, ay = cardH / 2;
-      cardSpr.fillTriangle(ax + 5, ay, ax - 3, ay - 7, ax - 3, ay + 7, TFT_GOLD);
+      int16_t ax = cardX + cardW - 14, ay = cardH / 2;
+      countdownFgSprite.fillTriangle(ax + 5, ay, ax - 3, ay - 7, ax - 3, ay + 7, TFT_GOLD);
     }
 
     const int16_t maxTitleW = cardW - 52;
@@ -1536,17 +1519,17 @@ void drawF1RoundPanel()
     if (gpClean.length() == 0)
       gpClean = f1FetchInProgress ? "Syncing F1 Schedule..." : "Formula 1 World Championship";
 
-    while (gpClean.length() > 10 && cardSpr.textWidth(gpClean, 2) > maxTitleW)
+    while (gpClean.length() > 10 && countdownFgSprite.textWidth(gpClean, 2) > maxTitleW)
     {
       gpClean.remove(gpClean.length() - 1);
     }
 
-    cardSpr.setFreeFont(nullptr);
-    cardSpr.setTextFont(2);
-    cardSpr.setTextSize(1);
-    cardSpr.setTextDatum(MC_DATUM);
-    cardSpr.setTextColor(TFT_WHITE);
-    cardSpr.drawString(gpClean, cardW / 2, 15, 2);
+    countdownFgSprite.setFreeFont(nullptr);
+    countdownFgSprite.setTextFont(2);
+    countdownFgSprite.setTextSize(1);
+    countdownFgSprite.setTextDatum(MC_DATUM);
+    countdownFgSprite.setTextColor(TFT_WHITE);
+    countdownFgSprite.drawString(gpClean, 160, 15, 2);
 
     String raceDateStr = "";
     if (raceEp > 0)
@@ -1574,7 +1557,7 @@ void drawF1RoundPanel()
     String subLine = "";
     if (cityStr.length() > 0)
     {
-      while (cityStr.length() > 6 && cardSpr.textWidth(cityStr + suffix, 2) > maxTitleW)
+      while (cityStr.length() > 6 && countdownFgSprite.textWidth(cityStr + suffix, 2) > maxTitleW)
       {
         cityStr.remove(cityStr.length() - 1);
       }
@@ -1585,11 +1568,10 @@ void drawF1RoundPanel()
       subLine = "Season " + String(ssn);
     }
 
-    cardSpr.setTextColor(TFT_GOLD);
-    cardSpr.drawString(subLine, cardW / 2, 33, 2);
+    countdownFgSprite.setTextColor(TFT_GOLD);
+    countdownFgSprite.drawString(subLine, 160, 33, 2);
 
-    cardSpr.pushSprite(cardX, cardY);
-    cardSpr.deleteSprite();
+    countdownFgSprite.pushSprite(0, cardY, 0, 0, 320, cardH);
   }
 
   tft.setTextDatum(TL_DATUM);
@@ -1987,7 +1969,6 @@ static void renderF1HubPage(int activeTab, int calPageOffset)
   drawHubBottomBar(activeTab, calPageOffset, calCountSnap);
 }
 
-
 void openF1HubScreen()
 {
   topTimeSprite.deleteSprite();
@@ -1999,7 +1980,12 @@ void openF1HubScreen()
   int calPageOffset = 0;
   renderF1HubPage(activeTab, calPageOffset);
 
-  if (!f1FetchInProgress)
+  bool needFullHubFetch = false;
+  taskENTER_CRITICAL(&gF1Mux);
+  needFullHubFetch = (gF1CalendarCount == 0 || gF1DriverCount == 0);
+  taskEXIT_CRITICAL(&gF1Mux);
+
+  if (!f1FetchInProgress && needFullHubFetch)
   {
     startBackgroundF1Fetch(true);
   }

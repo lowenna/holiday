@@ -4028,7 +4028,6 @@ void loop()
   LcarsAudio::update();
   updateF1Audio();
 
-
   if (WiFi.status() != WL_CONNECTED && (millis() - lastWifiCheckMs >= 30000UL))
   {
     lastWifiCheckMs = millis();
@@ -4092,7 +4091,6 @@ void loop()
   }
 
   updateAutoBacklight(isArrived);
-
   // Background F1 schedule refresh when F1 Mode is enabled
   if (gF1ModeEnabled)
   {
@@ -4105,28 +4103,36 @@ void loop()
         drawF1SplashScreen();
       lastRenderedSec = 0;
     }
-    if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= WEATHER_INTERVAL_MS))))
+
+    unsigned long f1Interval = hasF1ScheduleLoaded() ? WEATHER_INTERVAL_MS : 15000UL;
+    if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= f1Interval))))
     {
       lastF1FetchMs = millis();
       startBackgroundF1Fetch(true);
     }
-  if (f1ReadyToDraw)
- {
-   f1ReadyToDraw = false;
-   static bool testedF1AudioOnce = false;
-   if (!testedF1AudioOnce && hasF1ScheduleLoaded())
-   {
-     testedF1AudioOnce = true;
-     //playF1ThemeMelody(); // Temporary test: swap to playF1StartingLightsSequence() to test the 5-light beeps
-     playF1StartingLightsSequence();
-   }
-   if (!inDimClockMode)
-   {
-     drawF1MainStatic();
-     lastRenderedSec = 0;
-   }
- }
 
+    if (f1ReadyToDraw)
+    {
+      f1ReadyToDraw = false;
+      static bool testedF1AudioOnce = false;
+      if (hasF1ScheduleLoaded())
+      {
+        if (!testedF1AudioOnce)
+        {
+          testedF1AudioOnce = true;
+          playF1StartingLightsSequence();
+        }
+        if (!inDimClockMode)
+        {
+          drawF1MainStatic();
+          lastRenderedSec = 0;
+        }
+      }
+      else if (!inDimClockMode)
+      {
+        drawF1SplashScreen();
+      }
+    }
   }
   else if (lastF1ModeState)
   {
@@ -4158,6 +4164,7 @@ void loop()
       drawWeatherBadge();
     }
   }
+
   if (inDimClockMode && freshTap)
   {
     isClockModePillVisible = false;
@@ -4204,22 +4211,31 @@ void loop()
     }
   }
 
-  if (freshTap && !inDimClockMode)
+    if (freshTap && !inDimClockMode)
   {
     if (gF1ModeEnabled && ty >= 110 && ty <= 162 && hasF1ScheduleLoaded())
     {
-      if (tx <= 46 && stepSelectedF1Round(-1))
+      int delta = 0;
+      if (tx <= 46)
+        delta = -1;
+      else if (tx >= 274)
+        delta = 1;
+
+      if (delta != 0 && stepSelectedF1Round(delta))
       {
-        playBeep(880, 40);
-        drawF1MainStatic();
-        lastRenderedSec = 0;
-        freshTap = false;
-      }
-      else if (tx >= 274 && stepSelectedF1Round(1))
-      {
-        playBeep(1047, 40);
-        drawF1MainStatic();
-        lastRenderedSec = 0;
+        playBeep((delta < 0) ? 880 : 1047, 40);
+
+        time_t targetEp = getSelectedF1TargetEpoch(nowUtc);
+        double newDiff = (targetEp > nowUtc) ? difftime(targetEp, nowUtc) : 0.0;
+        int totalSecs = (int)newDiff;
+        int dDays  = totalSecs / 86400;
+        int dHours = (totalSecs % 86400) / 3600;
+        int dMins  = (totalSecs % 3600) / 60;
+        int rSecs  = totalSecs % 60;
+
+        drawF1MainCountdown(dDays, dHours, dMins, rSecs, blinkState, rawlocal);
+        drawF1RoundPanel();
+        lastRenderedSec = rawlocal;
         freshTap = false;
       }
     }
@@ -4229,7 +4245,6 @@ void loop()
       openF1HubScreen();
       if (gF1ModeEnabled)
       {
-        gSelectedF1Round = -1;
         drawF1MainStatic();
       }
       else

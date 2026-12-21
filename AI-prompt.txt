@@ -28,5 +28,8 @@ https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/ai_context.t
 
 ## 4. Next Planned Feature
 - Add **Holiday End / Return Date & Time (UK)** (`end_year`, `end_month`, `end_day`, `end_hour`, `end_minute` in `"holiday"` NVS and the web portal Settings tab) so the device knows when a holiday ends and automatically switches F1 session times, top-bar clock/weather, and banners back to Home (`UK`) mode.
+- Ignore this part 4 for now, placeholder only. 
+
+In all case when replying with code changes, make sure you give whole functions, in chunks if necessary for clean copy/paste.
 
 Once you have read `ai_context.txt`, please confirm what the files do and wait for my next instruction.
