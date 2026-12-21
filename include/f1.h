@@ -33,10 +33,11 @@ struct F1ConstructorStanding
 
 struct F1RaceCalendarItem
 {
+  int season;
   int round;
   char raceName[32];
   char country[20];
-  char locality[18];
+  char locality[22];
   char circuit[28];
   char dateShort[10];
   time_t raceEpochUtc;
@@ -46,6 +47,17 @@ struct F1RaceCalendarItem
   bool valid;
 };
 
+struct F1RaceResultItem
+{
+  int pos;
+  char posText[4];     // "1", "2", "R", "D", etc.
+  char code[4];        // "VER", "NOR", "LEC"
+  char name[18];       // Driver surname
+  char teamId[16];
+  char gapOrStatus[14]; // "1:31:05.1", "+4.213s", "+1 Lap", "DNF"
+  int points;
+  bool valid;
+};
 
 extern bool gF1ModeEnabled;
 extern volatile bool f1FetchInProgress;
@@ -64,4 +76,3 @@ void playF1StartingLightsSequence();
 void playF1ThemeMelody();
 void stopF1Audio();
 void updateF1Audio();
-

@@ -4104,16 +4104,24 @@ void loop()
       lastRenderedSec = 0;
     }
 
-    unsigned long f1Interval = hasF1ScheduleLoaded() ? WEATHER_INTERVAL_MS : 15000UL;
+    extern bool hasF1CalendarLoaded();
+    bool calReady = hasF1CalendarLoaded();
+    unsigned long f1Interval = calReady ? WEATHER_INTERVAL_MS : 10000UL;
     if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= f1Interval))))
     {
       lastF1FetchMs = millis();
+      if (!calReady)
+      {
+        topTimeSprite.deleteSprite();
+        countdownFgSprite.deleteSprite();
+      }
       startBackgroundF1Fetch(true);
     }
 
     if (f1ReadyToDraw)
     {
       f1ReadyToDraw = false;
+      initSprites();
       static bool testedF1AudioOnce = false;
       if (hasF1ScheduleLoaded())
       {
@@ -4211,7 +4219,7 @@ void loop()
     }
   }
 
-    if (freshTap && !inDimClockMode)
+  if (freshTap && !inDimClockMode)
   {
     if (gF1ModeEnabled && ty >= 110 && ty <= 162 && hasF1ScheduleLoaded())
     {
