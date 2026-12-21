@@ -847,7 +847,8 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
     }
 
     // 2. Tapping the top current weather summary opens Page 1 of the detail popup
-    if (weatherTempStr.length() > 0 && ty <= 26 && tx >= 20 && tx <= 250)
+    //    (Stops at x = 225 so top-right taps always go to the Settings gear at x >= 230)
+    if (weatherTempStr.length() > 0 && ty <= 28 && tx >= 46 && tx <= 225)
     {
         isWeatherPopupOpen = true;
         weatherPopupPage = 0;

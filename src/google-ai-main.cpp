@@ -84,6 +84,13 @@ int16_t gTouchMaxX = DEFAULT_TOUCH_MAX_X;
 int16_t gTouchMinY = DEFAULT_TOUCH_MIN_Y;
 int16_t gTouchMaxY = DEFAULT_TOUCH_MAX_Y;
 
+// 4-corner bilinear touch calibration bounds (at screen corners (0,0), (319,0), (319,239), (0,239))
+bool gHasCornerCal = false;
+int16_t gCalTLX = DEFAULT_TOUCH_MAX_X, gCalTLY = DEFAULT_TOUCH_MIN_Y;
+int16_t gCalTRX = DEFAULT_TOUCH_MIN_X, gCalTRY = DEFAULT_TOUCH_MIN_Y;
+int16_t gCalBRX = DEFAULT_TOUCH_MIN_X, gCalBRY = DEFAULT_TOUCH_MAX_Y;
+int16_t gCalBLX = DEFAULT_TOUCH_MAX_X, gCalBLY = DEFAULT_TOUCH_MAX_Y;
+
 // Screen layout coordinates (320x240 landscape)
 constexpr int16_t SCREEN_W = 320;
 constexpr int16_t SCREEN_H = 240;
@@ -1010,8 +1017,42 @@ bool getTouchPixel(uint16_t &x, uint16_t &y)
   if (p.z <= TOUCH_MIN_Z)
     return false;
 
-  long px = map((long)p.x, gTouchMinX, gTouchMaxX, SCREEN_W, 0);
-  long py = map((long)p.y, gTouchMinY, gTouchMaxY, SCREEN_H, 0);
+  long px = 0;
+  long py = 0;
+
+  if (gHasCornerCal)
+  {
+    float avgTopY = 0.5f * (float)(gCalTLY + gCalTRY);
+    float avgBotY = 0.5f * (float)(gCalBLY + gCalBRY);
+    float vFrac = 0.0f;
+    if (fabsf(avgBotY - avgTopY) > 100.0f)
+    {
+      vFrac = constrain(((float)p.y - avgTopY) / (avgBotY - avgTopY), 0.0f, 1.0f);
+    }
+
+    float leftX  = (float)gCalTLX + vFrac * (float)(gCalBLX - gCalTLX);
+    float rightX = (float)gCalTRX + vFrac * (float)(gCalBRX - gCalTRX);
+    float uFrac = 0.0f;
+    if (fabsf(rightX - leftX) > 100.0f)
+    {
+      uFrac = constrain(((float)p.x - leftX) / (rightX - leftX), 0.0f, 1.0f);
+    }
+
+    float topY = (float)gCalTLY + uFrac * (float)(gCalTRY - gCalTLY);
+    float botY = (float)gCalBLY + uFrac * (float)(gCalBRY - gCalBLY);
+    if (fabsf(botY - topY) > 100.0f)
+    {
+      vFrac = constrain(((float)p.y - topY) / (botY - topY), 0.0f, 1.0f);
+    }
+
+    px = (long)roundf(uFrac * (float)(SCREEN_W - 1));
+    py = (long)roundf(vFrac * (float)(SCREEN_H - 1));
+  }
+  else
+  {
+    px = map((long)p.x, gTouchMinX, gTouchMaxX, SCREEN_W, 0);
+    py = map((long)p.y, gTouchMinY, gTouchMaxY, SCREEN_H, 0);
+  }
 
   x = (uint16_t)constrain(px, 0L, (long)(SCREEN_W - 1));
   y = (uint16_t)constrain(py, 0L, (long)(SCREEN_H - 1));
@@ -1604,6 +1645,7 @@ bool isValidDateTime(int hour, int mins, int day, int month, int year)
     return false;
   return true;
 }
+
 void readPreferences()
 {
   // 1. Holiday Destination & Departure Date/Time
@@ -1674,13 +1716,31 @@ void readPreferences()
   gF1ModeEnabled = prefs.getBool("formula1_mode", false);
   prefs.end();
 
-  // 4. Touchscreen Calibration
+  // 4. Touchscreen Calibration (supports both 4-corner bilinear and legacy linear bounds)
   prefs.begin("touch", true);
+  bool hasSavedCal = prefs.isKey("min_x");
   gTouchMinX = (int16_t)prefs.getInt("min_x", DEFAULT_TOUCH_MIN_X);
   gTouchMaxX = (int16_t)prefs.getInt("max_x", DEFAULT_TOUCH_MAX_X);
   gTouchMinY = (int16_t)prefs.getInt("min_y", DEFAULT_TOUCH_MIN_Y);
   gTouchMaxY = (int16_t)prefs.getInt("max_y", DEFAULT_TOUCH_MAX_Y);
+
+  gHasCornerCal = prefs.isKey("tl_x") && prefs.isKey("br_x");
+  if (gHasCornerCal)
+  {
+    gCalTLX = (int16_t)prefs.getInt("tl_x", gTouchMaxX);
+    gCalTLY = (int16_t)prefs.getInt("tl_y", gTouchMinY);
+    gCalTRX = (int16_t)prefs.getInt("tr_x", gTouchMinX);
+    gCalTRY = (int16_t)prefs.getInt("tr_y", gTouchMinY);
+    gCalBRX = (int16_t)prefs.getInt("br_x", gTouchMinX);
+    gCalBRY = (int16_t)prefs.getInt("br_y", gTouchMaxY);
+    gCalBLX = (int16_t)prefs.getInt("bl_x", gTouchMaxX);
+    gCalBLY = (int16_t)prefs.getInt("bl_y", gTouchMaxY);
+  }
   prefs.end();
+
+  Serial.printf("[TOUCH] Boot cal (%s): X:[%d..%d] Y:[%d..%d]\n",
+                gHasCornerCal ? "4-CORNER" : (hasSavedCal ? "LINEAR" : "DEFAULT"),
+                gTouchMinX, gTouchMaxX, gTouchMinY, gTouchMaxY);
 
   int h = hour.toInt();
   int m = mins.toInt();
@@ -2854,6 +2914,7 @@ void openInAppSetup()
       tft.drawString("Dim On", cx, botY + 58, 2);
     }
   };
+
   auto drawModeToggle = [&]() {
     int16_t cx = togX(2) + togW / 2;
     int16_t cy = botY + 27;
@@ -2916,7 +2977,6 @@ void openInAppSetup()
     tft.setTextColor(TFT_WHITE, TOG_BG);
     tft.drawString("Mode", cx, botY + 58, 2);
   };
-
   auto drawStartButton = [&]() {
     tft.fillRoundRect(startBtnX, botY, startBtnW, togH, 8, 0x2D88);
     tft.drawRoundRect(startBtnX, botY, startBtnW, togH, 8, 0x5F73);
@@ -3012,7 +3072,7 @@ void openInAppSetup()
         openWebPortalScreen();
         redrawAllSetup();
       }
-      else if (ty >= botY && ty <= (botY + togH))
+      else if (ty >= botY - 4 && ty <= (botY + togH + 6))
       {
         if (tx >= togX(0) && tx <= togX(0) + togW) // Audio toggle
         {
@@ -3042,7 +3102,7 @@ void openInAppSetup()
           playBeep(1047, 50);
           drawModeToggle();
         }
-        else if (tx >= startBtnX && tx <= (startBtnX + startBtnW)) // Play (Start)
+        else if (tx >= (startBtnX - 4)) // Play (Start)
         {
           playBeep(1047, 60);
           break;
@@ -3465,6 +3525,7 @@ void runTouchCalibration()
       {SCREEN_W - 1 - margin, SCREEN_H - 1 - margin}, // 2: Bottom-Right
       {margin, SCREEN_H - 1 - margin}                 // 3: Bottom-Left
   };
+  const char *stepNames[4] = {"TL", "TR", "BR", "BL"};
 
   long rawX[4] = {};
   long rawY[4] = {};
@@ -3518,7 +3579,7 @@ void runTouchCalibration()
         TS_Point p = touch.getPoint();
         if (p.z > TOUCH_MIN_Z)
         {
-          long sumX = 0, sumY = 0;
+          long sumX = 0, sumY = 0, sumZ = 0;
           int samples = 0;
           for (int s = 0; s < 10; s++)
           {
@@ -3529,6 +3590,7 @@ void runTouchCalibration()
               {
                 sumX += sp.x;
                 sumY += sp.y;
+                sumZ += sp.z;
                 samples++;
               }
             }
@@ -3539,6 +3601,9 @@ void runTouchCalibration()
           {
             rawX[step] = sumX / samples;
             rawY[step] = sumY / samples;
+            Serial.printf("[CAL] Step %d (%s) target=(%d,%d) raw=(%ld,%ld, z_avg=%ld, samples=%d)\n",
+                          step + 1, stepNames[step], cx, cy,
+                          rawX[step], rawY[step], sumZ / samples, samples);
             captured = true;
             drawCrosshair(UI_SUCCESS, UI_SUCCESS);
             playBeep(1047, 55);
@@ -3566,10 +3631,26 @@ void runTouchCalibration()
   float slopeX = (float)(rawAtLeft - rawAtRight) / spanX;
   float slopeY = (float)(rawAtBot - rawAtTop) / spanY;
 
-   int16_t newMaxX = (int16_t)roundf((float)rawAtLeft + slopeX * (float)margin);
+  int16_t newMaxX = (int16_t)roundf((float)rawAtLeft + slopeX * (float)margin);
   int16_t newMinX = (int16_t)roundf((float)rawAtRight - slopeX * (float)margin);
   int16_t newMaxY = (int16_t)roundf((float)rawAtTop - slopeY * (float)margin);
   int16_t newMinY = (int16_t)roundf((float)rawAtBot + slopeY * (float)margin);
+
+  // Extrapolate all 4 true screen corners to compensate for trapezoidal panel skew
+  float topSlopeX = (float)(rawX[0] - rawX[1]) / spanX;
+  float botSlopeX = (float)(rawX[3] - rawX[2]) / spanX;
+  float leftSlopeY  = (float)(rawY[3] - rawY[0]) / spanY;
+  float rightSlopeY = (float)(rawY[2] - rawY[1]) / spanY;
+
+  int16_t tlX = (int16_t)roundf((float)rawX[0] + topSlopeX * (float)margin);
+  int16_t trX = (int16_t)roundf((float)rawX[1] - topSlopeX * (float)margin);
+  int16_t brX = (int16_t)roundf((float)rawX[2] - botSlopeX * (float)margin);
+  int16_t blX = (int16_t)roundf((float)rawX[3] + botSlopeX * (float)margin);
+
+  int16_t tlY = (int16_t)roundf((float)rawY[0] - leftSlopeY * (float)margin);
+  int16_t trY = (int16_t)roundf((float)rawY[1] - rightSlopeY * (float)margin);
+  int16_t brY = (int16_t)roundf((float)rawY[2] + rightSlopeY * (float)margin);
+  int16_t blY = (int16_t)roundf((float)rawY[3] + leftSlopeY * (float)margin);
 
   if (abs(newMaxX - newMinX) > 800 && abs(newMaxY - newMinY) > 800)
   {
@@ -3578,15 +3659,29 @@ void runTouchCalibration()
     gTouchMinY = newMinY;
     gTouchMaxY = newMaxY;
 
+    gCalTLX = tlX; gCalTLY = tlY;
+    gCalTRX = trX; gCalTRY = trY;
+    gCalBRX = brX; gCalBRY = brY;
+    gCalBLX = blX; gCalBLY = blY;
+    gHasCornerCal = true;
+
     prefs.begin("touch", false);
     prefs.putInt("min_x", gTouchMinX);
     prefs.putInt("max_x", gTouchMaxX);
     prefs.putInt("min_y", gTouchMinY);
     prefs.putInt("max_y", gTouchMaxY);
+    prefs.putInt("tl_x", gCalTLX);
+    prefs.putInt("tl_y", gCalTLY);
+    prefs.putInt("tr_x", gCalTRX);
+    prefs.putInt("tr_y", gCalTRY);
+    prefs.putInt("br_x", gCalBRX);
+    prefs.putInt("br_y", gCalBRY);
+    prefs.putInt("bl_x", gCalBLX);
+    prefs.putInt("bl_y", gCalBLY);
     prefs.end();
 
-    Serial.printf("[TOUCH] Saved cal X:[%d..%d] Y:[%d..%d]\n",
-                  gTouchMinX, gTouchMaxX, gTouchMinY, gTouchMaxY);
+    Serial.printf("[CAL] Saved 4-corner TL:(%d,%d) TR:(%d,%d) BR:(%d,%d) BL:(%d,%d)\n",
+                  gCalTLX, gCalTLY, gCalTRX, gCalTRY, gCalBRX, gCalBRY, gCalBLX, gCalBLY);
 
     drawModernHeader("Touch Calibration");
     tft.fillRoundRect(20, 66, SCREEN_W - 40, 106, 8, UI_CARD);
@@ -3595,9 +3690,7 @@ void runTouchCalibration()
     tft.setTextColor(UI_SUCCESS, UI_CARD);
     tft.drawString("Calibration Saved!", SCREEN_W / 2, 98, 4);
     tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-    tft.drawString("X: " + String(gTouchMinX) + ".." + String(gTouchMaxX) +
-                       "  Y: " + String(gTouchMinY) + ".." + String(gTouchMaxY),
-                   SCREEN_W / 2, 138, 2);
+    tft.drawString("4-Corner Calibrated", SCREEN_W / 2, 138, 2);
     tft.setTextDatum(TL_DATUM);
     playBeep(1319, 90);
     delay(1400);
@@ -4084,7 +4177,7 @@ void loop()
 
   if (freshTap && !inDimClockMode && !isWeatherPopupOpen && ty <= 40)
   {
-    if (tx <= 36)
+    if (tx <= 45)
     {
       isClockModePillVisible = false;
       isForecastPillVisible = false;
@@ -4092,7 +4185,7 @@ void loop()
       lastRenderedSec = 0;
       return;
     }
-    else if (tx >= 256)
+    else if (tx >= 230)
     {
       isClockModePillVisible = false;
       isForecastPillVisible = false;
