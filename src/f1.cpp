@@ -905,7 +905,7 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
 
   F1RaceResultItem top5[5] = {};
   int resCount = 0;
-  if (isPastRace)
+  if (isPastRace && selRound > 0)
   {
     taskENTER_CRITICAL(&gF1Mux);
     if (gF1ResultsSeason == selSeason && gF1ResultsRound == selRound && gF1ResultCount > 0)
@@ -974,7 +974,13 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
 
     if (isPastRace)
     {
-      if (resCount == 0)
+      if (selRound == 0)
+      {
+        drawCardGlassHalf(40, 240, false, true);
+        countdownFgSprite.setTextColor(F1_TEXT_MUTED);
+        countdownFgSprite.drawString("Pre-Season Testing Complete", 160, (stripH / 2) - yOff, 2);
+      }
+      else if (resCount == 0)
       {
         drawCardGlassHalf(40, 240, false, false);
         countdownFgSprite.setTextColor(TFT_GOLD);
@@ -1081,6 +1087,9 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
 
   tft.setTextDatum(TL_DATUM);
 }
+
+
+
 static void f1FetchTask(void *pvParameters)
 {
   (void)pvParameters;
@@ -1108,7 +1117,7 @@ static void f1FetchTask(void *pvParameters)
     gmtime_r(&nowEp, &nowTm);
     int curYear = (nowTm.tm_year >= 124) ? (nowTm.tm_year + 1900) : 2026;
 
-    // 1. Fetch curYear (2026) and nextYear (2027) calendars directly into gF1Calendar (zero 8.5 KB temp buffer!)
+    // 1. Fetch curYear (2026) and nextYear (2027) calendars directly into gF1Calendar
     if (gFetchFullF1Hub)
     {
       taskENTER_CRITICAL(&gF1Mux);
@@ -1157,6 +1166,56 @@ static void f1FetchTask(void *pvParameters)
 
       if (!hasFutureInCur && totalCal < MAX_F1_CALENDAR)
       {
+        // Inject fixed Round 0: Bahrain Pre-Season Testing (24-27 Feb 2027, 07:00 UTC / 10:00 AST daily)
+        if ((curYear + 1) == 2027 && totalCal < MAX_F1_CALENDAR)
+        {
+          // 2027-02-24 07:00:00 UTC = 1803452400
+          const time_t testDay1Utc = 1803452400L;
+          const time_t testDay4EndUtc = testDay1Utc + (3L * 86400L) + 32400L; // Sat 27 Feb 16:00 UTC
+
+          taskENTER_CRITICAL(&gF1Mux);
+          F1RaceCalendarItem &tItem = gF1Calendar[totalCal];
+          tItem = F1RaceCalendarItem{};
+          tItem.season = 2027;
+          tItem.round = 0;
+          strlcpy(tItem.raceName, "Pre-Season Testing", sizeof(tItem.raceName));
+          strlcpy(tItem.country, "Bahrain", sizeof(tItem.country));
+          strlcpy(tItem.locality, "Sakhir", sizeof(tItem.locality));
+          strlcpy(tItem.circuit, "Bahrain International Circuit", sizeof(tItem.circuit));
+          strlcpy(tItem.dateShort, "24-27 Feb", sizeof(tItem.dateShort));
+          tItem.raceEpochUtc = testDay4EndUtc;
+          tItem.hasSprint = false;
+          tItem.sessionCount = 4;
+          tItem.valid = true;
+
+          const char *dayShort[4] = {"DAY 1", "DAY 2", "DAY 3", "DAY 4"};
+          const char *dayFull[4]  = {"Testing Day 1", "Testing Day 2", "Testing Day 3", "Testing Day 4"};
+          for (int d = 0; d < 4; d++)
+          {
+            strlcpy(tItem.sessions[d].shortName, dayShort[d], sizeof(tItem.sessions[d].shortName));
+            strlcpy(tItem.sessions[d].fullName, dayFull[d], sizeof(tItem.sessions[d].fullName));
+            tItem.sessions[d].epochUtc = testDay1Utc + ((time_t)d * 86400L);
+            tItem.sessions[d].valid = true;
+          }
+
+          if (nowEp < testDay4EndUtc)
+          {
+            gF1Season = 2027;
+            gF1Round = 0;
+            gF1RaceName = "Pre-Season Testing";
+            gF1CircuitName = "Bahrain International Circuit";
+            gF1Locality = "Sakhir";
+            gF1Country = "Bahrain";
+            gF1SessionCount = 4;
+            for (int d = 0; d < 4; d++)
+              gF1Sessions[d] = tItem.sessions[d];
+            gF1Sessions[4] = F1SessionInfo{};
+            gHasF1Weekend = true;
+          }
+          taskEXIT_CRITICAL(&gF1Mux);
+          totalCal++;
+        }
+
         int addedNext = 0;
         for (int attempt = 0; attempt < 2 && addedNext == 0; attempt++)
         {
@@ -1165,7 +1224,7 @@ static void f1FetchTask(void *pvParameters)
           if (fetchSportstimesYearJson(secClient, curYear + 1, body))
           {
             taskENTER_CRITICAL(&gF1Mux);
-            addedNext = parseSportstimesFallback(body, curYear + 1, gF1Calendar, totalCal, MAX_F1_CALENDAR, true, false);
+            addedNext = parseSportstimesFallback(body, curYear + 1, gF1Calendar, totalCal, MAX_F1_CALENDAR, !gHasF1Weekend, false);
             taskEXIT_CRITICAL(&gF1Mux);
           }
           body = String();
@@ -1758,7 +1817,10 @@ void drawF1RoundPanel()
   }
   taskEXIT_CRITICAL(&gF1Mux);
 
-  if (gpTitle.length() > 0 && !gpTitle.endsWith("Grand Prix") && !gpTitle.endsWith("GP"))
+  if (gpTitle.length() > 0 &&
+      !gpTitle.endsWith("Grand Prix") &&
+      !gpTitle.endsWith("GP") &&
+      gpTitle.indexOf("Testing") < 0)
   {
     gpTitle += " Grand Prix";
   }
@@ -1838,9 +1900,9 @@ void drawF1RoundPanel()
       cityStr = "Spa";
 
     String suffix = "";
-    if (rnd > 0 && raceDateStr.length() > 0)
+    if (rnd >= 0 && raceDateStr.length() > 0)
       suffix = " | R" + String(rnd) + " | " + raceDateStr;
-    else if (rnd > 0)
+    else if (rnd >= 0)
       suffix = " | Round " + String(rnd);
 
     String subLine = "";

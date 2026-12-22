@@ -3180,12 +3180,10 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     if (days > 0)
     {
       snprintf(mainStr, sizeof(mainStr), "%d.%02d%c%02d%c%02d", days, hours, sep, mins, sep, secs);
-      snprintf(subStr, sizeof(subStr), "DAYS       HRS       MINS       SECS");
     }
     else
     {
       snprintf(mainStr, sizeof(mainStr), "%02d%c%02d%c%02d", hours, sep, mins, sep, secs);
-      snprintf(subStr, sizeof(subStr), "HRS         MINS         SECS");
     }
   }
   else
