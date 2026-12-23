@@ -496,6 +496,110 @@ void clearUserNvsNamespace(const String &ns)
     prefs.end();
   }
 }
+// ============================================================================
+// Custom & GitHub Background Image Storage (Direct LittleFS Stream — 0 KB RAM)
+// ============================================================================
+bool tftOutputMainBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
+{
+  if (y >= BG_IMAGE_MAX_H)
+    return false;
+  tft.pushImage(x, y, w, h, bitmap);
+  return true;
+}
+
+
+char gBgSetting[48] = "builtin";
+uint8_t *gCustomBgBuf = nullptr;
+size_t gCustomBgLen = 0;
+static bool gHasValidFlashBg = false;
+
+void freeCustomBgBuffer()
+{
+  if (gCustomBgBuf != nullptr)
+  {
+    free(gCustomBgBuf);
+    gCustomBgBuf = nullptr;
+  }
+  gCustomBgLen = 0;
+}
+
+bool loadCustomBgFromFlash()
+{
+  freeCustomBgBuffer();
+  gHasValidFlashBg = false;
+
+  if (!LittleFS.begin(true))
+  {
+    Serial.println("[BG] LittleFS mount failed");
+    return false;
+  }
+
+  if (strcmp(gBgSetting, "builtin") == 0 || !LittleFS.exists("/bg.jpg"))
+  {
+    return false;
+  }
+
+  File f = LittleFS.open("/bg.jpg", "r");
+  if (!f)
+    return false;
+
+  size_t sz = f.size();
+  uint8_t hdr[2] = {0, 0};
+  size_t n = f.read(hdr, 2);
+  f.close();
+
+  if (sz < 512 || sz > 65536 || n != 2 || hdr[0] != 0xFF || hdr[1] != 0xD8)
+  {
+    Serial.printf("[BG] Invalid /bg.jpg (size=%u)\n", (unsigned)sz);
+    return false;
+  }
+
+  gHasValidFlashBg = true;
+  Serial.printf("[BG] Verified flash /bg.jpg (%u bytes, 0 RAM used)\n", (unsigned)sz);
+  return true;
+}
+
+void drawStaticBackgroundImage()
+{
+  TJpgDec.setCallback(tftOutputMainBg);
+  if (gHasValidFlashBg && LittleFS.exists("/bg.jpg"))
+  {
+    TJpgDec.drawFsJpg(0, BG_IMAGE_Y, "/bg.jpg", LittleFS);
+  }
+  else
+  {
+    TJpgDec.drawJpg(0, BG_IMAGE_Y, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+  }
+}
+
+static TFT_eSprite *gSliceSpritePtr = nullptr;
+static int16_t gSliceMaxH = 0;
+
+bool tftOutputBgSlice(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
+{
+  if (y >= gSliceMaxH || gSliceSpritePtr == nullptr)
+    return false;
+  gSliceSpritePtr->pushImage(x, y, w, h, bitmap);
+  return true;
+}
+
+void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH)
+{
+  spr.setSwapBytes(true);
+  spr.fillSprite(TFT_BLACK);
+  gSliceSpritePtr = &spr;
+  gSliceMaxH = sliceH;
+  TJpgDec.setCallback(tftOutputBgSlice);
+  if (gHasValidFlashBg && LittleFS.exists("/bg.jpg"))
+  {
+    TJpgDec.drawFsJpg(0, BG_IMAGE_Y - screenY, "/bg.jpg", LittleFS);
+  }
+  else
+  {
+    TJpgDec.drawJpg(0, BG_IMAGE_Y - screenY, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+  }
+  gSliceSpritePtr = nullptr;
+}
 
 void clearAllUserNvs()
 {
@@ -736,73 +840,6 @@ void setClockColorFromHex(const String &hexIn)
   gClockColorIsBright = (brightness > 140);
 }
 
-// ============================================================================
-// Custom & GitHub Background Image Storage (LittleFS + RAM JPEG Buffer)
-// ============================================================================
-char gBgSetting[48] = "builtin";
-uint8_t *gCustomBgBuf = nullptr;
-size_t gCustomBgLen = 0;
-
-void freeCustomBgBuffer()
-{
-  if (gCustomBgBuf != nullptr)
-  {
-    free(gCustomBgBuf);
-    gCustomBgBuf = nullptr;
-  }
-  gCustomBgLen = 0;
-}
-
-bool loadCustomBgFromFlash()
-{
-  freeCustomBgBuffer();
-
-  if (!LittleFS.begin(true))
-  {
-    Serial.println("[BG] LittleFS mount failed");
-    return false;
-  }
-
-  if (strcmp(gBgSetting, "builtin") == 0 || !LittleFS.exists("/bg.jpg"))
-  {
-    return false;
-  }
-
-  File f = LittleFS.open("/bg.jpg", "r");
-  if (!f)
-    return false;
-
-  size_t sz = f.size();
-  if (sz < 512 || sz > 65536)
-  {
-    Serial.printf("[BG] Invalid /bg.jpg size: %u\n", (unsigned)sz);
-    f.close();
-    return false;
-  }
-
-  uint8_t *buf = (uint8_t *)malloc(sz);
-  if (!buf)
-  {
-    Serial.println("[BG] Not enough heap for /bg.jpg");
-    f.close();
-    return false;
-  }
-
-  size_t readBytes = f.read(buf, sz);
-  f.close();
-
-  if (readBytes != sz || buf[0] != 0xFF || buf[1] != 0xD8)
-  {
-    free(buf);
-    Serial.println("[BG] Corrupt JPEG header in /bg.jpg");
-    return false;
-  }
-
-  gCustomBgBuf = buf;
-  gCustomBgLen = sz;
-  Serial.printf("[BG] Loaded custom /bg.jpg (%u bytes)\n", (unsigned)sz);
-  return true;
-}
 
 
 volatile bool gSettingsUpdatedRedraw = false;
@@ -828,14 +865,17 @@ bool setupOTA()
 
   otaServer.on("/bg.jpg", HTTP_GET, []()
                {
-    if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
+    if (strcmp(gBgSetting, "builtin") != 0 && LittleFS.begin(true) && LittleFS.exists("/bg.jpg"))
     {
-      otaServer.send_P(200, "image/jpeg", (const char *)gCustomBgBuf, gCustomBgLen);
+      File f = LittleFS.open("/bg.jpg", "r");
+      if (f)
+      {
+        otaServer.streamFile(f, "image/jpeg");
+        f.close();
+        return;
+      }
     }
-    else
-    {
-      otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
-    } });
+    otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, sizeof(maldives__esp32__jpg)); });
 
   otaServer.on("/sysinfo", HTTP_GET, []()
                {
@@ -1290,13 +1330,6 @@ void playHolidayFanfare()
   noTone(AZTOUCH_BEEPER);
 }
 
-bool tftOutputMainBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
-{
-  if (y >= BG_IMAGE_MAX_H)
-    return false;
-  tft.pushImage(x, y, w, h, bitmap);
-  return true;
-}
 
 void drawSettingsGearIcon(TFT_eSprite &spr, int cx, int cy, uint16_t col)
 {
@@ -1319,26 +1352,48 @@ void drawSettingsGearIcon(TFT_eSprite &spr, int cx, int cy, uint16_t col)
   spr.fillCircle(cx, cy, 2, centerBg);
   spr.drawCircle(cx, cy, 3, 0x7BEF);
 }
-
-
 void displayCurrentTimeSprite(time_t rawLocal)
 {
   extern portMUX_TYPE gWeatherMux;
 
-  // 1. Decode the top 24px slice of the Maldives sky
+  // 1. Decode the top 24px slice of the active background
   fillSpriteWithMaldivesSlice(topTimeSprite, 0, TOP_BAR_H);
 
-  // 2. Blend a whisper-light translucent tint across y = 0..23 (alpha = 25)
-  for (int16_t y = 0; y < TOP_BAR_H; y++)
+  // 2. Sample average luminance across the top bar
+  uint32_t lumSum = 0;
+  uint32_t samples = 0;
+  for (int16_t y = 2; y < TOP_BAR_H - 2; y += 3)
+  {
+    for (int16_t x = 4; x < SCREEN_W - 4; x += 8)
+    {
+      uint16_t p = topTimeSprite.readPixel(x, y);
+      uint8_t r = ((p >> 11) & 0x1F) << 3;
+      uint8_t g = ((p >> 5) & 0x3F) << 2;
+      uint8_t b = (p & 0x1F) << 3;
+      lumSum += (r * 77 + g * 150 + b * 29) >> 8;
+      samples++;
+    }
+  }
+  uint8_t avgLum = (samples > 0) ? (uint8_t)(lumSum / samples) : 128;
+
+  // Stronger frosted dark-navy scrim (alpha 145..195) matching the weather cards
+  uint8_t rowAlpha = (uint8_t)constrain(map((int)avgLum, 30, 210, 145, 195), 145, 195);
+  const uint16_t scrimCol = 0x0008; // Deep navy-black
+
+  for (int16_t y = 0; y < TOP_BAR_H - 1; y++)
   {
     for (int16_t x = 0; x < SCREEN_W; x++)
     {
       uint16_t bgPix = topTimeSprite.readPixel(x, y);
-      topTimeSprite.drawPixel(x, y, tft.alphaBlend(25, TFT_NAVY, bgPix));
+      topTimeSprite.drawPixel(x, y, tft.alphaBlend(rowAlpha, scrimCol, bgPix));
     }
   }
-  topTimeSprite.drawFastHLine(0, TOP_BAR_H - 1, SCREEN_W,
-                              tft.alphaBlend(45, TFT_DARKCYAN, topTimeSprite.readPixel(SCREEN_W / 2, TOP_BAR_H - 1)));
+  // Crisp subtle cyan hairline at the bottom edge (y = 23) to separate bar from photo
+  for (int16_t x = 0; x < SCREEN_W; x++)
+  {
+    uint16_t bgPix = topTimeSprite.readPixel(x, TOP_BAR_H - 1);
+    topTimeSprite.drawPixel(x, TOP_BAR_H - 1, tft.alphaBlend(135, TFT_DARKCYAN, bgPix));
+  }
 
   const int16_t midY = TOP_BAR_H / 2;
   drawWifiSignalBars(5, midY - 7);
@@ -1347,6 +1402,23 @@ void displayCurrentTimeSprite(time_t rawLocal)
   topTimeSprite.setTextFont(2);
   topTimeSprite.setTextSize(1);
   topTimeSprite.setTextDatum(ML_DATUM);
+
+  // Helper: full 8-direction dark halo + bright foreground text
+  auto drawOutlinedText = [&](const String &txt, int16_t tx, int16_t ty, uint16_t fgCol) {
+    topTimeSprite.setTextColor(TFT_BLACK);
+    for (int8_t dy = -1; dy <= 1; dy++)
+    {
+      for (int8_t dx = -1; dx <= 1; dx++)
+      {
+        if (dx != 0 || dy != 0)
+        {
+          topTimeSprite.drawString(txt, tx + dx, ty + dy, 2);
+        }
+      }
+    }
+    topTimeSprite.setTextColor(fgCol);
+    topTimeSprite.drawString(txt, tx, ty, 2);
+  };
 
   int x = 27;
   const int maxTextX = SCREEN_W - 26;
@@ -1365,10 +1437,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
     {
       f1Bar.remove(f1Bar.length() - 1);
     }
-    topTimeSprite.setTextColor(TFT_NAVY);
-    topTimeSprite.drawString(f1Bar, x + 1, midY + 1, 2);
-    topTimeSprite.setTextColor(TFT_GOLD);
-    topTimeSprite.drawString(f1Bar, x, midY, 2);
+    drawOutlinedText(f1Bar, x, midY, TFT_GOLD);
   }
   else
   {
@@ -1380,12 +1449,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
       {
         int holidayDayNum = ((int)elapsedSecs / 86400) + 1;
         String dayLabel = "Day " + String(holidayDayNum);
-
-        topTimeSprite.setTextColor(TFT_NAVY);
-        topTimeSprite.drawString(dayLabel, x + 1, midY + 1, 2);
-        topTimeSprite.setTextColor(TFT_GOLD);
-        topTimeSprite.drawString(dayLabel, x, midY, 2);
-
+        drawOutlinedText(dayLabel, x, midY, TFT_GOLD);
         x += topTimeSprite.textWidth(dayLabel, 2) + 8;
       }
     }
@@ -1401,21 +1465,15 @@ void displayCurrentTimeSprite(time_t rawLocal)
     if ((weatherGeoFailed || homeGeoFailed) && x < maxTextX)
     {
       String errLbl = weatherGeoFailed ? "Destination not found" : "Home not found";
-      topTimeSprite.setTextColor(TFT_NAVY);
-      topTimeSprite.drawString(errLbl, x + 1, midY + 1, 2);
-      topTimeSprite.setTextColor(TFT_ORANGE);
-      topTimeSprite.drawString(errLbl, x, midY, 2);
+      drawOutlinedText(errLbl, x, midY, TFT_ORANGE);
     }
-    // 3. Otherwise show clean "29°C Mainly Sunny" weather summary
+    // 3. Otherwise show clean "28°C Clear" weather summary
     else if (gWeatherEnabled && snapTemp.length() > 0 && x < maxTextX)
     {
-      topTimeSprite.setTextColor(TFT_NAVY);
-      topTimeSprite.drawString(snapTemp, x + 1, midY + 1, 2);
-      topTimeSprite.setTextColor(TFT_WHITE);
-      topTimeSprite.drawString(snapTemp, x, midY, 2);
+      drawOutlinedText(snapTemp, x, midY, TFT_WHITE);
 
       int tempW = topTimeSprite.textWidth(snapTemp, 2);
-      topTimeSprite.drawCircle(x + tempW + 3, midY - 3, 2, TFT_NAVY);
+      topTimeSprite.drawCircle(x + tempW + 2, midY - 4, 3, TFT_BLACK);
       topTimeSprite.drawCircle(x + tempW + 2, midY - 4, 2, TFT_WHITE);
 
       String condClean = snapCond;
@@ -1433,10 +1491,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
 
       if (fullSuffix.length() > 0)
       {
-        topTimeSprite.setTextColor(TFT_NAVY);
-        topTimeSprite.drawString(fullSuffix, condX + 1, midY + 1, 2);
-        topTimeSprite.setTextColor(TFT_WHITE);
-        topTimeSprite.drawString(fullSuffix, condX, midY, 2);
+        drawOutlinedText(fullSuffix, condX, midY, TFT_WHITE);
       }
     }
     else if (x < maxTextX)
@@ -1446,10 +1501,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
       {
         ssidDisp.remove(ssidDisp.length() - 1);
       }
-      topTimeSprite.setTextColor(TFT_NAVY);
-      topTimeSprite.drawString(ssidDisp, x + 1, midY + 1, 2);
-      topTimeSprite.setTextColor(TFT_WHITE);
-      topTimeSprite.drawString(ssidDisp, x, midY, 2);
+      drawOutlinedText(ssidDisp, x, midY, TFT_WHITE);
     }
   }
 
@@ -1460,12 +1512,14 @@ void displayCurrentTimeSprite(time_t rawLocal)
 
 void initSprites()
 {
+  topTimeSprite.deleteSprite();
   topTimeSprite.setColorDepth(16);
   topTimeSprite.createSprite(SCREEN_W, TOP_BAR_H);
   topTimeSprite.setSwapBytes(true);
 
+  countdownFgSprite.deleteSprite();
   countdownFgSprite.setColorDepth(16);
-  countdownFgSprite.createSprite(SCREEN_W, COUNTDOWN_H);
+  countdownFgSprite.createSprite(SCREEN_W, 32);
   countdownFgSprite.setSwapBytes(true);
 }
 
@@ -1781,48 +1835,6 @@ bool downloadPresetBgToFlash(const String &fileName)
   return true;
 }
 
-void drawStaticBackgroundImage()
-{
-  TJpgDec.setCallback(tftOutputMainBg);
-  if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
-  {
-    TJpgDec.drawJpg(0, BG_IMAGE_Y, gCustomBgBuf, gCustomBgLen);
-  }
-  else
-  {
-    TJpgDec.drawJpg(0, BG_IMAGE_Y, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
-  }
-}
-
-static TFT_eSprite *gSliceSpritePtr = nullptr;
-static int16_t gSliceMaxH = 0;
-
-bool tftOutputBgSlice(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
-{
-  if (y >= gSliceMaxH || gSliceSpritePtr == nullptr)
-    return false;
-  gSliceSpritePtr->pushImage(x, y, w, h, bitmap);
-  return true;
-}
-
-void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH)
-{
-  spr.setSwapBytes(true);
-  spr.fillSprite(TFT_BLACK);
-  gSliceSpritePtr = &spr;
-  gSliceMaxH = sliceH;
-  TJpgDec.setCallback(tftOutputBgSlice);
-  if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
-  {
-    TJpgDec.drawJpg(0, BG_IMAGE_Y - screenY, gCustomBgBuf, gCustomBgLen);
-  }
-  else
-  {
-    TJpgDec.drawJpg(0, BG_IMAGE_Y - screenY, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
-  }
-  gSliceSpritePtr = nullptr;
-}
-
 void drawWhere(bool isArrived)
 {
   String labelText = String(gWhere);
@@ -1867,41 +1879,50 @@ void drawWhere(bool isArrived)
   if (boxY + boxH > 88)
     boxH = 88 - boxY;
 
-  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH)
+  int16_t halfH = (boxH + 1) / 2;
+
+  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
   {
     countdownFgSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    countdownFgSprite.createSprite(SCREEN_W, COUNTDOWN_H);
+    countdownFgSprite.createSprite(SCREEN_W, 32);
   }
 
-  // Reuse pre-allocated 320x48 countdownFgSprite (zero extra heap allocation)
-  if (countdownFgSprite.width() == SCREEN_W && countdownFgSprite.height() >= boxH)
+  if (countdownFgSprite.width() == SCREEN_W && countdownFgSprite.height() >= halfH)
   {
-    fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
-
-    if (useSmooth)
-      countdownFgSprite.loadFont(NotoSansBold36);
-    else
+    for (int half = 0; half < 2; half++)
     {
-      countdownFgSprite.setFreeFont(&FreeSansBold12pt7b);
-      countdownFgSprite.setTextSize(1);
+      int16_t yOff = half * halfH;
+      int16_t curH = min(halfH, (int16_t)(boxH - yOff));
+      if (curH <= 0)
+        break;
+
+      fillSpriteWithMaldivesSlice(countdownFgSprite, boxY + yOff, curH);
+
+      if (useSmooth)
+        countdownFgSprite.loadFont(NotoSansBold36);
+      else
+      {
+        countdownFgSprite.setFreeFont(&FreeSansBold12pt7b);
+        countdownFgSprite.setTextSize(1);
+      }
+
+      countdownFgSprite.setTextDatum(MC_DATUM);
+      int16_t cx = SCREEN_W / 2;
+      int16_t cy = (boxH / 2) + 1 - yOff;
+
+      countdownFgSprite.setTextColor(0x0008, TFT_BLACK);
+      countdownFgSprite.drawString(labelText, cx + 2, cy + 2);
+      countdownFgSprite.drawString(labelText, cx + 1, cy + 1);
+
+      countdownFgSprite.setTextColor(gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE), TFT_BLACK);
+      countdownFgSprite.drawString(labelText, cx, cy);
+
+      if (useSmooth)
+        countdownFgSprite.unloadFont();
+
+      countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, SCREEN_W, curH);
     }
-
-    countdownFgSprite.setTextDatum(MC_DATUM);
-    int16_t cx = SCREEN_W / 2;
-    int16_t cy = (boxH / 2) + 1;
-
-    countdownFgSprite.setTextColor(0x0008, TFT_BLACK);
-    countdownFgSprite.drawString(labelText, cx + 2, cy + 2);
-    countdownFgSprite.drawString(labelText, cx + 1, cy + 1);
-
-    countdownFgSprite.setTextColor(gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE), TFT_BLACK);
-    countdownFgSprite.drawString(labelText, cx, cy);
-
-    if (useSmooth)
-      countdownFgSprite.unloadFont();
-
-    countdownFgSprite.pushSprite(0, boxY, 0, 0, SCREEN_W, boxH);
   }
 
   if (useSmooth)
@@ -3472,31 +3493,16 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     return;
 
   const int16_t boxY = 166;
-  const int16_t boxH = COUNTDOWN_H; // 48px — matches pre-allocated countdownFgSprite
+  const int16_t boxH = COUNTDOWN_H; // 48px
+  const int16_t halfH = boxH / 2;   // 24px per strip
 
-  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() != boxH)
+  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
   {
+    countdownFgSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    if (countdownFgSprite.createSprite(SCREEN_W, boxH) == nullptr)
+    if (countdownFgSprite.createSprite(SCREEN_W, 32) == nullptr)
       return;
   }
-
-  if (inDimClockMode)
-  {
-    countdownFgSprite.fillSprite(TFT_BLACK);
-  }
-  else
-  {
-    fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
-  }
-
-  TFT_eSprite fgSpr(&tft);
-  fgSpr.setColorDepth(8);
-  if (fgSpr.createSprite(SCREEN_W, boxH) == nullptr)
-    return;
-
-  fgSpr.fillSprite(TFT_BLACK);
-  fgSpr.setFreeFont(nullptr);
 
   int activeMode = countdownClockMode;
   if (isArrived && activeMode == 0)
@@ -3505,7 +3511,6 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   }
 
   char mainStr[20];
-  char subStr[36] = "";
   uint16_t mainCol = inDimClockMode ? TFT_WHITE : gClockColor565;
   uint16_t shadowCol = (inDimClockMode || gClockColorIsBright) ? TFT_BLACK : TFT_WHITE;
 
@@ -3538,49 +3543,35 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     snprintf(mainStr, sizeof(mainStr), "%02d%c%02d%c%02d", dispTm.tm_hour, sep, dispTm.tm_min, sep, dispTm.tm_sec);
   }
 
-  fgSpr.setTextDatum(TC_DATUM);
-  fgSpr.setTextColor(TFT_NAVY, TFT_BLACK);
-  fgSpr.drawString(mainStr, (SCREEN_W / 2) + 1, 1, 7);
-
-  fgSpr.setTextColor(TFT_WHITE, TFT_BLACK);
-  fgSpr.drawString(mainStr, SCREEN_W / 2, 0, 7);
-
-  if (!inDimClockMode && subStr[0] != '\0')
+  for (int half = 0; half < 2; half++)
   {
-    fgSpr.setTextFont(2);
-    fgSpr.setTextSize(1);
-    fgSpr.setTextColor(TFT_NAVY, TFT_BLACK);
-    fgSpr.drawString(subStr, (SCREEN_W / 2) + 1, 34, 2);
-    fgSpr.setTextColor(TFT_WHITE, TFT_BLACK);
-    fgSpr.drawString(subStr, SCREEN_W / 2, 33, 2);
-  }
+    int16_t yOff = half * halfH;
 
-  fgSpr.setTextDatum(TL_DATUM);
-
-  for (int16_t y = 0; y < boxH; y++)
-  {
-    for (int16_t x = 0; x < SCREEN_W; x++)
+    if (inDimClockMode)
     {
-      uint16_t fgPix = fgSpr.readPixel(x, y);
-      if (fgPix != TFT_BLACK)
-      {
-        uint16_t bgPix = countdownFgSprite.readPixel(x, y);
-        if (fgPix == TFT_WHITE)
-        {
-          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(235, mainCol, bgPix));
-        }
-        else
-        {
-          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(160, shadowCol, bgPix));
-        }
-      }
+      countdownFgSprite.fillSprite(TFT_BLACK);
     }
+    else
+    {
+      fillSpriteWithMaldivesSlice(countdownFgSprite, boxY + yOff, halfH);
+    }
+
+    countdownFgSprite.setFreeFont(nullptr);
+    countdownFgSprite.setTextDatum(TC_DATUM);
+
+    if (!inDimClockMode)
+    {
+      countdownFgSprite.setTextColor(shadowCol);
+      countdownFgSprite.drawString(mainStr, (SCREEN_W / 2) + 1, 1 - yOff, 7);
+    }
+
+    countdownFgSprite.setTextColor(mainCol);
+    countdownFgSprite.drawString(mainStr, SCREEN_W / 2, -yOff, 7);
+    countdownFgSprite.setTextDatum(TL_DATUM);
+
+    countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, SCREEN_W, halfH);
   }
-
-  fgSpr.deleteSprite();
-  countdownFgSprite.pushSprite(0, boxY);
 }
-
 
 
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)
@@ -4206,8 +4197,8 @@ void setup()
   wifiManager.setConfigPortalBlocking(true);
   updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
 
-  // 4b. If a GitHub preset background is selected and not yet cached in flash, fetch it now
-  if (strcmp(gBgSetting, "builtin") != 0 && strcmp(gBgSetting, "custom") != 0 && gCustomBgBuf == nullptr)
+    // 4b. If a GitHub preset background is selected and not yet cached in flash, fetch it now
+  if (strcmp(gBgSetting, "builtin") != 0 && strcmp(gBgSetting, "custom") != 0 && !gHasValidFlashBg)
   {
     if (downloadPresetBgToFlash(String(gBgSetting)))
     {

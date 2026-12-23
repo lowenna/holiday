@@ -50,10 +50,21 @@ static String extractJsonString(const String &json, const String &key)
   return json.substring(q1 + 1, q2);
 }
 
+extern TFT_eSprite topTimeSprite;
+extern TFT_eSprite countdownFgSprite;
+extern void freeCustomBgBuffer();
+extern bool loadCustomBgFromFlash();
+extern void initSprites();
+
 static void performCloudOTA(const String &binUrl)
 {
   otaInProgress = false; // Force drawOtaProgressScreen to draw header & card
   drawOtaProgressScreen("Connecting to GitHub...", 0);
+
+  // Free TFT sprites & custom background JPEG buffer so mbedTLS has >45 KB contiguous RAM
+  topTimeSprite.deleteSprite();
+  countdownFgSprite.deleteSprite();
+  freeCustomBgBuffer();
 
   WiFiClientSecure client;
   client.setInsecure();
@@ -65,6 +76,8 @@ static void performCloudOTA(const String &binUrl)
   if (!http.begin(client, binUrl))
   {
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("UPDATE ERROR", "Could not connect to server.", true, 3000);
     return;
   }
@@ -74,6 +87,8 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     String err = "Download failed (HTTP " + String(httpCode) + ")";
     showScreenError("UPDATE ERROR", err.c_str(), true, 3000);
     return;
@@ -84,6 +99,8 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("UPDATE ERROR", "Invalid firmware file size.", true, 3000);
     return;
   }
@@ -92,6 +109,8 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("UPDATE ERROR", "Not enough flash space.", true, 3000);
     return;
   }
@@ -148,6 +167,8 @@ static void performCloudOTA(const String &binUrl)
   {
     Update.abort();
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
   }
 }

@@ -325,7 +325,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       tryLoad(url, true);
     }
 
-    function loadBgManifest(selectedBgFile) {
+        function loadBgManifest(selectedBgFile) {
       const sel = document.getElementById('bgSelect');
       fetch(BG_REPO_BASE + '/manifest.json?t=' + Date.now())
         .then(function(r) { return r.ok ? r.json() : null; })
@@ -351,9 +351,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Custom JPEG', false);
           } else {
             sel.value = selectedBgFile;
-            if (sel.value === selectedBgFile) {
-              loadUrlIntoPreview(BG_REPO_BASE + '/' + selectedBgFile, 'GitHub preset', false);
-            }
+            loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Preset JPEG', false);
           }
         });
     }

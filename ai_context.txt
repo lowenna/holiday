@@ -3719,6 +3719,110 @@ void clearUserNvsNamespace(const String &ns)
     prefs.end();
   }
 }
+// ============================================================================
+// Custom & GitHub Background Image Storage (Direct LittleFS Stream â€” 0 KB RAM)
+// ============================================================================
+bool tftOutputMainBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
+{
+  if (y >= BG_IMAGE_MAX_H)
+    return false;
+  tft.pushImage(x, y, w, h, bitmap);
+  return true;
+}
+
+
+char gBgSetting[48] = "builtin";
+uint8_t *gCustomBgBuf = nullptr;
+size_t gCustomBgLen = 0;
+static bool gHasValidFlashBg = false;
+
+void freeCustomBgBuffer()
+{
+  if (gCustomBgBuf != nullptr)
+  {
+    free(gCustomBgBuf);
+    gCustomBgBuf = nullptr;
+  }
+  gCustomBgLen = 0;
+}
+
+bool loadCustomBgFromFlash()
+{
+  freeCustomBgBuffer();
+  gHasValidFlashBg = false;
+
+  if (!LittleFS.begin(true))
+  {
+    Serial.println("[BG] LittleFS mount failed");
+    return false;
+  }
+
+  if (strcmp(gBgSetting, "builtin") == 0 || !LittleFS.exists("/bg.jpg"))
+  {
+    return false;
+  }
+
+  File f = LittleFS.open("/bg.jpg", "r");
+  if (!f)
+    return false;
+
+  size_t sz = f.size();
+  uint8_t hdr[2] = {0, 0};
+  size_t n = f.read(hdr, 2);
+  f.close();
+
+  if (sz < 512 || sz > 65536 || n != 2 || hdr[0] != 0xFF || hdr[1] != 0xD8)
+  {
+    Serial.printf("[BG] Invalid /bg.jpg (size=%u)\n", (unsigned)sz);
+    return false;
+  }
+
+  gHasValidFlashBg = true;
+  Serial.printf("[BG] Verified flash /bg.jpg (%u bytes, 0 RAM used)\n", (unsigned)sz);
+  return true;
+}
+
+void drawStaticBackgroundImage()
+{
+  TJpgDec.setCallback(tftOutputMainBg);
+  if (gHasValidFlashBg && LittleFS.exists("/bg.jpg"))
+  {
+    TJpgDec.drawFsJpg(0, BG_IMAGE_Y, "/bg.jpg", LittleFS);
+  }
+  else
+  {
+    TJpgDec.drawJpg(0, BG_IMAGE_Y, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+  }
+}
+
+static TFT_eSprite *gSliceSpritePtr = nullptr;
+static int16_t gSliceMaxH = 0;
+
+bool tftOutputBgSlice(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
+{
+  if (y >= gSliceMaxH || gSliceSpritePtr == nullptr)
+    return false;
+  gSliceSpritePtr->pushImage(x, y, w, h, bitmap);
+  return true;
+}
+
+void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH)
+{
+  spr.setSwapBytes(true);
+  spr.fillSprite(TFT_BLACK);
+  gSliceSpritePtr = &spr;
+  gSliceMaxH = sliceH;
+  TJpgDec.setCallback(tftOutputBgSlice);
+  if (gHasValidFlashBg && LittleFS.exists("/bg.jpg"))
+  {
+    TJpgDec.drawFsJpg(0, BG_IMAGE_Y - screenY, "/bg.jpg", LittleFS);
+  }
+  else
+  {
+    TJpgDec.drawJpg(0, BG_IMAGE_Y - screenY, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+  }
+  gSliceSpritePtr = nullptr;
+}
 
 void clearAllUserNvs()
 {
@@ -3959,73 +4063,6 @@ void setClockColorFromHex(const String &hexIn)
   gClockColorIsBright = (brightness > 140);
 }
 
-// ============================================================================
-// Custom & GitHub Background Image Storage (LittleFS + RAM JPEG Buffer)
-// ============================================================================
-char gBgSetting[48] = "builtin";
-uint8_t *gCustomBgBuf = nullptr;
-size_t gCustomBgLen = 0;
-
-void freeCustomBgBuffer()
-{
-  if (gCustomBgBuf != nullptr)
-  {
-    free(gCustomBgBuf);
-    gCustomBgBuf = nullptr;
-  }
-  gCustomBgLen = 0;
-}
-
-bool loadCustomBgFromFlash()
-{
-  freeCustomBgBuffer();
-
-  if (!LittleFS.begin(true))
-  {
-    Serial.println("[BG] LittleFS mount failed");
-    return false;
-  }
-
-  if (strcmp(gBgSetting, "builtin") == 0 || !LittleFS.exists("/bg.jpg"))
-  {
-    return false;
-  }
-
-  File f = LittleFS.open("/bg.jpg", "r");
-  if (!f)
-    return false;
-
-  size_t sz = f.size();
-  if (sz < 512 || sz > 65536)
-  {
-    Serial.printf("[BG] Invalid /bg.jpg size: %u\n", (unsigned)sz);
-    f.close();
-    return false;
-  }
-
-  uint8_t *buf = (uint8_t *)malloc(sz);
-  if (!buf)
-  {
-    Serial.println("[BG] Not enough heap for /bg.jpg");
-    f.close();
-    return false;
-  }
-
-  size_t readBytes = f.read(buf, sz);
-  f.close();
-
-  if (readBytes != sz || buf[0] != 0xFF || buf[1] != 0xD8)
-  {
-    free(buf);
-    Serial.println("[BG] Corrupt JPEG header in /bg.jpg");
-    return false;
-  }
-
-  gCustomBgBuf = buf;
-  gCustomBgLen = sz;
-  Serial.printf("[BG] Loaded custom /bg.jpg (%u bytes)\n", (unsigned)sz);
-  return true;
-}
 
 
 volatile bool gSettingsUpdatedRedraw = false;
@@ -4051,14 +4088,17 @@ bool setupOTA()
 
   otaServer.on("/bg.jpg", HTTP_GET, []()
                {
-    if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
+    if (strcmp(gBgSetting, "builtin") != 0 && LittleFS.begin(true) && LittleFS.exists("/bg.jpg"))
     {
-      otaServer.send_P(200, "image/jpeg", (const char *)gCustomBgBuf, gCustomBgLen);
+      File f = LittleFS.open("/bg.jpg", "r");
+      if (f)
+      {
+        otaServer.streamFile(f, "image/jpeg");
+        f.close();
+        return;
+      }
     }
-    else
-    {
-      otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
-    } });
+    otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, sizeof(maldives__esp32__jpg)); });
 
   otaServer.on("/sysinfo", HTTP_GET, []()
                {
@@ -4513,13 +4553,6 @@ void playHolidayFanfare()
   noTone(AZTOUCH_BEEPER);
 }
 
-bool tftOutputMainBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
-{
-  if (y >= BG_IMAGE_MAX_H)
-    return false;
-  tft.pushImage(x, y, w, h, bitmap);
-  return true;
-}
 
 void drawSettingsGearIcon(TFT_eSprite &spr, int cx, int cy, uint16_t col)
 {
@@ -4542,26 +4575,48 @@ void drawSettingsGearIcon(TFT_eSprite &spr, int cx, int cy, uint16_t col)
   spr.fillCircle(cx, cy, 2, centerBg);
   spr.drawCircle(cx, cy, 3, 0x7BEF);
 }
-
-
 void displayCurrentTimeSprite(time_t rawLocal)
 {
   extern portMUX_TYPE gWeatherMux;
 
-  // 1. Decode the top 24px slice of the Maldives sky
+  // 1. Decode the top 24px slice of the active background
   fillSpriteWithMaldivesSlice(topTimeSprite, 0, TOP_BAR_H);
 
-  // 2. Blend a whisper-light translucent tint across y = 0..23 (alpha = 25)
-  for (int16_t y = 0; y < TOP_BAR_H; y++)
+  // 2. Sample average luminance across the top bar
+  uint32_t lumSum = 0;
+  uint32_t samples = 0;
+  for (int16_t y = 2; y < TOP_BAR_H - 2; y += 3)
+  {
+    for (int16_t x = 4; x < SCREEN_W - 4; x += 8)
+    {
+      uint16_t p = topTimeSprite.readPixel(x, y);
+      uint8_t r = ((p >> 11) & 0x1F) << 3;
+      uint8_t g = ((p >> 5) & 0x3F) << 2;
+      uint8_t b = (p & 0x1F) << 3;
+      lumSum += (r * 77 + g * 150 + b * 29) >> 8;
+      samples++;
+    }
+  }
+  uint8_t avgLum = (samples > 0) ? (uint8_t)(lumSum / samples) : 128;
+
+  // Stronger frosted dark-navy scrim (alpha 145..195) matching the weather cards
+  uint8_t rowAlpha = (uint8_t)constrain(map((int)avgLum, 30, 210, 145, 195), 145, 195);
+  const uint16_t scrimCol = 0x0008; // Deep navy-black
+
+  for (int16_t y = 0; y < TOP_BAR_H - 1; y++)
   {
     for (int16_t x = 0; x < SCREEN_W; x++)
     {
       uint16_t bgPix = topTimeSprite.readPixel(x, y);
-      topTimeSprite.drawPixel(x, y, tft.alphaBlend(25, TFT_NAVY, bgPix));
+      topTimeSprite.drawPixel(x, y, tft.alphaBlend(rowAlpha, scrimCol, bgPix));
     }
   }
-  topTimeSprite.drawFastHLine(0, TOP_BAR_H - 1, SCREEN_W,
-                              tft.alphaBlend(45, TFT_DARKCYAN, topTimeSprite.readPixel(SCREEN_W / 2, TOP_BAR_H - 1)));
+  // Crisp subtle cyan hairline at the bottom edge (y = 23) to separate bar from photo
+  for (int16_t x = 0; x < SCREEN_W; x++)
+  {
+    uint16_t bgPix = topTimeSprite.readPixel(x, TOP_BAR_H - 1);
+    topTimeSprite.drawPixel(x, TOP_BAR_H - 1, tft.alphaBlend(135, TFT_DARKCYAN, bgPix));
+  }
 
   const int16_t midY = TOP_BAR_H / 2;
   drawWifiSignalBars(5, midY - 7);
@@ -4570,6 +4625,23 @@ void displayCurrentTimeSprite(time_t rawLocal)
   topTimeSprite.setTextFont(2);
   topTimeSprite.setTextSize(1);
   topTimeSprite.setTextDatum(ML_DATUM);
+
+  // Helper: full 8-direction dark halo + bright foreground text
+  auto drawOutlinedText = [&](const String &txt, int16_t tx, int16_t ty, uint16_t fgCol) {
+    topTimeSprite.setTextColor(TFT_BLACK);
+    for (int8_t dy = -1; dy <= 1; dy++)
+    {
+      for (int8_t dx = -1; dx <= 1; dx++)
+      {
+        if (dx != 0 || dy != 0)
+        {
+          topTimeSprite.drawString(txt, tx + dx, ty + dy, 2);
+        }
+      }
+    }
+    topTimeSprite.setTextColor(fgCol);
+    topTimeSprite.drawString(txt, tx, ty, 2);
+  };
 
   int x = 27;
   const int maxTextX = SCREEN_W - 26;
@@ -4588,10 +4660,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
     {
       f1Bar.remove(f1Bar.length() - 1);
     }
-    topTimeSprite.setTextColor(TFT_NAVY);
-    topTimeSprite.drawString(f1Bar, x + 1, midY + 1, 2);
-    topTimeSprite.setTextColor(TFT_GOLD);
-    topTimeSprite.drawString(f1Bar, x, midY, 2);
+    drawOutlinedText(f1Bar, x, midY, TFT_GOLD);
   }
   else
   {
@@ -4603,12 +4672,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
       {
         int holidayDayNum = ((int)elapsedSecs / 86400) + 1;
         String dayLabel = "Day " + String(holidayDayNum);
-
-        topTimeSprite.setTextColor(TFT_NAVY);
-        topTimeSprite.drawString(dayLabel, x + 1, midY + 1, 2);
-        topTimeSprite.setTextColor(TFT_GOLD);
-        topTimeSprite.drawString(dayLabel, x, midY, 2);
-
+        drawOutlinedText(dayLabel, x, midY, TFT_GOLD);
         x += topTimeSprite.textWidth(dayLabel, 2) + 8;
       }
     }
@@ -4624,21 +4688,15 @@ void displayCurrentTimeSprite(time_t rawLocal)
     if ((weatherGeoFailed || homeGeoFailed) && x < maxTextX)
     {
       String errLbl = weatherGeoFailed ? "Destination not found" : "Home not found";
-      topTimeSprite.setTextColor(TFT_NAVY);
-      topTimeSprite.drawString(errLbl, x + 1, midY + 1, 2);
-      topTimeSprite.setTextColor(TFT_ORANGE);
-      topTimeSprite.drawString(errLbl, x, midY, 2);
+      drawOutlinedText(errLbl, x, midY, TFT_ORANGE);
     }
-    // 3. Otherwise show clean "29Â°C Mainly Sunny" weather summary
+    // 3. Otherwise show clean "28Â°C Clear" weather summary
     else if (gWeatherEnabled && snapTemp.length() > 0 && x < maxTextX)
     {
-      topTimeSprite.setTextColor(TFT_NAVY);
-      topTimeSprite.drawString(snapTemp, x + 1, midY + 1, 2);
-      topTimeSprite.setTextColor(TFT_WHITE);
-      topTimeSprite.drawString(snapTemp, x, midY, 2);
+      drawOutlinedText(snapTemp, x, midY, TFT_WHITE);
 
       int tempW = topTimeSprite.textWidth(snapTemp, 2);
-      topTimeSprite.drawCircle(x + tempW + 3, midY - 3, 2, TFT_NAVY);
+      topTimeSprite.drawCircle(x + tempW + 2, midY - 4, 3, TFT_BLACK);
       topTimeSprite.drawCircle(x + tempW + 2, midY - 4, 2, TFT_WHITE);
 
       String condClean = snapCond;
@@ -4656,10 +4714,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
 
       if (fullSuffix.length() > 0)
       {
-        topTimeSprite.setTextColor(TFT_NAVY);
-        topTimeSprite.drawString(fullSuffix, condX + 1, midY + 1, 2);
-        topTimeSprite.setTextColor(TFT_WHITE);
-        topTimeSprite.drawString(fullSuffix, condX, midY, 2);
+        drawOutlinedText(fullSuffix, condX, midY, TFT_WHITE);
       }
     }
     else if (x < maxTextX)
@@ -4669,10 +4724,7 @@ void displayCurrentTimeSprite(time_t rawLocal)
       {
         ssidDisp.remove(ssidDisp.length() - 1);
       }
-      topTimeSprite.setTextColor(TFT_NAVY);
-      topTimeSprite.drawString(ssidDisp, x + 1, midY + 1, 2);
-      topTimeSprite.setTextColor(TFT_WHITE);
-      topTimeSprite.drawString(ssidDisp, x, midY, 2);
+      drawOutlinedText(ssidDisp, x, midY, TFT_WHITE);
     }
   }
 
@@ -4683,12 +4735,14 @@ void displayCurrentTimeSprite(time_t rawLocal)
 
 void initSprites()
 {
+  topTimeSprite.deleteSprite();
   topTimeSprite.setColorDepth(16);
   topTimeSprite.createSprite(SCREEN_W, TOP_BAR_H);
   topTimeSprite.setSwapBytes(true);
 
+  countdownFgSprite.deleteSprite();
   countdownFgSprite.setColorDepth(16);
-  countdownFgSprite.createSprite(SCREEN_W, COUNTDOWN_H);
+  countdownFgSprite.createSprite(SCREEN_W, 32);
   countdownFgSprite.setSwapBytes(true);
 }
 
@@ -5004,48 +5058,6 @@ bool downloadPresetBgToFlash(const String &fileName)
   return true;
 }
 
-void drawStaticBackgroundImage()
-{
-  TJpgDec.setCallback(tftOutputMainBg);
-  if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
-  {
-    TJpgDec.drawJpg(0, BG_IMAGE_Y, gCustomBgBuf, gCustomBgLen);
-  }
-  else
-  {
-    TJpgDec.drawJpg(0, BG_IMAGE_Y, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
-  }
-}
-
-static TFT_eSprite *gSliceSpritePtr = nullptr;
-static int16_t gSliceMaxH = 0;
-
-bool tftOutputBgSlice(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
-{
-  if (y >= gSliceMaxH || gSliceSpritePtr == nullptr)
-    return false;
-  gSliceSpritePtr->pushImage(x, y, w, h, bitmap);
-  return true;
-}
-
-void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH)
-{
-  spr.setSwapBytes(true);
-  spr.fillSprite(TFT_BLACK);
-  gSliceSpritePtr = &spr;
-  gSliceMaxH = sliceH;
-  TJpgDec.setCallback(tftOutputBgSlice);
-  if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
-  {
-    TJpgDec.drawJpg(0, BG_IMAGE_Y - screenY, gCustomBgBuf, gCustomBgLen);
-  }
-  else
-  {
-    TJpgDec.drawJpg(0, BG_IMAGE_Y - screenY, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
-  }
-  gSliceSpritePtr = nullptr;
-}
-
 void drawWhere(bool isArrived)
 {
   String labelText = String(gWhere);
@@ -5090,41 +5102,50 @@ void drawWhere(bool isArrived)
   if (boxY + boxH > 88)
     boxH = 88 - boxY;
 
-  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH)
+  int16_t halfH = (boxH + 1) / 2;
+
+  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
   {
     countdownFgSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    countdownFgSprite.createSprite(SCREEN_W, COUNTDOWN_H);
+    countdownFgSprite.createSprite(SCREEN_W, 32);
   }
 
-  // Reuse pre-allocated 320x48 countdownFgSprite (zero extra heap allocation)
-  if (countdownFgSprite.width() == SCREEN_W && countdownFgSprite.height() >= boxH)
+  if (countdownFgSprite.width() == SCREEN_W && countdownFgSprite.height() >= halfH)
   {
-    fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
-
-    if (useSmooth)
-      countdownFgSprite.loadFont(NotoSansBold36);
-    else
+    for (int half = 0; half < 2; half++)
     {
-      countdownFgSprite.setFreeFont(&FreeSansBold12pt7b);
-      countdownFgSprite.setTextSize(1);
+      int16_t yOff = half * halfH;
+      int16_t curH = min(halfH, (int16_t)(boxH - yOff));
+      if (curH <= 0)
+        break;
+
+      fillSpriteWithMaldivesSlice(countdownFgSprite, boxY + yOff, curH);
+
+      if (useSmooth)
+        countdownFgSprite.loadFont(NotoSansBold36);
+      else
+      {
+        countdownFgSprite.setFreeFont(&FreeSansBold12pt7b);
+        countdownFgSprite.setTextSize(1);
+      }
+
+      countdownFgSprite.setTextDatum(MC_DATUM);
+      int16_t cx = SCREEN_W / 2;
+      int16_t cy = (boxH / 2) + 1 - yOff;
+
+      countdownFgSprite.setTextColor(0x0008, TFT_BLACK);
+      countdownFgSprite.drawString(labelText, cx + 2, cy + 2);
+      countdownFgSprite.drawString(labelText, cx + 1, cy + 1);
+
+      countdownFgSprite.setTextColor(gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE), TFT_BLACK);
+      countdownFgSprite.drawString(labelText, cx, cy);
+
+      if (useSmooth)
+        countdownFgSprite.unloadFont();
+
+      countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, SCREEN_W, curH);
     }
-
-    countdownFgSprite.setTextDatum(MC_DATUM);
-    int16_t cx = SCREEN_W / 2;
-    int16_t cy = (boxH / 2) + 1;
-
-    countdownFgSprite.setTextColor(0x0008, TFT_BLACK);
-    countdownFgSprite.drawString(labelText, cx + 2, cy + 2);
-    countdownFgSprite.drawString(labelText, cx + 1, cy + 1);
-
-    countdownFgSprite.setTextColor(gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE), TFT_BLACK);
-    countdownFgSprite.drawString(labelText, cx, cy);
-
-    if (useSmooth)
-      countdownFgSprite.unloadFont();
-
-    countdownFgSprite.pushSprite(0, boxY, 0, 0, SCREEN_W, boxH);
   }
 
   if (useSmooth)
@@ -6695,31 +6716,16 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     return;
 
   const int16_t boxY = 166;
-  const int16_t boxH = COUNTDOWN_H; // 48px â€” matches pre-allocated countdownFgSprite
+  const int16_t boxH = COUNTDOWN_H; // 48px
+  const int16_t halfH = boxH / 2;   // 24px per strip
 
-  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() != boxH)
+  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
   {
+    countdownFgSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    if (countdownFgSprite.createSprite(SCREEN_W, boxH) == nullptr)
+    if (countdownFgSprite.createSprite(SCREEN_W, 32) == nullptr)
       return;
   }
-
-  if (inDimClockMode)
-  {
-    countdownFgSprite.fillSprite(TFT_BLACK);
-  }
-  else
-  {
-    fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
-  }
-
-  TFT_eSprite fgSpr(&tft);
-  fgSpr.setColorDepth(8);
-  if (fgSpr.createSprite(SCREEN_W, boxH) == nullptr)
-    return;
-
-  fgSpr.fillSprite(TFT_BLACK);
-  fgSpr.setFreeFont(nullptr);
 
   int activeMode = countdownClockMode;
   if (isArrived && activeMode == 0)
@@ -6728,7 +6734,6 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   }
 
   char mainStr[20];
-  char subStr[36] = "";
   uint16_t mainCol = inDimClockMode ? TFT_WHITE : gClockColor565;
   uint16_t shadowCol = (inDimClockMode || gClockColorIsBright) ? TFT_BLACK : TFT_WHITE;
 
@@ -6761,49 +6766,35 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     snprintf(mainStr, sizeof(mainStr), "%02d%c%02d%c%02d", dispTm.tm_hour, sep, dispTm.tm_min, sep, dispTm.tm_sec);
   }
 
-  fgSpr.setTextDatum(TC_DATUM);
-  fgSpr.setTextColor(TFT_NAVY, TFT_BLACK);
-  fgSpr.drawString(mainStr, (SCREEN_W / 2) + 1, 1, 7);
-
-  fgSpr.setTextColor(TFT_WHITE, TFT_BLACK);
-  fgSpr.drawString(mainStr, SCREEN_W / 2, 0, 7);
-
-  if (!inDimClockMode && subStr[0] != '\0')
+  for (int half = 0; half < 2; half++)
   {
-    fgSpr.setTextFont(2);
-    fgSpr.setTextSize(1);
-    fgSpr.setTextColor(TFT_NAVY, TFT_BLACK);
-    fgSpr.drawString(subStr, (SCREEN_W / 2) + 1, 34, 2);
-    fgSpr.setTextColor(TFT_WHITE, TFT_BLACK);
-    fgSpr.drawString(subStr, SCREEN_W / 2, 33, 2);
-  }
+    int16_t yOff = half * halfH;
 
-  fgSpr.setTextDatum(TL_DATUM);
-
-  for (int16_t y = 0; y < boxH; y++)
-  {
-    for (int16_t x = 0; x < SCREEN_W; x++)
+    if (inDimClockMode)
     {
-      uint16_t fgPix = fgSpr.readPixel(x, y);
-      if (fgPix != TFT_BLACK)
-      {
-        uint16_t bgPix = countdownFgSprite.readPixel(x, y);
-        if (fgPix == TFT_WHITE)
-        {
-          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(235, mainCol, bgPix));
-        }
-        else
-        {
-          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(160, shadowCol, bgPix));
-        }
-      }
+      countdownFgSprite.fillSprite(TFT_BLACK);
     }
+    else
+    {
+      fillSpriteWithMaldivesSlice(countdownFgSprite, boxY + yOff, halfH);
+    }
+
+    countdownFgSprite.setFreeFont(nullptr);
+    countdownFgSprite.setTextDatum(TC_DATUM);
+
+    if (!inDimClockMode)
+    {
+      countdownFgSprite.setTextColor(shadowCol);
+      countdownFgSprite.drawString(mainStr, (SCREEN_W / 2) + 1, 1 - yOff, 7);
+    }
+
+    countdownFgSprite.setTextColor(mainCol);
+    countdownFgSprite.drawString(mainStr, SCREEN_W / 2, -yOff, 7);
+    countdownFgSprite.setTextDatum(TL_DATUM);
+
+    countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, SCREEN_W, halfH);
   }
-
-  fgSpr.deleteSprite();
-  countdownFgSprite.pushSprite(0, boxY);
 }
-
 
 
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)
@@ -7429,8 +7420,8 @@ void setup()
   wifiManager.setConfigPortalBlocking(true);
   updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
 
-  // 4b. If a GitHub preset background is selected and not yet cached in flash, fetch it now
-  if (strcmp(gBgSetting, "builtin") != 0 && strcmp(gBgSetting, "custom") != 0 && gCustomBgBuf == nullptr)
+    // 4b. If a GitHub preset background is selected and not yet cached in flash, fetch it now
+  if (strcmp(gBgSetting, "builtin") != 0 && strcmp(gBgSetting, "custom") != 0 && !gHasValidFlashBg)
   {
     if (downloadPresetBgToFlash(String(gBgSetting)))
     {
@@ -9025,10 +9016,21 @@ static String extractJsonString(const String &json, const String &key)
   return json.substring(q1 + 1, q2);
 }
 
+extern TFT_eSprite topTimeSprite;
+extern TFT_eSprite countdownFgSprite;
+extern void freeCustomBgBuffer();
+extern bool loadCustomBgFromFlash();
+extern void initSprites();
+
 static void performCloudOTA(const String &binUrl)
 {
   otaInProgress = false; // Force drawOtaProgressScreen to draw header & card
   drawOtaProgressScreen("Connecting to GitHub...", 0);
+
+  // Free TFT sprites & custom background JPEG buffer so mbedTLS has >45 KB contiguous RAM
+  topTimeSprite.deleteSprite();
+  countdownFgSprite.deleteSprite();
+  freeCustomBgBuffer();
 
   WiFiClientSecure client;
   client.setInsecure();
@@ -9040,6 +9042,8 @@ static void performCloudOTA(const String &binUrl)
   if (!http.begin(client, binUrl))
   {
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("UPDATE ERROR", "Could not connect to server.", true, 3000);
     return;
   }
@@ -9049,6 +9053,8 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     String err = "Download failed (HTTP " + String(httpCode) + ")";
     showScreenError("UPDATE ERROR", err.c_str(), true, 3000);
     return;
@@ -9059,6 +9065,8 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("UPDATE ERROR", "Invalid firmware file size.", true, 3000);
     return;
   }
@@ -9067,6 +9075,8 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("UPDATE ERROR", "Not enough flash space.", true, 3000);
     return;
   }
@@ -9123,6 +9133,8 @@ static void performCloudOTA(const String &binUrl)
   {
     Update.abort();
     otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
   }
 }
@@ -10185,19 +10197,25 @@ void drawHourlyForecastBar()
     const uint8_t cardBgAlpha = 135;
     const uint8_t detailAlpha = 225;
 
-    // 1. Draw all cards, icons, text & dots onto an 8-bit foreground mask (~19.5 KB)
-    TFT_eSprite fgSpr(&tft);
-    fgSpr.setColorDepth(8);
-    if (fgSpr.createSprite(WX_SCREEN_W, HOURLY_H) == nullptr)
+    const int16_t slotW = 38;
+    const int16_t startX = 8;
+    const int16_t boxH = 51;
+    const int16_t bandH = 31;
+
+    if (countdownFgSprite.width() != WX_SCREEN_W || countdownFgSprite.height() < bandH)
     {
-        Serial.println("[WX] fgSpr alloc failed");
+        Serial.println("[WX] countdownFgSprite not ready");
         return;
     }
-    fgSpr.fillSprite(TFT_BLACK);
 
-    const int slotW = 38;
-    const int startX = 8;
-    const int boxH = 51;
+    // Tiny single-card 8-bit mask (38 x 51 = 1,938 bytes instead of 19,520 bytes!)
+    TFT_eSprite cardMask(&tft);
+    cardMask.setColorDepth(8);
+    if (cardMask.createSprite(slotW, boxH) == nullptr)
+    {
+        Serial.println("[WX] cardMask alloc failed");
+        return;
+    }
 
     uint16_t borderCol = TFT_DARKCYAN;
     uint16_t labelCol = TFT_CYAN;
@@ -10228,121 +10246,101 @@ void drawHourlyForecastBar()
         activeDotCol = TFT_GREEN;
     }
 
-    fgSpr.setTextDatum(TC_DATUM);
-    fgSpr.setTextFont(1);
-    fgSpr.setTextSize(1);
-
-    for (int i = 0; i < 8; i++)
-    {
-        int idx = startIndex + i;
-        if (isDaily && idx >= 16)
-            continue;
-        if (!isDaily && idx >= 24)
-            continue;
-
-        const ForecastSlot &slot = isDaily ? dailyForecast.at(idx) : hourlyForecast.at(idx);
-        if (!slot.valid)
-            continue;
-
-        int sx = startX + (i * slotW);
-        int cx = sx + (slotW / 2);
-
-        fgSpr.fillRoundRect(sx + 1, 0, slotW - 2, boxH, 5, TFT_NAVY);
-        fgSpr.drawRoundRect(sx + 1, 0, slotW - 2, boxH, 5, borderCol);
-
-        // 1. Header label ("18h" or "Mon")
-        fgSpr.setTextColor(labelCol, TFT_NAVY);
-        fgSpr.drawString(slot.label, cx, 2, 1);
-
-        // 2. Weather icon
-        drawMiniWeatherIcon(fgSpr, cx, 17, slot.wmoCode, slot.isDay);
-
-        // 3. Temperature + tiny degree dot ("27Â°")
-        String tStr = String(slot.tempC);
-        int tw = fgSpr.textWidth(tStr, 1);
-        int tx = cx - ((tw + 3) / 2);
-        fgSpr.setTextDatum(TL_DATUM);
-        fgSpr.setTextColor(TFT_WHITE, TFT_NAVY);
-        fgSpr.drawString(tStr, tx, 28, 1);
-        fgSpr.drawCircle(tx + tw + 1, 29, 1, TFT_WHITE);
-        fgSpr.setTextDatum(TC_DATUM);
-
-        // 4. Rain Probability (%) or Rainfall (mm) on both Hourly & Daily cards
-        if (gRainAsPercent)
-        {
-            if (slot.precipProb >= 10)
-            {
-                fgSpr.setTextColor(TFT_CYAN, TFT_NAVY);
-                fgSpr.drawString(String(slot.precipProb) + "%", cx, 39, 1);
-            }
-        }
-        else
-        {
-            if (slot.precipMm > 0.1f)
-            {
-                int roundedMm = (int)roundf(slot.precipMm);
-                String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
-                fgSpr.setTextColor(TFT_CYAN, TFT_NAVY);
-                fgSpr.drawString(pStr, cx, 39, 1);
-            }
-        }
-    }
-
-    // 5. Page indicator dots
     int hourlyPages = (hourlyForecastCount > 16) ? 3 : ((hourlyForecastCount > 8) ? 2 : ((hourlyForecastCount > 0) ? 1 : 0));
     int dailyPages = (dailyForecastCount > 8) ? 2 : ((dailyForecastCount > 0) ? 1 : 0);
     int totalPages = hourlyPages + dailyPages;
-
-    if (totalPages > 1)
-    {
-        const int dotSpacing = 12;
-        int startDotX = (WX_SCREEN_W / 2) - (((totalPages - 1) * dotSpacing) / 2);
-        int dotY = boxH + 5;
-
-        for (int p = 0; p < totalPages; p++)
-        {
-            int dx = startDotX + (p * dotSpacing);
-            if (p == forecastViewMode)
-            {
-                fgSpr.fillCircle(dx, dotY, 3, activeDotCol);
-            }
-            else
-            {
-                fgSpr.fillCircle(dx, dotY, 3, TFT_NAVY);
-                fgSpr.drawCircle(dx, dotY, 3, TFT_LIGHTGREY);
-            }
-        }
-    }
-
-    // 2. Reuse pre-allocated 320x48 countdownFgSprite (zero extra heap allocation)
-    const int16_t bandH = 31;
-    if (countdownFgSprite.width() != WX_SCREEN_W || countdownFgSprite.height() < bandH)
-    {
-        countdownFgSprite.deleteSprite();
-        countdownFgSprite.setColorDepth(16);
-        if (countdownFgSprite.createSprite(WX_SCREEN_W, 48) == nullptr)
-        {
-            fgSpr.deleteSprite();
-            Serial.println("[WX] countdownFgSprite alloc failed");
-            return;
-        }
-    }
 
     for (int16_t yOff = 0; yOff < HOURLY_H; yOff += bandH)
     {
         int16_t curH = min((int16_t)bandH, (int16_t)(HOURLY_H - yOff));
         fillSpriteWithMaldivesSlice(countdownFgSprite, HOURLY_Y + yOff, curH);
 
-        for (int16_t y = 0; y < curH; y++)
+        for (int i = 0; i < 8; i++)
         {
-            for (int16_t x = 0; x < WX_SCREEN_W; x++)
+            int idx = startIndex + i;
+            if (isDaily && idx >= 16)
+                continue;
+            if (!isDaily && idx >= 24)
+                continue;
+
+            const ForecastSlot &slot = isDaily ? dailyForecast.at(idx) : hourlyForecast.at(idx);
+            if (!slot.valid)
+                continue;
+
+            cardMask.fillSprite(TFT_BLACK);
+            cardMask.setTextDatum(TC_DATUM);
+            cardMask.setTextFont(1);
+            cardMask.setTextSize(1);
+
+            int cx = slotW / 2;
+            cardMask.fillRoundRect(1, 0, slotW - 2, boxH, 5, TFT_NAVY);
+            cardMask.drawRoundRect(1, 0, slotW - 2, boxH, 5, borderCol);
+
+            cardMask.setTextColor(labelCol, TFT_NAVY);
+            cardMask.drawString(slot.label, cx, 2, 1);
+
+            drawMiniWeatherIcon(cardMask, cx, 17, slot.wmoCode, slot.isDay);
+
+            String tStr = String(slot.tempC);
+            int tw = cardMask.textWidth(tStr, 1);
+            int tx = cx - ((tw + 3) / 2);
+            cardMask.setTextDatum(TL_DATUM);
+            cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
+            cardMask.drawString(tStr, tx, 28, 1);
+            cardMask.drawCircle(tx + tw + 1, 29, 1, TFT_WHITE);
+            cardMask.setTextDatum(TC_DATUM);
+
+            if (gRainAsPercent)
             {
-                uint16_t fgPix = fgSpr.readPixel(x, yOff + y);
-                if (fgPix != TFT_BLACK)
+                if (slot.precipProb >= 10)
                 {
-                    uint16_t bgPix = countdownFgSprite.readPixel(x, y);
-                    uint8_t alpha = (fgPix <= 0x001F) ? cardBgAlpha : detailAlpha;
-                    countdownFgSprite.drawPixel(x, y, tft.alphaBlend(alpha, fgPix, bgPix));
+                    cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
+                    cardMask.drawString(String(slot.precipProb) + "%", cx, 39, 1);
+                }
+            }
+            else if (slot.precipMm > 0.1f)
+            {
+                int roundedMm = (int)roundf(slot.precipMm);
+                String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
+                cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
+                cardMask.drawString(pStr, cx, 39, 1);
+            }
+
+            int sx = startX + (i * slotW);
+            int16_t maxRow = min((int16_t)curH, (int16_t)(boxH - yOff));
+            for (int16_t y = 0; y < maxRow; y++)
+            {
+                for (int16_t x = 0; x < slotW; x++)
+                {
+                    uint16_t fgPix = cardMask.readPixel(x, yOff + y);
+                    if (fgPix != TFT_BLACK)
+                    {
+                        uint16_t bgPix = countdownFgSprite.readPixel(sx + x, y);
+                        uint8_t alpha = (fgPix <= 0x001F) ? cardBgAlpha : detailAlpha;
+                        countdownFgSprite.drawPixel(sx + x, y, tft.alphaBlend(alpha, fgPix, bgPix));
+                    }
+                }
+            }
+        }
+
+        // Draw page indicator dots directly into bottom band (yOff = 31, dotY = 56 -> localY = 25)
+        if (yOff > 0 && totalPages > 1)
+        {
+            const int dotSpacing = 12;
+            int startDotX = (WX_SCREEN_W / 2) - (((totalPages - 1) * dotSpacing) / 2);
+            int16_t localDotY = (boxH + 5) - yOff;
+
+            for (int p = 0; p < totalPages; p++)
+            {
+                int dx = startDotX + (p * dotSpacing);
+                if (p == forecastViewMode)
+                {
+                    countdownFgSprite.fillCircle(dx, localDotY, 3, activeDotCol);
+                }
+                else
+                {
+                    countdownFgSprite.fillCircle(dx, localDotY, 3, TFT_NAVY);
+                    countdownFgSprite.drawCircle(dx, localDotY, 3, TFT_LIGHTGREY);
                 }
             }
         }
@@ -10350,9 +10348,8 @@ void drawHourlyForecastBar()
         countdownFgSprite.pushSprite(0, HOURLY_Y + yOff, 0, 0, WX_SCREEN_W, curH);
     }
 
-    fgSpr.deleteSprite();
+    cardMask.deleteSprite();
 }
-
 void drawWeatherDetailPopup()
 {
     // Shared Dark-Slate UI Palette
@@ -10862,18 +10859,26 @@ void saveCachedGeoToNvs(bool isHome, const char *targetName, float lat, float lo
   wxPrefs.end();
 }
 
-
 void fetchDestinationWeather()
 {
+    extern volatile bool f1FetchInProgress;
+
     if (WiFi.status() != WL_CONNECTED)
     {
         Serial.println("[WX] WiFi not connected");
         return;
     }
 
+    // Serialize network tasks so F1 TLS and Weather HTTP never collide on heap/sockets
+    unsigned long waitF1Start = millis();
+    while (f1FetchInProgress && (millis() - waitF1Start < 12000UL))
+    {
+        delay(100);
+    }
+
     loadCachedGeoFromNvs();
     WiFiClient client;
-    client.setTimeout(4500);
+    client.setTimeout(5000);
 
     // 1. Geocode Home City if needed (for ISS Tracker)
     if (!hasHomeCoords && strlen(gHomeWhere) > 0)
@@ -10930,11 +10935,6 @@ void fetchDestinationWeather()
     if (!gWeatherEnabled || !hasCachedCoords)
         return;
 
-    HTTPClient http;
-    http.useHTTP10(true);
-    http.setReuse(false);
-    http.setTimeout(5000);
-
     const char *hourlyRainField = gRainAsPercent ? "precipitation_probability" : "precipitation";
     const char *dailyRainField  = gRainAsPercent ? "precipitation_probability_max" : "precipitation_sum";
 
@@ -10945,167 +10945,234 @@ void fetchDestinationWeather()
                    "&hourly=temperature_2m,weathercode,is_day," + String(hourlyRainField) + "&forecast_hours=25" +
                    "&daily=weathercode,temperature_2m_max," + String(dailyRainField) + ",uv_index_max,sunrise,sunset&forecast_days=16&timezone=auto";
 
-    if (http.begin(client, wxUrl))
+    String wxPayload;
+    bool gotForecast = false;
+
+    for (int attempt = 1; attempt <= 2 && !gotForecast; attempt++)
     {
+        if (attempt > 1)
+        {
+            Serial.println("[WX] Retrying forecast fetch...");
+            delay(1500);
+        }
+
+        HTTPClient http;
+        http.useHTTP10(true);
+        http.setReuse(false);
+        http.setTimeout(6000);
+
+        Serial.printf("[WX] GET forecast attempt %d (freeHeap=%u, maxAlloc=%u)\n",
+                      attempt, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+
+        if (!http.begin(client, wxUrl))
+        {
+            Serial.println("[WX] http.begin() failed");
+            continue;
+        }
+
         int code = http.GET();
         if (code == HTTP_CODE_OK)
         {
-            String wxPayload = http.getString();
+            int contentLen = http.getSize();
+            wxPayload = "";
+            wxPayload.reserve((contentLen > 0 && contentLen < 24000) ? (contentLen + 64) : 14336);
 
-            float utcOff = 0.0f;
-            if (extractJsonNumber(wxPayload, "utc_offset_seconds", utcOff))
+            WiFiClient *stream = http.getStreamPtr();
+            char buf[513];
+            unsigned long lastDataMs = millis();
+            while (stream && (http.connected() || stream->available() > 0))
             {
-                destUtcOffsetSec = (long)roundf(utcOff);
-                hasDestUtcOffset = true;
-            }
-
-            String curKey = String(char(34)) + "current" + String(char(34)) + ":{";
-            int curIdx = wxPayload.indexOf(curKey);
-            bool hasCurrent = false;
-            String newTempStr = "";
-            String baseCondText = "";
-
-            if (curIdx >= 0)
-            {
-                String curSection = wxPayload.substring(curIdx);
-                float tempC = 0.0f, wCode = 0.0f, isDayVal = 1.0f;
-                float appTemp = 0.0f, hum = 0.0f, wind = 0.0f, wDir = 0.0f;
-                float gusts = 0.0f, clouds = 0.0f, press = 0.0f;
-
-                if (extractJsonNumber(curSection, "temperature_2m", tempC) &&
-                    extractJsonNumber(curSection, "weather_code", wCode))
+                int avail = stream->available();
+                if (avail > 0)
                 {
-                    extractJsonNumber(curSection, "is_day", isDayVal);
-                    bool isDay = ((int)roundf(isDayVal) == 1);
-
-                    newTempStr = String((int)roundf(tempC));
-                    baseCondText = wmoCodeToText((int)wCode, isDay);
-                    hasCurrent = true;
-                }
-
-                if (extractJsonNumber(curSection, "apparent_temperature", appTemp))
-                    weatherFeelsLikeC = (int)roundf(appTemp);
-                if (extractJsonNumber(curSection, "relative_humidity_2m", hum))
-                    weatherHumidityPct = (int)roundf(hum);
-                if (extractJsonNumber(curSection, "wind_speed_10m", wind))
-                    weatherWindKmh = (int)roundf(wind);
-                if (extractJsonNumber(curSection, "wind_direction_10m", wDir))
-                    weatherWindDirDeg = (int)roundf(wDir);
-                if (extractJsonNumber(curSection, "wind_gusts_10m", gusts))
-                    weatherWindGustsKmh = (int)roundf(gusts);
-                if (extractJsonNumber(curSection, "cloud_cover", clouds))
-                    weatherCloudCoverPct = (int)roundf(clouds);
-                if (extractJsonNumber(curSection, "surface_pressure", press))
-                    weatherPressureHpa = (int)roundf(press);
-            }
-            String hrKey = String(char(34)) + "hourly" + String(char(34)) + ":{";
-            int hrIdx = wxPayload.indexOf(hrKey);
-            if (hrIdx >= 0)
-            {
-                String hrSection = wxPayload.substring(hrIdx);
-                std::array<int, 25> hours = {};
-                std::array<float, 25> temps = {};
-                std::array<float, 25> codes = {};
-                std::array<float, 25> days = {};
-                std::array<float, 25> rainVals = {};
-
-                int nH = extractJsonHourArray(hrSection, "time", hours.data(), 25);
-                int nT = extractJsonNumberArray(hrSection, "temperature_2m", temps.data(), 25);
-                int nC = extractJsonNumberArray(hrSection, "weathercode", codes.data(), 25);
-                int nD = extractJsonNumberArray(hrSection, "is_day", days.data(), 25);
-                int nR = extractJsonNumberArray(hrSection, hourlyRainField, rainVals.data(), 25);
-
-                int available = min(min(nH, nT), min(nC, nD));
-                int startOffset = (available >= 25) ? 1 : 0;
-
-                taskENTER_CRITICAL(&gWeatherMux);
-                hourlyForecastCount = 0;
-                for (int i = 0; i < 24; i++)
-                {
-                    int src = i + startOffset;
-                    if (src < available)
+                    int n = stream->readBytes(buf, min(avail, 512));
+                    if (n > 0)
                     {
-                        int hr = (hours.at(src) + (gIslandPlusOne ? 1 : 0)) % 24;
-                        hourlyForecast.at(i).label = (hr < 10 ? "0" : "") + String(hr) + "h";
-                        hourlyForecast.at(i).tempC = (int)roundf(temps.at(src));
-                        hourlyForecast.at(i).wmoCode = (int)roundf(codes.at(src));
-                        hourlyForecast.at(i).isDay = ((int)roundf(days.at(src)) == 1);
-                        hourlyForecast.at(i).precipProb = (gRainAsPercent && src < nR) ? (int)roundf(rainVals.at(src)) : 0;
-                        hourlyForecast.at(i).precipMm = (!gRainAsPercent && src < nR) ? rainVals.at(src) : 0.0f;
-                        hourlyForecast.at(i).valid = true;
-                        hourlyForecastCount++;
-                    }
-                    else
-                    {
-                        hourlyForecast.at(i).valid = false;
+                        buf[n] = '\0';
+                        wxPayload += buf;
+                        lastDataMs = millis();
                     }
                 }
-                taskEXIT_CRITICAL(&gWeatherMux);
-            }
-
-            String dyKey = String(char(34)) + "daily" + String(char(34)) + ":{";
-            int dyIdx = wxPayload.indexOf(dyKey);
-            if (dyIdx >= 0)
-            {
-                String dySection = wxPayload.substring(dyIdx);
-                std::array<String, 16> dayNames;
-                std::array<float, 16> dCodes = {};
-                std::array<float, 16> dTemps = {};
-                std::array<float, 16> dRainVals = {};
-                std::array<float, 16> dUv = {};
-
-                int nN = extractJsonDayNameArray(dySection, "time", dayNames.data(), 16);
-                int nC = extractJsonNumberArray(dySection, "weathercode", dCodes.data(), 16);
-                int nT = extractJsonNumberArray(dySection, "temperature_2m_max", dTemps.data(), 16);
-                int nR = extractJsonNumberArray(dySection, dailyRainField, dRainVals.data(), 16);
-                int nU = extractJsonNumberArray(dySection, "uv_index_max", dUv.data(), 16);
-
-                if (nU > 0)
-                    weatherUvMax = dUv.at(0);
-
-                String newSunrise = extractJsonFirstTimeHHMM(dySection, "sunrise", gIslandPlusOne);
-                String newSunset = extractJsonFirstTimeHHMM(dySection, "sunset", gIslandPlusOne);
-
-                int available = min(nN, min(nC, nT));
-
-                taskENTER_CRITICAL(&gWeatherMux);
-                weatherSunriseStr = newSunrise;
-                weatherSunsetStr = newSunset;
-                dailyForecastCount = 0;
-
-                for (int i = 0; i < 16; i++)
+                else
                 {
-                    if (i < available)
-                    {
-                        dailyForecast.at(i).label = dayNames.at(i);
-                        dailyForecast.at(i).tempC = (int)roundf(dTemps.at(i));
-                        dailyForecast.at(i).wmoCode = (int)roundf(dCodes.at(i));
-                        dailyForecast.at(i).isDay = true;
-                        dailyForecast.at(i).precipMm = (!gRainAsPercent && i < nR) ? dRainVals.at(i) : 0.0f;
-                        dailyForecast.at(i).precipProb = (gRainAsPercent && i < nR) ? (int)roundf(dRainVals.at(i)) : 0;
-                        dailyForecast.at(i).valid = true;
-                        dailyForecastCount++;
-                    }
-                    else
-                    {
-                        dailyForecast.at(i).valid = false;
-                    }
+                    if (millis() - lastDataMs > 3000UL)
+                        break;
+                    delay(5);
                 }
-                taskEXIT_CRITICAL(&gWeatherMux);
             }
 
-            if (hasCurrent)
-            {
-                String newCondStr = "C " + baseCondText;
-                taskENTER_CRITICAL(&gWeatherMux);
-                weatherTempStr = newTempStr;
-                weatherCondStr = newCondStr;
-                taskEXIT_CRITICAL(&gWeatherMux);
-                Serial.println("[WX] Updated destination weather: " + newTempStr + " deg " + newCondStr);
-            }
+            gotForecast = (wxPayload.indexOf("\"current\"") >= 0 && wxPayload.indexOf("\"daily\"") >= 0);
+            Serial.printf("[WX] HTTP 200 len=%d valid=%d\n", wxPayload.length(), gotForecast ? 1 : 0);
+        }
+        else
+        {
+            Serial.printf("[WX] Forecast HTTP error: %d\n", code);
         }
         http.end();
+        client.stop();
     }
+        if (gotForecast)
+    {
+        float utcOff = 0.0f;
+        if (extractJsonNumber(wxPayload, "utc_offset_seconds", utcOff))
+        {
+            destUtcOffsetSec = (long)roundf(utcOff);
+            hasDestUtcOffset = true;
+        }
+
+        String curKey = String(char(34)) + "current" + String(char(34)) + ":{";
+        int curIdx = wxPayload.indexOf(curKey);
+        bool hasCurrent = false;
+        String newTempStr = "";
+        String baseCondText = "";
+
+        if (curIdx >= 0)
+        {
+            String curSection = wxPayload.substring(curIdx);
+            float tempC = 0.0f, wCode = 0.0f, isDayVal = 1.0f;
+            float appTemp = 0.0f, hum = 0.0f, wind = 0.0f, wDir = 0.0f;
+            float gusts = 0.0f, clouds = 0.0f, press = 0.0f;
+
+            if (extractJsonNumber(curSection, "temperature_2m", tempC) &&
+                extractJsonNumber(curSection, "weather_code", wCode))
+            {
+                extractJsonNumber(curSection, "is_day", isDayVal);
+                bool isDay = ((int)roundf(isDayVal) == 1);
+
+                newTempStr = String((int)roundf(tempC));
+                baseCondText = wmoCodeToText((int)wCode, isDay);
+                hasCurrent = true;
+            }
+
+            if (extractJsonNumber(curSection, "apparent_temperature", appTemp))
+                weatherFeelsLikeC = (int)roundf(appTemp);
+            if (extractJsonNumber(curSection, "relative_humidity_2m", hum))
+                weatherHumidityPct = (int)roundf(hum);
+            if (extractJsonNumber(curSection, "wind_speed_10m", wind))
+                weatherWindKmh = (int)roundf(wind);
+            if (extractJsonNumber(curSection, "wind_direction_10m", wDir))
+                weatherWindDirDeg = (int)roundf(wDir);
+            if (extractJsonNumber(curSection, "wind_gusts_10m", gusts))
+                weatherWindGustsKmh = (int)roundf(gusts);
+            if (extractJsonNumber(curSection, "cloud_cover", clouds))
+                weatherCloudCoverPct = (int)roundf(clouds);
+            if (extractJsonNumber(curSection, "surface_pressure", press))
+                weatherPressureHpa = (int)roundf(press);
+        }
+
+        String hrKey = String(char(34)) + "hourly" + String(char(34)) + ":{";
+        int hrIdx = wxPayload.indexOf(hrKey);
+        if (hrIdx >= 0)
+        {
+            String hrSection = wxPayload.substring(hrIdx);
+            std::array<int, 25> hours = {};
+            std::array<float, 25> temps = {};
+            std::array<float, 25> codes = {};
+            std::array<float, 25> days = {};
+            std::array<float, 25> rainVals = {};
+
+            int nH = extractJsonHourArray(hrSection, "time", hours.data(), 25);
+            int nT = extractJsonNumberArray(hrSection, "temperature_2m", temps.data(), 25);
+            int nC = extractJsonNumberArray(hrSection, "weathercode", codes.data(), 25);
+            int nD = extractJsonNumberArray(hrSection, "is_day", days.data(), 25);
+            int nR = extractJsonNumberArray(hrSection, hourlyRainField, rainVals.data(), 25);
+
+            int available = min(min(nH, nT), min(nC, nD));
+            int startOffset = (available >= 25) ? 1 : 0;
+
+            taskENTER_CRITICAL(&gWeatherMux);
+            hourlyForecastCount = 0;
+            for (int i = 0; i < 24; i++)
+            {
+                int src = i + startOffset;
+                if (src < available)
+                {
+                    int hr = (hours.at(src) + (gIslandPlusOne ? 1 : 0)) % 24;
+                    hourlyForecast.at(i).label = (hr < 10 ? "0" : "") + String(hr) + "h";
+                    hourlyForecast.at(i).tempC = (int)roundf(temps.at(src));
+                    hourlyForecast.at(i).wmoCode = (int)roundf(codes.at(src));
+                    hourlyForecast.at(i).isDay = ((int)roundf(days.at(src)) == 1);
+                    hourlyForecast.at(i).precipProb = (gRainAsPercent && src < nR) ? (int)roundf(rainVals.at(src)) : 0;
+                    hourlyForecast.at(i).precipMm = (!gRainAsPercent && src < nR) ? rainVals.at(src) : 0.0f;
+                    hourlyForecast.at(i).valid = true;
+                    hourlyForecastCount++;
+                }
+                else
+                {
+                    hourlyForecast.at(i).valid = false;
+                }
+            }
+            taskEXIT_CRITICAL(&gWeatherMux);
+        }
+
+        String dyKey = String(char(34)) + "daily" + String(char(34)) + ":{";
+        int dyIdx = wxPayload.indexOf(dyKey);
+        if (dyIdx >= 0)
+        {
+            String dySection = wxPayload.substring(dyIdx);
+            std::array<String, 16> dayNames;
+            std::array<float, 16> dCodes = {};
+            std::array<float, 16> dTemps = {};
+            std::array<float, 16> dRainVals = {};
+            std::array<float, 16> dUv = {};
+
+            int nN = extractJsonDayNameArray(dySection, "time", dayNames.data(), 16);
+            int nC = extractJsonNumberArray(dySection, "weathercode", dCodes.data(), 16);
+            int nT = extractJsonNumberArray(dySection, "temperature_2m_max", dTemps.data(), 16);
+            int nR = extractJsonNumberArray(dySection, dailyRainField, dRainVals.data(), 16);
+            int nU = extractJsonNumberArray(dySection, "uv_index_max", dUv.data(), 16);
+
+            if (nU > 0)
+                weatherUvMax = dUv.at(0);
+
+            String newSunrise = extractJsonFirstTimeHHMM(dySection, "sunrise", gIslandPlusOne);
+            String newSunset = extractJsonFirstTimeHHMM(dySection, "sunset", gIslandPlusOne);
+
+            int available = min(nN, min(nC, nT));
+
+            taskENTER_CRITICAL(&gWeatherMux);
+            weatherSunriseStr = newSunrise;
+            weatherSunsetStr = newSunset;
+            dailyForecastCount = 0;
+
+            for (int i = 0; i < 16; i++)
+            {
+                if (i < available)
+                {
+                    dailyForecast.at(i).label = dayNames.at(i);
+                    dailyForecast.at(i).tempC = (int)roundf(dTemps.at(i));
+                    dailyForecast.at(i).wmoCode = (int)roundf(dCodes.at(i));
+                    dailyForecast.at(i).isDay = true;
+                    dailyForecast.at(i).precipMm = (!gRainAsPercent && i < nR) ? dRainVals.at(i) : 0.0f;
+                    dailyForecast.at(i).precipProb = (gRainAsPercent && i < nR) ? (int)roundf(dRainVals.at(i)) : 0;
+                    dailyForecast.at(i).valid = true;
+                    dailyForecastCount++;
+                }
+                else
+                {
+                    dailyForecast.at(i).valid = false;
+                }
+            }
+            taskEXIT_CRITICAL(&gWeatherMux);
+        }
+
+        if (hasCurrent)
+        {
+            String newCondStr = "C " + baseCondText;
+            taskENTER_CRITICAL(&gWeatherMux);
+            weatherTempStr = newTempStr;
+            weatherCondStr = newCondStr;
+            taskEXIT_CRITICAL(&gWeatherMux);
+            Serial.println("[WX] Updated destination weather: " + newTempStr + " deg " + newCondStr);
+        }
+    }
+
+    wxPayload = String(); // Free forecast JSON buffer before marine request
+
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setReuse(false);
+    http.setTimeout(5000);
 
     String marineUrl = String("http://") + "marine-api." + "open-meteo.com" +
                        "/v1/marine?latitude=" + String(cachedLat, 4) +
@@ -11115,7 +11182,8 @@ void fetchDestinationWeather()
     bool marineOk = false;
     if (http.begin(client, marineUrl))
     {
-        if (http.GET() == HTTP_CODE_OK)
+        int mCode = http.GET();
+        if (mCode == HTTP_CODE_OK)
         {
             String mPayload = http.getString();
 
@@ -11135,10 +11203,16 @@ void fetchDestinationWeather()
                 }
             }
         }
+        else
+        {
+            Serial.printf("[WX] Marine HTTP error: %d\n", mCode);
+        }
         http.end();
+        client.stop();
     }
     hasMarineData = marineOk;
 }
+
 
 static void weatherFetchTask(void *pvParameters)
 {
@@ -11303,7 +11377,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.23.1418"
+#define FW_VERSION "2026.12.23.1455"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -13309,7 +13383,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       tryLoad(url, true);
     }
 
-    function loadBgManifest(selectedBgFile) {
+        function loadBgManifest(selectedBgFile) {
       const sel = document.getElementById('bgSelect');
       fetch(BG_REPO_BASE + '/manifest.json?t=' + Date.now())
         .then(function(r) { return r.ok ? r.json() : null; })
@@ -13335,9 +13409,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Custom JPEG', false);
           } else {
             sel.value = selectedBgFile;
-            if (sel.value === selectedBgFile) {
-              loadUrlIntoPreview(BG_REPO_BASE + '/' + selectedBgFile, 'GitHub preset', false);
-            }
+            loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Preset JPEG', false);
           }
         });
     }
