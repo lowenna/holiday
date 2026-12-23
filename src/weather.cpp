@@ -320,7 +320,6 @@ void drawMiniWeatherIcon(TFT_eSprite &spr, int cx, int cy, int code, bool isDay)
         spr.drawLine(cx + 2, cy + 7, cx, cy + 9, TFT_YELLOW);
     }
 }
-
 void drawHourlyForecastBar()
 {
     if (!gWeatherEnabled)
@@ -339,7 +338,7 @@ void drawHourlyForecastBar()
     const uint8_t cardBgAlpha = 135;
     const uint8_t detailAlpha = 225;
 
-    // 1. Draw all cards, icons, text & dots onto an 8-bit foreground mask (only ~19.5 KB)
+    // 1. Draw all cards, icons, text & dots onto an 8-bit foreground mask (~19.5 KB)
     TFT_eSprite fgSpr(&tft);
     fgSpr.setColorDepth(8);
     if (fgSpr.createSprite(WX_SCREEN_W, HOURLY_H) == nullptr)
@@ -468,21 +467,24 @@ void drawHourlyForecastBar()
         }
     }
 
-    // 2. Blend & push in two ~31px 16-bit bands (~19.8 KB max) so heap allocation never fails
+    // 2. Reuse pre-allocated 320x48 countdownFgSprite (zero extra heap allocation)
     const int16_t bandH = 31;
-    TFT_eSprite bandSpr(&tft);
-    bandSpr.setColorDepth(16);
-    if (bandSpr.createSprite(WX_SCREEN_W, bandH) == nullptr)
+    if (countdownFgSprite.width() != WX_SCREEN_W || countdownFgSprite.height() < bandH)
     {
-        fgSpr.deleteSprite();
-        Serial.println("[WX] bandSpr alloc failed");
-        return;
+        countdownFgSprite.deleteSprite();
+        countdownFgSprite.setColorDepth(16);
+        if (countdownFgSprite.createSprite(WX_SCREEN_W, 48) == nullptr)
+        {
+            fgSpr.deleteSprite();
+            Serial.println("[WX] countdownFgSprite alloc failed");
+            return;
+        }
     }
 
     for (int16_t yOff = 0; yOff < HOURLY_H; yOff += bandH)
     {
         int16_t curH = min((int16_t)bandH, (int16_t)(HOURLY_H - yOff));
-        fillSpriteWithMaldivesSlice(bandSpr, HOURLY_Y + yOff, curH);
+        fillSpriteWithMaldivesSlice(countdownFgSprite, HOURLY_Y + yOff, curH);
 
         for (int16_t y = 0; y < curH; y++)
         {
@@ -491,20 +493,18 @@ void drawHourlyForecastBar()
                 uint16_t fgPix = fgSpr.readPixel(x, yOff + y);
                 if (fgPix != TFT_BLACK)
                 {
-                    uint16_t bgPix = bandSpr.readPixel(x, y);
+                    uint16_t bgPix = countdownFgSprite.readPixel(x, y);
                     uint8_t alpha = (fgPix <= 0x001F) ? cardBgAlpha : detailAlpha;
-                    bandSpr.drawPixel(x, y, tft.alphaBlend(alpha, fgPix, bgPix));
+                    countdownFgSprite.drawPixel(x, y, tft.alphaBlend(alpha, fgPix, bgPix));
                 }
             }
         }
 
-        bandSpr.pushSprite(0, HOURLY_Y + yOff);
+        countdownFgSprite.pushSprite(0, HOURLY_Y + yOff, 0, 0, WX_SCREEN_W, curH);
     }
 
-    bandSpr.deleteSprite();
     fgSpr.deleteSprite();
 }
-
 
 void drawWeatherDetailPopup()
 {

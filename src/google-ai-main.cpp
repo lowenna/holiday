@@ -1823,7 +1823,6 @@ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t slic
   gSliceSpritePtr = nullptr;
 }
 
-
 void drawWhere(bool isArrived)
 {
   String labelText = String(gWhere);
@@ -1868,37 +1867,41 @@ void drawWhere(bool isArrived)
   if (boxY + boxH > 88)
     boxH = 88 - boxY;
 
-  // Full 320px width matches fillSpriteWithMaldivesSlice() 1:1 with zero X shift
-  TFT_eSprite bannerSpr = TFT_eSprite(&tft);
-  bannerSpr.setColorDepth(16);
-  if (bannerSpr.createSprite(SCREEN_W, boxH))
+  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH)
   {
-    fillSpriteWithMaldivesSlice(bannerSpr, boxY, boxH);
+    countdownFgSprite.deleteSprite();
+    countdownFgSprite.setColorDepth(16);
+    countdownFgSprite.createSprite(SCREEN_W, COUNTDOWN_H);
+  }
+
+  // Reuse pre-allocated 320x48 countdownFgSprite (zero extra heap allocation)
+  if (countdownFgSprite.width() == SCREEN_W && countdownFgSprite.height() >= boxH)
+  {
+    fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
 
     if (useSmooth)
-      bannerSpr.loadFont(NotoSansBold36);
+      countdownFgSprite.loadFont(NotoSansBold36);
     else
     {
-      bannerSpr.setFreeFont(&FreeSansBold12pt7b);
-      bannerSpr.setTextSize(1);
+      countdownFgSprite.setFreeFont(&FreeSansBold12pt7b);
+      countdownFgSprite.setTextSize(1);
     }
 
-    bannerSpr.setTextDatum(MC_DATUM);
+    countdownFgSprite.setTextDatum(MC_DATUM);
     int16_t cx = SCREEN_W / 2;
     int16_t cy = (boxH / 2) + 1;
 
-    bannerSpr.setTextColor(0x0008, TFT_BLACK);
-    bannerSpr.drawString(labelText, cx + 2, cy + 2);
-    bannerSpr.drawString(labelText, cx + 1, cy + 1);
+    countdownFgSprite.setTextColor(0x0008, TFT_BLACK);
+    countdownFgSprite.drawString(labelText, cx + 2, cy + 2);
+    countdownFgSprite.drawString(labelText, cx + 1, cy + 1);
 
-    bannerSpr.setTextColor(gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE), TFT_BLACK);
-    bannerSpr.drawString(labelText, cx, cy);
+    countdownFgSprite.setTextColor(gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE), TFT_BLACK);
+    countdownFgSprite.drawString(labelText, cx, cy);
 
     if (useSmooth)
-      bannerSpr.unloadFont();
+      countdownFgSprite.unloadFont();
 
-    bannerSpr.pushSprite(0, boxY);
-    bannerSpr.deleteSprite();
+    countdownFgSprite.pushSprite(0, boxY, 0, 0, SCREEN_W, boxH);
   }
 
   if (useSmooth)
@@ -2180,12 +2183,16 @@ void writePreferences(String hour, String mins, String day,
   }
 
   String destClean = (where.length() > 0) ? where : String("Holiday");
+  bool destChanged = !destClean.equalsIgnoreCase(String(gWhere));
 
   if (!prefs.begin("holiday", false))
   {
     Serial.println("[CFG] Failed to open NVS namespace 'holiday'");
     return;
   }
+
+  bool prevPlusOne = prefs.getBool("island_plus_one", false);
+  bool tzChanged = (prevPlusOne != gIslandPlusOne);
 
   prefs.putString("destination", destClean);
   prefs.putString("year", year);
@@ -2219,22 +2226,25 @@ void writePreferences(String hour, String mins, String day,
   }
   holidayCelebrated = false;
 
-  // Clear cached geocoding so new Home/Destination coordinates & weather fetch immediately
-  if (prefs.begin("geocode", false))
+  // Only clear cached coordinates & weather when destination or +1h offset changed
+  if (destChanged || tzChanged)
   {
-    prefs.clear();
-    prefs.end();
-  }
+    if (prefs.begin("geocode", false))
+    {
+      prefs.clear();
+      prefs.end();
+    }
 
-  hasCachedCoords = false;
-  hasHomeCoords = false;
-  weatherGeoFailed = false;
-  homeGeoFailed = false;
-  hasDestUtcOffset = false;
-  weatherTempStr = "";
-  weatherCondStr = "";
-  lastWeatherFetchMs = millis();
-  startBackgroundWeatherFetch();
+    hasCachedCoords = false;
+    hasHomeCoords = false;
+    weatherGeoFailed = false;
+    homeGeoFailed = false;
+    hasDestUtcOffset = false;
+    weatherTempStr = "";
+    weatherCondStr = "";
+    lastWeatherFetchMs = millis();
+    startBackgroundWeatherFetch();
+  }
 
   // Queue immediate screen redraw on Core 1 loop()
   gSettingsUpdatedRedraw = true;
