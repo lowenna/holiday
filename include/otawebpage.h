@@ -127,7 +127,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             <input type="time" id="fTime" name="time" required>
           </div>
         </div>
-        <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time +1h</label>
+        <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort uses +1 hour time (common in Maldives)</label>
 
         <label class="field" style="margin-top:14px;">Background Image</label>
         <select id="bgSelect" name="bg">
@@ -228,7 +228,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     </div>
   </div>
   <script>
-    const BG_REPO_BASE = "https://githubusercontent.com" + "lowenna/holiday/refs/heads/master/backgrounds";
+    const BG_REPO_BASE = "https://raw.githubusercontent.com/lowenna/holiday/master/backgrounds";
     let CURRENT_VER = "";
     let settingsLoaded = false;
     let cloudBinUrl = "";

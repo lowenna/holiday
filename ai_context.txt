@@ -2878,6 +2878,7 @@ void updateF1Audio()
 #include <WiFiMulti.h>
 #include <esp_wifi.h>
 #include <Preferences.h>
+#include <LittleFS.h>
 #include <nvs.h>
 #include <WebServer.h>
 #include <Update.h>
@@ -3084,7 +3085,11 @@ void showScreenError(const char *title, const char *detail, bool fullScreen = tr
     delay(pauseMs);
   }
 }
+
 // Forward declarations for functions defined later in this file
+extern char gBgSetting[48];
+bool loadCustomBgFromFlash();
+bool downloadPresetBgToFlash(const String &fileName);
 bool isValidDateTime(int hour, int mins, int day, int month, int year);
 void writePreferences(String hour, String mins, String day, String month, String year, String where);
 void displaySSIDAndWhen();
@@ -3093,6 +3098,7 @@ void drawWhere(bool isArrived);
 void drawOtaProgressScreen(const char *statusText, int percent);
 void drawModernHeader(const char *title, const char *badgeText = nullptr);
 void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH);
+
 
 void handleOTAUpload()
 {
@@ -3162,6 +3168,62 @@ void handleOTAUpload()
     Serial.println("OTA Update Aborted");
   }
 }
+
+void handleBgUpload()
+{
+  static File bgUploadFile;
+  static bool bgUploadOk = false;
+
+  HTTPUpload &upload = otaServer.upload();
+  if (upload.status == UPLOAD_FILE_START)
+  {
+    bgUploadOk = false;
+    if (LittleFS.begin(true))
+    {
+      bgUploadFile = LittleFS.open("/bg.jpg", "w");
+      if (bgUploadFile)
+      {
+        bgUploadOk = true;
+        Serial.println("[BG] Receiving custom /bg.jpg upload...");
+      }
+    }
+  }
+  else if (upload.status == UPLOAD_FILE_WRITE)
+  {
+    if (bgUploadOk && bgUploadFile)
+    {
+      if (bgUploadFile.write(upload.buf, upload.currentSize) != upload.currentSize)
+      {
+        bgUploadOk = false;
+      }
+    }
+  }
+  else if (upload.status == UPLOAD_FILE_END)
+  {
+    if (bgUploadFile)
+    {
+      bgUploadFile.close();
+    }
+    if (!bgUploadOk || upload.totalSize < 512 || upload.totalSize > 65536)
+    {
+      LittleFS.remove("/bg.jpg");
+      Serial.printf("[BG] Upload rejected (size=%u)\n", (unsigned)upload.totalSize);
+    }
+    else
+    {
+      Serial.printf("[BG] Saved custom /bg.jpg (%u bytes)\n", (unsigned)upload.totalSize);
+    }
+  }
+  else if (upload.status == UPLOAD_FILE_ABORTED)
+  {
+    if (bgUploadFile)
+    {
+      bgUploadFile.close();
+    }
+    LittleFS.remove("/bg.jpg");
+  }
+}
+
 
 constexpr uint8_t BL_PWM_CHANNEL = 6;          // Channel 6 (Timer 3) avoids collision with tone() on Channel 0
 constexpr uint8_t BL_BRIGHT_DAY = 0;           // Active-LOW: 0 = 100% full brightness
@@ -3541,6 +3603,9 @@ bool setupOTA()
 
   otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
 
+  otaServer.on("/uploadbg", HTTP_POST, []()
+               { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
+
   otaServer.on("/sysinfo", HTTP_GET, []()
                {
     unsigned long upSec = millis() / 1000UL;
@@ -3635,8 +3700,12 @@ bool setupOTA()
     safeWhere.replace("\\", "\\\\");
     safeWhere.replace("\"", "\\\"");
 
+    String safeBg = String(gBgSetting);
+    safeBg.replace("\\", "\\\\");
+    safeBg.replace("\"", "\\\"");
+
     String json;
-    json.reserve(1500);
+    json.reserve(1600);
     json = "{";
     json += "\"cpu0\":" + String(gCpu0LoadPct) + ",";
     json += "\"cpu1\":" + String(gCpu1LoadPct) + ",";
@@ -3683,6 +3752,7 @@ bool setupOTA()
     json += "\"where\":\"" + safeWhere + "\",";
     json += "\"date\":\"" + String(dateBuf) + "\",";
     json += "\"time\":\"" + String(timeBuf) + "\",";
+    json += "\"bg\":\"" + safeBg + "\",";
     json += "\"dim\":" + String(gDimmerEnabled ? "true" : "false") + ",";
     json += "\"wxen\":" + String(gWeatherEnabled ? "true" : "false") + ",";
     json += "\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") + ",";
@@ -3783,13 +3853,32 @@ bool setupOTA()
     gDimmerEnabled = otaServer.hasArg("dim");
     gIslandPlusOne = otaServer.hasArg("isl1h");
 
+    String bgChoice = otaServer.arg("bg");
+    bgChoice.trim();
+    if (bgChoice.length() == 0)
+      bgChoice = "builtin";
+    strlcpy(gBgSetting, bgChoice.c_str(), sizeof(gBgSetting));
+
     prefs.begin("location", false);
     prefs.putString("home_city", String(gHomeWhere));
     prefs.end();
 
     prefs.begin("display", false);
     prefs.putBool("auto_dim", gDimmerEnabled);
+    prefs.putString("bg_file", String(gBgSetting));
     prefs.end();
+
+    if (bgChoice == "builtin")
+    {
+      if (LittleFS.begin(true) && LittleFS.exists("/bg.jpg"))
+      {
+        LittleFS.remove("/bg.jpg");
+      }
+    }
+    else if (bgChoice != "custom")
+    {
+      downloadPresetBgToFlash(bgChoice);
+    }
 
     String resp = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
                   "<body style='font-family:-apple-system,sans-serif;background:#111;color:#4dd0e1;text-align:center;padding:48px 20px'>"
@@ -4363,13 +4452,280 @@ void showSystemMonitorScreen()
   }
 }
 
+// ============================================================================
+// Custom & GitHub Background Image Storage (LittleFS + RAM JPEG Buffer)
+// ============================================================================
+char gBgSetting[48] = "builtin";
+uint8_t *gCustomBgBuf = nullptr;
+//size_t gCustomBgLen = 0;
+
+void freeCustomBgBuffer()
+{
+  if (gCustomBgBuf != nullptr)
+  {
+    free(gCustomBgBuf);
+    gCustomBgBuf = nullptr;
+  }
+  gCustomBgLen = 0;
+}
+
+
+bool downloadPresetBgToFlash(const String &fileName)
+{
+  if (WiFi.status() != WL_CONNECTED || fileName.length() == 0)
+    return false;
+
+  String url = String("https://") + "raw." + "githubusercontent.com" +
+               "/lowenna/holiday/master/backgrounds/" + fileName;
+  Serial.printf("[BG] Downloading preset: %s\n", url.c_str());
+
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setTimeout(8000);
+
+  if (!http.begin(client, url))
+    return false;
+
+  int code = http.GET();
+  if (code != HTTP_CODE_OK)
+  {
+    Serial.printf("[BG] Download HTTP %d\n", code);
+    http.end();
+    return false;
+  }
+
+  int len = http.getSize();
+  if (len <= 512 || len > 65536)
+  {
+    Serial.printf("[BG] Invalid remote JPEG length: %d\n", len);
+    http.end();
+    return false;
+  }
+
+  if (!LittleFS.begin(true))
+  {
+    http.end();
+    return false;
+  }
+
+  File f = LittleFS.open("/bg.jpg", "w");
+  if (!f)
+  {
+    http.end();
+    return false;
+  }
+
+  WiFiClient *stream = http.getStreamPtr();
+  uint8_t chunk[512];
+  size_t totalWritten = 0;
+  unsigned long lastDataMs = millis();
+
+  while (http.connected() && totalWritten < (size_t)len)
+  {
+    size_t avail = stream->available();
+    if (avail > 0)
+    {
+      int n = stream->readBytes(chunk, min(avail, sizeof(chunk)));
+      if (n > 0)
+      {
+        f.write(chunk, n);
+        totalWritten += n;
+        lastDataMs = millis();
+      }
+    }
+    else
+    {
+      if (millis() - lastDataMs > 8000UL)
+        break;
+      delay(5);
+    }
+  }
+
+  f.close();
+  http.end();
+
+  if (totalWritten != (size_t)len)
+  {
+    LittleFS.remove("/bg.jpg");
+    Serial.println("[BG] Preset download incomplete");
+    return false;
+  }
+
+  Serial.printf("[BG] Saved preset /bg.jpg (%u bytes)\n", (unsigned)totalWritten);
+  return true;
+}
+
+// ============================================================================
+// Custom & GitHub Background Image Storage (LittleFS + RAM JPEG Buffer)
+// ============================================================================
+char gBgSetting[48] = "builtin";
+uint8_t *gCustomBgBuf = nullptr;
+size_t gCustomBgLen = 0;
+
+void freeCustomBgBuffer()
+{
+  if (gCustomBgBuf != nullptr)
+  {
+    free(gCustomBgBuf);
+    gCustomBgBuf = nullptr;
+  }
+  gCustomBgLen = 0;
+}
+
+bool loadCustomBgFromFlash()
+{
+  freeCustomBgBuffer();
+
+  if (!LittleFS.begin(true))
+  {
+    Serial.println("[BG] LittleFS mount failed");
+    return false;
+  }
+
+  if (strcmp(gBgSetting, "builtin") == 0 || !LittleFS.exists("/bg.jpg"))
+  {
+    return false;
+  }
+
+  File f = LittleFS.open("/bg.jpg", "r");
+  if (!f)
+    return false;
+
+  size_t sz = f.size();
+  if (sz < 512 || sz > 65536)
+  {
+    Serial.printf("[BG] Invalid /bg.jpg size: %u\n", (unsigned)sz);
+    f.close();
+    return false;
+  }
+
+  uint8_t *buf = (uint8_t *)malloc(sz);
+  if (!buf)
+  {
+    Serial.println("[BG] Not enough heap for /bg.jpg");
+    f.close();
+    return false;
+  }
+
+  size_t readBytes = f.read(buf, sz);
+  f.close();
+
+  if (readBytes != sz || buf[0] != 0xFF || buf[1] != 0xD8)
+  {
+    free(buf);
+    Serial.println("[BG] Corrupt JPEG header in /bg.jpg");
+    return false;
+  }
+
+  gCustomBgBuf = buf;
+  gCustomBgLen = sz;
+  Serial.printf("[BG] Loaded custom /bg.jpg (%u bytes)\n", (unsigned)sz);
+  return true;
+}
+
+bool downloadPresetBgToFlash(const String &fileName)
+{
+  if (WiFi.status() != WL_CONNECTED || fileName.length() == 0)
+    return false;
+
+  String url = String("https://") + "raw." + "githubusercontent.com" +
+               "/lowenna/holiday/master/backgrounds/" + fileName;
+  Serial.printf("[BG] Downloading preset: %s\n", url.c_str());
+
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setTimeout(8000);
+
+  if (!http.begin(client, url))
+    return false;
+
+  int code = http.GET();
+  if (code != HTTP_CODE_OK)
+  {
+    Serial.printf("[BG] Download HTTP %d\n", code);
+    http.end();
+    return false;
+  }
+
+  int len = http.getSize();
+  if (len <= 512 || len > 65536)
+  {
+    Serial.printf("[BG] Invalid remote JPEG length: %d\n", len);
+    http.end();
+    return false;
+  }
+
+  if (!LittleFS.begin(true))
+  {
+    http.end();
+    return false;
+  }
+
+  File f = LittleFS.open("/bg.jpg", "w");
+  if (!f)
+  {
+    http.end();
+    return false;
+  }
+
+  WiFiClient *stream = http.getStreamPtr();
+  uint8_t chunk[512];
+  size_t totalWritten = 0;
+  unsigned long lastDataMs = millis();
+
+  while (http.connected() && totalWritten < (size_t)len)
+  {
+    size_t avail = stream->available();
+    if (avail > 0)
+    {
+      int n = stream->readBytes(chunk, min(avail, sizeof(chunk)));
+      if (n > 0)
+      {
+        f.write(chunk, n);
+        totalWritten += n;
+        lastDataMs = millis();
+      }
+    }
+    else
+    {
+      if (millis() - lastDataMs > 8000UL)
+        break;
+      delay(5);
+    }
+  }
+
+  f.close();
+  http.end();
+
+  if (totalWritten != (size_t)len)
+  {
+    LittleFS.remove("/bg.jpg");
+    Serial.println("[BG] Preset download incomplete");
+    return false;
+  }
+
+  Serial.printf("[BG] Saved preset /bg.jpg (%u bytes)\n", (unsigned)totalWritten);
+  return true;
+}
 
 void drawStaticBackgroundImage()
 {
   TJpgDec.setCallback(tftOutputMainBg);
-  TJpgDec.drawJpg(0, BG_IMAGE_Y, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+  if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
+  {
+    TJpgDec.drawJpg(0, BG_IMAGE_Y, gCustomBgBuf, gCustomBgLen);
+  }
+  else
+  {
+    TJpgDec.drawJpg(0, BG_IMAGE_Y, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+  }
 }
-
 
 static TFT_eSprite *gSliceSpritePtr = nullptr;
 static int16_t gSliceMaxH = 0;
@@ -4389,7 +4745,14 @@ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t slic
   gSliceSpritePtr = &spr;
   gSliceMaxH = sliceH;
   TJpgDec.setCallback(tftOutputBgSlice);
-  TJpgDec.drawJpg(0, BG_IMAGE_Y - screenY, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+  if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
+  {
+    TJpgDec.drawJpg(0, BG_IMAGE_Y - screenY, gCustomBgBuf, gCustomBgLen);
+  }
+  else
+  {
+    TJpgDec.drawJpg(0, BG_IMAGE_Y - screenY, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+  }
   gSliceSpritePtr = nullptr;
 }
 
@@ -4584,13 +4947,22 @@ void readPreferences()
     prefs.putBool("sound_enabled", true);
   if (!prefs.isKey("formula1_mode"))
     prefs.putBool("formula1_mode", false);
+  if (!prefs.isKey("bg_file"))
+    prefs.putString("bg_file", "builtin");
 
   gDimmerEnabled = prefs.getBool("auto_dim", true);
   gWeatherEnabled = prefs.getBool("weather_enabled", true);
   gRainAsPercent = prefs.getBool("rain_as_percent", false);
   gSoundEnabled = prefs.getBool("sound_enabled", true);
   gF1ModeEnabled = prefs.getBool("formula1_mode", false);
+  String bgFile = prefs.getString("bg_file", "builtin");
+  bgFile.trim();
+  if (bgFile.length() == 0)
+    bgFile = "builtin";
+  strlcpy(gBgSetting, bgFile.c_str(), sizeof(gBgSetting));
   prefs.end();
+
+  loadCustomBgFromFlash();
 
   // 4. Touchscreen Calibration (supports both 4-corner bilinear and legacy linear bounds)
   prefs.begin("touch", true);
@@ -6745,6 +7117,16 @@ void setup()
 
   wifiManager.setConfigPortalBlocking(true);
   updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
+
+  // 4b. If a GitHub preset background is selected and not yet cached in flash, fetch it now
+  if (strcmp(gBgSetting, "builtin") != 0 && strcmp(gBgSetting, "custom") != 0 && gCustomBgBuf == nullptr)
+  {
+    if (downloadPresetBgToFlash(String(gBgSetting)))
+    {
+      loadCustomBgFromFlash();
+    }
+  }
+
   // 5. Start OTA & check for GitHub updates
   gMdnsOk = setupOTA();
   checkAndPromptFirmwareUpdate();
@@ -6873,6 +7255,7 @@ void setup()
 
   Serial.printf("=== SETUP COMPLETE (FW v%s) ===\n", FW_VERSION);
 }
+
 
 void loop()
 {
@@ -10566,7 +10949,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.23.1046"
+#define FW_VERSION "2026.12.23.1115"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -12374,7 +12757,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             <input type="time" id="fTime" name="time" required>
           </div>
         </div>
-        <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time +1h</label>
+        <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort uses +1 hour time (common in Maldives)</label>
 
         <label class="field" style="margin-top:14px;">Background Image</label>
         <select id="bgSelect" name="bg">
@@ -12475,7 +12858,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     </div>
   </div>
   <script>
-    const BG_REPO_BASE = "https://githubusercontent.com" + "lowenna/holiday/refs/heads/master/backgrounds";
+    const BG_REPO_BASE = "https://raw.githubusercontent.com/lowenna/holiday/master/backgrounds";
     let CURRENT_VER = "";
     let settingsLoaded = false;
     let cloudBinUrl = "";
