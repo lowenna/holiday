@@ -10566,7 +10566,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.23.1030"
+#define FW_VERSION "2026.12.23.1046"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -12269,11 +12269,10 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     label.field { display: block; text-align: left; font-size: 12px; color: #aaa; margin: 10px 0 4px 0; }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
     .row-2 .field { margin-top: 0; }
-    input[type=text], input[type=date], input[type=time] {
+    input[type=text], input[type=url], input[type=date], input[type=time], select {
       width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px;
       border: 1px solid #333; background: #2c2c2e; color: #fff; font-size: 15px;
     }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; }
     .chk { background: #2c2c2e; padding: 9px 10px; border-radius: 8px; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
     input[type=checkbox] { width: 17px; height: 17px; accent-color: #00acc1; flex-shrink: 0; }
     button { width: 100%; margin-top: 14px; background: #00acc1; color: #fff; border: none; padding: 11px; font-size: 15px; font-weight: bold; border-radius: 8px; cursor: pointer; }
@@ -12286,16 +12285,53 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     .ota-btn { background: #37474f; }
     .ota-btn:hover { background: #455a64; }
     input[type=file] {
-      display: block; width: 100%; box-sizing: border-box;
-      padding: 12px; margin: 10px 0;
-      background: #2c2c2e; border: 1px solid #444; border-radius: 8px;
-      color: #eee; font-size: 16px;
+      display: block; width: 100%; box-sizing: border-box; padding: 10px; margin: 8px 0;
+      background: #2c2c2e; border: 1px solid #444; border-radius: 8px; color: #eee; font-size: 14px;
     }
     input[type=file]::file-selector-button {
-      background: #00acc1; color: #fff; border: none;
-      padding: 8px 14px; margin-right: 12px;
-      border-radius: 6px; font-size: 15px; font-weight: bold;
+      background: #00acc1; color: #fff; border: none; padding: 7px 12px; margin-right: 10px;
+      border-radius: 6px; font-size: 14px; font-weight: bold;
     }
+    .custom-bg-box { display: none; background: #141416; border: 1px solid #2c2c2e; border-radius: 8px; padding: 10px; margin-top: 8px; }
+    .url-row { display: flex; gap: 6px; margin-top: 6px; }
+    .url-row input { flex: 1; font-size: 13px; padding: 8px; }
+    .url-row button { width: auto; margin: 0; padding: 8px 12px; font-size: 13px; background: #37474f; }
+    .preview-wrap {
+      position: relative; width: 320px; height: 240px; margin: 10px auto 4px auto;
+      border-radius: 8px; overflow: hidden; border: 1px solid #3a3a3e;
+      background: linear-gradient(180deg, #1b6ca8 0%, #38a3d1 48%, #16b8b2 72%, #e6d3a7 100%);
+      user-select: none;
+    }
+    #bgPreviewCanvas { width: 320px; height: 240px; display: block; }
+    .hud-top {
+      position: absolute; top: 0; left: 0; right: 0; height: 24px;
+      background: rgba(0, 10, 40, 0.22); border-bottom: 1px solid rgba(0, 180, 216, 0.25);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 8px; font-size: 12px; font-weight: 600; color: #fff; text-shadow: 1px 1px 1px #001030;
+    }
+    .hud-where {
+      position: absolute; top: 32px; left: 0; right: 0; text-align: center;
+      font-size: 28px; font-weight: 800; color: #fff; letter-spacing: -0.3px;
+      text-shadow: 2px 2px 3px rgba(0, 8, 24, 0.9);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px;
+    }
+    .hud-wx {
+      position: absolute; top: 86px; left: 8px; right: 8px; height: 51px;
+      display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px;
+    }
+    .hud-wx-slot {
+      background: rgba(0, 15, 55, 0.55); border: 1px solid rgba(0, 180, 216, 0.65);
+      border-radius: 5px; display: flex; flex-direction: column;
+      align-items: center; justify-content: space-between; padding: 2px 0; font-size: 9px; color: #fff;
+    }
+    .hud-wx-slot span:first-child { color: #4dd0e1; font-weight: 700; }
+    .hud-clock {
+      position: absolute; top: 166px; left: 0; right: 0; text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 36px; font-weight: 800; letter-spacing: 1px;
+      color: #06143a; text-shadow: 0 0 2px rgba(255,255,255,0.85), 1px 1px 0 rgba(255,255,255,0.7);
+    }
+    .preview-meta { display: flex; justify-content: space-between; align-items: center; max-width: 320px; margin: 4px auto 0 auto; font-size: 11px; color: #aaa; }
+    .preview-meta a { color: #4dd0e1; text-decoration: none; }
     #progWrap { display: none; margin-top: 14px; background: #2c2c2e; border-radius: 8px; overflow: hidden; height: 22px; }
     #progBar { width: 0%; height: 100%; background: #00acc1; transition: width 0.2s; }
     #otaStatus { font-size: 12px; color: #aaa; margin-top: 8px; text-align: center; min-height: 16px; }
@@ -12320,12 +12356,14 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     <button type="button" class="tab-btn" data-tab="updateTab">Update</button>
     <button type="button" class="tab-btn" data-tab="infoTab">Info</button>
   </div>
+
   <div id="settingsTab" class="tab-panel active">
-    <form method="POST" action="/save">
+    <form id="settingsForm" method="POST" action="/save">
       <div class="card">
         <h2>Holiday Settings</h2>
         <label class="field" style="margin-top:0">Destination</label>
         <input type="text" id="fWhere" name="where" maxlength="20" required>
+
         <div class="row-2">
           <div>
             <label class="field">Departure Date</label>
@@ -12337,6 +12375,38 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           </div>
         </div>
         <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort Time +1h</label>
+
+        <label class="field" style="margin-top:14px;">Background Image</label>
+        <select id="bgSelect" name="bg">
+          <option value="builtin">Maldives Beach (Built-in)</option>
+          <option value="custom">Custom Photo / URL...</option>
+        </select>
+
+        <div id="customBgBox" class="custom-bg-box">
+          <label class="field" style="margin-top:0">Choose Photo (iPhone / PC)</label>
+          <input type="file" id="bgFileInput" accept="image/*">
+          <label class="field" style="margin-top:4px;">Or Paste Image URL</label>
+          <div class="url-row">
+            <input type="url" id="bgUrlInput" placeholder="https://example.com">
+            <button type="button" id="loadBgUrlBtn">Load</button>
+          </div>
+        </div>
+
+        <label class="field" style="margin-top:12px;">Screen Preview (320&times;240)</label>
+        <div class="preview-wrap">
+          <canvas id="bgPreviewCanvas" width="320" height="240"></canvas>
+          <div class="hud-top">
+            <span>&#9679;&#9679;&#9679; 29&deg;C Sunny</span>
+            <span>&#9881;</span>
+          </div>
+          <div class="hud-where" id="hudWhereText">Horubadhoo</div>
+          <div class="hud-wx" id="hudWxStrip"></div>
+          <div class="hud-clock">42.14:28:09</div>
+        </div>
+        <div class="preview-meta">
+          <span id="bgSizeInfo">Built-in JPEG (20.8 KB)</span>
+          <a id="downloadJpgLink" href="#" download="background_320x240.jpg" style="display:none;">Download 320&times;240 .jpg</a>
+        </div>
       </div>
 
       <div class="card">
@@ -12351,7 +12421,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       </div>
 
       <div class="card save-card">
-        <button type="submit" class="save-btn">Save &amp; Restart</button>
+        <button type="submit" id="saveSettingsBtn" class="save-btn">Save &amp; Restart</button>
+        <div id="saveStatus" style="font-size:12px;color:#aaa;margin-top:6px;text-align:center;"></div>
       </div>
     </form>
   </div>
@@ -12404,14 +12475,172 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     </div>
   </div>
   <script>
+    const BG_REPO_BASE = "https://githubusercontent.com" + "lowenna/holiday/refs/heads/master/backgrounds";
     let CURRENT_VER = "";
     let settingsLoaded = false;
     let cloudBinUrl = "";
     let autoRefreshTimer = null;
     let autoScreenTimer = null;
     let screenLoading = false;
+    let customJpegBlob = null;
+    let customDownloadUrl = null;
     const hist = { cpu0: [], cpu1: [], heap: [], rssi: [] };
 
+    (function initPreviewHud() {
+      const strip = document.getElementById('hudWxStrip');
+      const hrs = ['12h','13h','14h','15h','16h','17h','18h','19h'];
+      const temps = ['29&deg;','30&deg;','30&deg;','29&deg;','28&deg;','27&deg;','27&deg;','26&deg;'];
+      strip.innerHTML = hrs.map(function(h, i) {
+        return '<div class="hud-wx-slot"><span>' + h + '</span><span>&#9728;</span><span>' + temps[i] + '</span></div>';
+      }).join('');
+    })();
+
+    function drawDefaultPreviewBg() {
+      const canvas = document.getElementById('bgPreviewCanvas');
+      const ctx = canvas.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 240);
+      g.addColorStop(0.00, '#1967a8');
+      g.addColorStop(0.45, '#3aa6d4');
+      g.addColorStop(0.68, '#17bfb8');
+      g.addColorStop(1.00, '#e8d5a9');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 320, 240);
+      customJpegBlob = null;
+      document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG (20.8 KB)';
+      document.getElementById('downloadJpgLink').style.display = 'none';
+    }
+
+    function renderImageToCanvas320x240(img, labelPrefix, keepForUpload) {
+      const canvas = document.getElementById('bgPreviewCanvas');
+      const ctx = canvas.getContext('2d');
+      const targetW = 320, targetH = 240;
+      const srcW = img.naturalWidth || img.width;
+      const srcH = img.naturalHeight || img.height;
+
+      const scale = Math.max(targetW / srcW, targetH / srcH);
+      const drawW = srcW * scale;
+      const drawH = srcH * scale;
+      const offsetX = (targetW - drawW) / 2;
+      const offsetY = (targetH - drawH) / 2;
+
+      ctx.clearRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+
+      canvas.toBlob(function(blob) {
+        if (!blob) return;
+        customJpegBlob = keepForUpload ? blob : null;
+        if (customDownloadUrl) URL.revokeObjectURL(customDownloadUrl);
+        customDownloadUrl = URL.createObjectURL(blob);
+
+        const kb = (blob.size / 1024).toFixed(1);
+        document.getElementById('bgSizeInfo').textContent = labelPrefix + ' (' + kb + ' KB)';
+        const dl = document.getElementById('downloadJpgLink');
+        dl.href = customDownloadUrl;
+        dl.style.display = 'inline';
+      }, 'image/jpeg', 0.82);
+    }
+
+    function loadUrlIntoPreview(url, labelPrefix, keepForUpload) {
+      const infoEl = document.getElementById('bgSizeInfo');
+      infoEl.textContent = 'Loading image...';
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function() {
+        renderImageToCanvas320x240(img, labelPrefix, keepForUpload);
+      };
+      img.onerror = function() {
+        infoEl.textContent = 'Could not load image (CORS blocked or invalid URL)';
+      };
+      img.src = url;
+    }
+
+    function loadBgManifest(selectedBgFile) {
+      const sel = document.getElementById('bgSelect');
+      fetch(BG_REPO_BASE + '/manifest.json?t=' + Date.now())
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(data) {
+          if (!data || !Array.isArray(data.backgrounds)) return;
+          const customOpt = sel.querySelector('option[value="custom"]');
+          data.backgrounds.forEach(function(item) {
+            if (!item.file || !item.name) return;
+            const opt = document.createElement('option');
+            opt.value = item.file;
+            opt.textContent = item.name;
+            sel.insertBefore(opt, customOpt);
+          });
+          if (selectedBgFile && selectedBgFile !== 'builtin') {
+            sel.value = selectedBgFile;
+            if (sel.value === selectedBgFile) {
+              loadUrlIntoPreview(BG_REPO_BASE + '/' + selectedBgFile, 'GitHub preset', false);
+            }
+          }
+        })
+        .catch(function() {});
+    }
+
+    document.getElementById('fWhere').addEventListener('input', function() {
+      const v = this.value.trim();
+      document.getElementById('hudWhereText').textContent = v || 'Holiday';
+    });
+
+    document.getElementById('bgSelect').addEventListener('change', function() {
+      const val = this.value;
+      const customBox = document.getElementById('customBgBox');
+      if (val === 'custom') {
+        customBox.style.display = 'block';
+        document.getElementById('bgSizeInfo').textContent = 'Pick a photo or paste a URL above';
+      } else {
+        customBox.style.display = 'none';
+        if (val === 'builtin') {
+          drawDefaultPreviewBg();
+        } else {
+          loadUrlIntoPreview(BG_REPO_BASE + '/' + val, 'GitHub preset', false);
+        }
+      }
+    });
+
+    document.getElementById('bgFileInput').addEventListener('change', function() {
+      if (!this.files || !this.files[0]) return;
+      const file = this.files[0];
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        const img = new Image();
+        img.onload = function() {
+          renderImageToCanvas320x240(img, 'Custom 320x240 JPEG', true);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('loadBgUrlBtn').addEventListener('click', function() {
+      const url = document.getElementById('bgUrlInput').value.trim();
+      if (!url) return;
+      loadUrlIntoPreview(url, 'Custom URL 320x240 JPEG', true);
+    });
+
+    document.getElementById('settingsForm').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const btn = document.getElementById('saveSettingsBtn');
+      const st = document.getElementById('saveStatus');
+      btn.disabled = true;
+
+      if (document.getElementById('bgSelect').value === 'custom' && customJpegBlob) {
+        st.style.color = '#ffd54f';
+        st.textContent = 'Uploading 320x240 background (' + (customJpegBlob.size / 1024).toFixed(1) + ' KB)...';
+        try {
+          const fd = new FormData();
+          fd.append('bgfile', customJpegBlob, 'bg.jpg');
+          await fetch('/uploadbg', { method: 'POST', body: fd });
+        } catch (err) {}
+      }
+
+      st.style.color = '#4dd0e1';
+      st.textContent = 'Saving settings...';
+      this.submit();
+    });
+
+    drawDefaultPreviewBg();
     function pushHist(arr, val) {
       arr.push(val);
       if (arr.length > 30) arr.shift();
@@ -12495,7 +12724,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         autoScreenTimer = setInterval(loadScreenShot, 5000);
       }
     }
-
     function buildCategorizedNvsHtml(entries, keepSysOpen) {
       const cats = [
         { ns: 'holiday',       title: 'Holiday Destination & Date' },
@@ -12537,6 +12765,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       html += '<button type="button" class="danger-btn" onclick="resetAllUserNvs(this)">Reset All App Settings &amp; Reboot</button>';
       return html;
     }
+
     function loadSysInfo(silent) {
       const box = document.getElementById('infoContent');
       const wasSysOpen = !!(document.getElementById('sysDetails') && document.getElementById('sysDetails').open);
@@ -12552,12 +12781,15 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
           if (!settingsLoaded) {
             settingsLoaded = true;
+            const destVal = d.where || "Horubadhoo";
             document.getElementById('fHomeWhere').value = d.homewhere || "Croydon";
-            document.getElementById('fWhere').value = d.where || "";
+            document.getElementById('fWhere').value = destVal;
+            document.getElementById('hudWhereText').textContent = destVal;
             document.getElementById('fDate').value = d.date || "";
             document.getElementById('fTime').value = d.time || "";
             document.getElementById('cIsl1h').checked = !!d.isl1h;
             document.getElementById('cDim').checked = !!d.dim;
+            loadBgManifest(d.bg || "builtin");
           }
 
           pushHist(hist.cpu0, d.cpu0);
@@ -12622,6 +12854,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             '<div class="info-row"><span class="info-k">Weather / Marine</span><span class="info-v">' + d.wxAge + ' / ' + (d.marine ? 'Active' : 'Off') + '</span></div>';
         })
         .catch(function() {
+          loadBgManifest("builtin");
           if (!silent) {
             box.innerHTML = '<div style="color:#ff8a80;text-align:center;padding:12px;">Failed to fetch device info.</div>';
           }
