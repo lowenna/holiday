@@ -607,6 +607,17 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
           const usedPct = d.heapTotal > 0 ? Math.round((d.heapUsed / d.heapTotal) * 100) : 0;
           const barCol = usedPct > 85 ? '#ff5252' : (usedPct > 70 ? '#ffd54f' : '#00acc1');
+
+          const skUsed = d.sketchSize || 0;
+          const skTotal = d.freeSketch || 0;
+          const skPct = skTotal > 0 ? Math.min(100, Math.round((skUsed / skTotal) * 100)) : 0;
+          const skBarCol = skPct > 88 ? '#ff5252' : (skPct > 75 ? '#ffd54f' : '#4dd0e1');
+
+          const fsTot = d.fsTotal || 0;
+          const fsUse = d.fsUsed || 0;
+          const fsPct = fsTot > 0 ? Math.min(100, Math.round((fsUse / fsTot) * 100)) : 0;
+          const fsBarCol = fsPct > 85 ? '#ff5252' : '#ffd54f';
+
           const resetReasons = [
             'Unknown', 'Power On', 'External Pin', 'Software Reset',
             'Panic / Exception', 'Interrupt WDT', 'Task WDT', 'Other WDT',
@@ -632,13 +643,16 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             '<div class="info-row"><span class="info-k">Min Free Ever</span><span class="info-v">' + fmtBytes(d.heapMinFree) + '</span></div>' +
 
             '<h3>Silicon, Flash &amp; Partitions</h3>' +
+            '<div class="info-row"><span class="info-k">Firmware (OTA Slot)</span><span class="info-v">' + fmtBytes(skUsed) + ' / ' + fmtBytes(skTotal) + ' (' + skPct + '%)</span></div>' +
+            '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + skPct + '%;background:' + skBarCol + ';"></div></div>' +
+            '<div class="info-row"><span class="info-k">LittleFS (Backgrounds)</span><span class="info-v">' + (fsTot > 0 ? (fmtBytes(fsUse) + ' / ' + fmtBytes(fsTot) + ' (' + fsPct + '%)') : 'Not mounted') + '</span></div>' +
+            '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + fsPct + '%;background:' + fsBarCol + ';"></div></div>' +
             '<div class="info-row"><span class="info-k">Chip &amp; Features</span><span class="info-v">' + d.chipModel + ' [' + d.features + ']</span></div>' +
             '<div class="info-row"><span class="info-k">CPU / XTAL</span><span class="info-v">' + d.cpuMhz + ' MHz / ' + d.xtalMhz + ' MHz</span></div>' +
             '<div class="info-row"><span class="info-k">Chip Temp</span><span class="info-v">' + d.chipTemp + ' &deg;C</span></div>' +
             '<div class="info-row"><span class="info-k">Firmware / SDK</span><span class="info-v">v' + d.fw + ' (' + d.sdk + ')</span></div>' +
             '<div class="info-row"><span class="info-k">Active OTA Slot</span><span class="info-v">' + d.otaPart + '</span></div>' +
             '<div class="info-row"><span class="info-k">Flash Chip</span><span class="info-v">' + fmtBytes(d.flashSize) + ' @ ' + d.flashMhz + ' MHz (' + d.flashMode + ')</span></div>' +
-            '<div class="info-row"><span class="info-k">Sketch / Free OTA</span><span class="info-v">' + fmtBytes(d.sketchSize) + ' / ' + fmtBytes(d.freeSketch) + '</span></div>' +
             '<div class="info-row"><span class="info-k">NVS Free / Uptime</span><span class="info-v">' + d.nvsFree + ' entries / ' + d.uptime + '</span></div>' +
             '<div class="info-row"><span class="info-k">Last Reset</span><span class="info-v">' + rstTxt + '</span></div>' +
 
@@ -662,6 +676,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           }
         });
     }
+
+
     function syncAutoRefresh() {
       if (autoRefreshTimer) {
         clearInterval(autoRefreshTimer);

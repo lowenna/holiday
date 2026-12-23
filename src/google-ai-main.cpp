@@ -823,7 +823,10 @@ bool setupOTA()
 
   otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
 
-    otaServer.on("/bg.jpg", HTTP_GET, []()
+  otaServer.on("/uploadbg", HTTP_POST, []()
+               { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
+
+  otaServer.on("/bg.jpg", HTTP_GET, []()
                {
     if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
     {
@@ -833,9 +836,6 @@ bool setupOTA()
     {
       otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
     } });
-
-  otaServer.on("/uploadbg", HTTP_POST, []()
-               { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
 
   otaServer.on("/sysinfo", HTTP_GET, []()
                {
@@ -860,6 +860,8 @@ bool setupOTA()
     uint32_t sketchSize = ESP.getSketchSize();
     uint32_t freeSketch = ESP.getFreeSketchSpace();
     uint32_t flashSize = ESP.getFlashChipSize();
+    uint32_t fsTotal = LittleFS.begin(true) ? (uint32_t)LittleFS.totalBytes() : 0;
+    uint32_t fsUsed = (fsTotal > 0) ? (uint32_t)LittleFS.usedBytes() : 0;
 
     prefs.begin("holiday", true);
     size_t nvsFree = prefs.freeEntries();
@@ -936,7 +938,7 @@ bool setupOTA()
     safeBg.replace("\"", "\\\"");
 
     String json;
-    json.reserve(1650);
+    json.reserve(1720);
     json = "{";
     json += "\"cpu0\":" + String(gCpu0LoadPct) + ",";
     json += "\"cpu1\":" + String(gCpu1LoadPct) + ",";
@@ -965,6 +967,8 @@ bool setupOTA()
     json += "\"flashMhz\":" + String(ESP.getFlashChipSpeed() / 1000000UL) + ",";
     json += "\"sketchSize\":" + String(sketchSize) + ",";
     json += "\"freeSketch\":" + String(freeSketch) + ",";
+    json += "\"fsTotal\":" + String(fsTotal) + ",";
+    json += "\"fsUsed\":" + String(fsUsed) + ",";
     json += "\"nvsFree\":" + String(nvsFree) + ",";
     json += "\"ssid\":\"" + WiFi.SSID() + "\",";
     json += "\"rssi\":" + String(WiFi.RSSI()) + ",";

@@ -2231,19 +2231,75 @@ void drawF1RoundPanel()
   bool canGoNext = (activeCalIdx >= 0 && activeCalIdx < (calCount - 1));
 
   const int16_t cardX = 8, cardY = 112, cardW = 304, cardH = 48;
+  const int16_t halfH = cardH / 2;
 
-  if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < cardH)
+  if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < halfH)
   {
     topTimeSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    countdownFgSprite.createSprite(320, 48);
+    if (countdownFgSprite.createSprite(320, 34) == nullptr)
+      return;
   }
 
-  if (countdownFgSprite.width() == 320 && countdownFgSprite.height() >= cardH)
-  {
-    fillCarbonFiberSlice(countdownFgSprite, cardY, cardH);
+  const int16_t maxTitleW = cardW - 52;
+  String gpClean = toTitleCaseGp(gpTitle);
+  if (gpClean.length() == 0)
+    gpClean = f1FetchInProgress ? "Syncing F1 Schedule..." : "Formula 1 World Championship";
 
-    for (int16_t py = 1; py < cardH - 1; py++)
+  while (gpClean.length() > 10 && countdownFgSprite.textWidth(gpClean, 2) > maxTitleW)
+  {
+    gpClean.remove(gpClean.length() - 1);
+  }
+
+  String raceDateStr = "";
+  if (raceEp > 0)
+  {
+    const char *days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    const char *mons[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    struct tm rTm = {};
+    getActiveF1Tm(raceEp, rTm);
+    char dBuf[20];
+    snprintf(dBuf, sizeof(dBuf), "%s %02d %s %02d",
+             days[constrain(rTm.tm_wday, 0, 6)],
+             rTm.tm_mday,
+             mons[constrain(rTm.tm_mon, 0, 11)],
+             (rTm.tm_year + 1900) % 100);
+    raceDateStr = String(dBuf);
+  }
+
+  String cityStr = locName;
+  if (cityStr.startsWith("Spa-Francorchamp"))
+    cityStr = "Spa";
+
+  String suffix = "";
+  if (rnd >= 0 && raceDateStr.length() > 0)
+    suffix = " | R" + String(rnd) + " | " + raceDateStr;
+  else if (rnd >= 0)
+    suffix = " | Round " + String(rnd);
+
+  String subLine = "";
+  if (cityStr.length() > 0)
+  {
+    while (cityStr.length() > 6 && countdownFgSprite.textWidth(cityStr + suffix, 2) > maxTitleW)
+    {
+      cityStr.remove(cityStr.length() - 1);
+    }
+    subLine = cityStr + suffix;
+  }
+  else
+  {
+    subLine = "Season " + String(ssn);
+  }
+
+  for (int half = 0; half < 2; half++)
+  {
+    int16_t yOff = half * halfH;
+    fillCarbonFiberSlice(countdownFgSprite, cardY + yOff, halfH);
+
+    int16_t pyStart = (half == 0) ? 1 : 0;
+    int16_t pyEnd   = (half == 0) ? halfH : (halfH - 1);
+    for (int16_t py = pyStart; py < pyEnd; py++)
     {
       for (int16_t px = cardX + 1; px < cardX + cardW - 1; px++)
       {
@@ -2251,27 +2307,17 @@ void drawF1RoundPanel()
         countdownFgSprite.drawPixel(px, py, tft.alphaBlend(135, TFT_BLACK, bg));
       }
     }
-    countdownFgSprite.drawRoundRect(cardX, 0, cardW, cardH, 8, 0x7BEF);
+    countdownFgSprite.drawRoundRect(cardX, -yOff, cardW, cardH, 8, 0x7BEF);
 
     if (canGoPrev)
     {
-      int16_t ax = cardX + 14, ay = cardH / 2;
+      int16_t ax = cardX + 14, ay = (cardH / 2) - yOff;
       countdownFgSprite.fillTriangle(ax - 5, ay, ax + 3, ay - 7, ax + 3, ay + 7, TFT_GOLD);
     }
     if (canGoNext)
     {
-      int16_t ax = cardX + cardW - 14, ay = cardH / 2;
+      int16_t ax = cardX + cardW - 14, ay = (cardH / 2) - yOff;
       countdownFgSprite.fillTriangle(ax + 5, ay, ax - 3, ay - 7, ax - 3, ay + 7, TFT_GOLD);
-    }
-
-    const int16_t maxTitleW = cardW - 52;
-    String gpClean = toTitleCaseGp(gpTitle);
-    if (gpClean.length() == 0)
-      gpClean = f1FetchInProgress ? "Syncing F1 Schedule..." : "Formula 1 World Championship";
-
-    while (gpClean.length() > 10 && countdownFgSprite.textWidth(gpClean, 2) > maxTitleW)
-    {
-      gpClean.remove(gpClean.length() - 1);
     }
 
     countdownFgSprite.setFreeFont(nullptr);
@@ -2279,53 +2325,12 @@ void drawF1RoundPanel()
     countdownFgSprite.setTextSize(1);
     countdownFgSprite.setTextDatum(MC_DATUM);
     countdownFgSprite.setTextColor(TFT_WHITE);
-    countdownFgSprite.drawString(gpClean, 160, 15, 2);
-
-    String raceDateStr = "";
-    if (raceEp > 0)
-    {
-      const char *days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-      const char *mons[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-      struct tm rTm = {};
-      getActiveF1Tm(raceEp, rTm);
-      char dBuf[20];
-      snprintf(dBuf, sizeof(dBuf), "%s %02d %s %02d",
-               days[constrain(rTm.tm_wday, 0, 6)],
-               rTm.tm_mday,
-               mons[constrain(rTm.tm_mon, 0, 11)],
-               (rTm.tm_year + 1900) % 100);
-      raceDateStr = String(dBuf);
-    }
-
-    String cityStr = locName;
-    if (cityStr.startsWith("Spa-Francorchamp"))
-      cityStr = "Spa";
-
-    String suffix = "";
-    if (rnd >= 0 && raceDateStr.length() > 0)
-      suffix = " | R" + String(rnd) + " | " + raceDateStr;
-    else if (rnd >= 0)
-      suffix = " | Round " + String(rnd);
-
-    String subLine = "";
-    if (cityStr.length() > 0)
-    {
-      while (cityStr.length() > 6 && countdownFgSprite.textWidth(cityStr + suffix, 2) > maxTitleW)
-      {
-        cityStr.remove(cityStr.length() - 1);
-      }
-      subLine = cityStr + suffix;
-    }
-    else
-    {
-      subLine = "Season " + String(ssn);
-    }
+    countdownFgSprite.drawString(gpClean, 160, 15 - yOff, 2);
 
     countdownFgSprite.setTextColor(TFT_GOLD);
-    countdownFgSprite.drawString(subLine, 160, 33, 2);
+    countdownFgSprite.drawString(subLine, 160, 33 - yOff, 2);
 
-    countdownFgSprite.pushSprite(0, cardY, 0, 0, 320, cardH);
+    countdownFgSprite.pushSprite(0, cardY + yOff, 0, 0, 320, halfH);
   }
 
   tft.setTextDatum(TL_DATUM);
@@ -2966,7 +2971,6 @@ bool hasF1CalendarLoaded()
   return ok;
 }
 
-
 void updateF1SplashProgress()
 {
   if (gF1MainScreenDrawn)
@@ -2996,6 +3000,10 @@ void updateF1SplashProgress()
       strip.drawPixel(px, py, tft.alphaBlend(145, TFT_BLACK, strip.readPixel(px, py)));
     }
   }
+
+  // Preserve left & right red card border lines across this strip
+  strip.drawFastVLine(cardX, 0, stripH, F1_DANGER);
+  strip.drawFastVLine(cardX + cardW - 1, 0, stripH, F1_DANGER);
 
   // Status label
   strip.setFreeFont(nullptr);
@@ -4038,7 +4046,10 @@ bool setupOTA()
 
   otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
 
-    otaServer.on("/bg.jpg", HTTP_GET, []()
+  otaServer.on("/uploadbg", HTTP_POST, []()
+               { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
+
+  otaServer.on("/bg.jpg", HTTP_GET, []()
                {
     if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
     {
@@ -4048,9 +4059,6 @@ bool setupOTA()
     {
       otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
     } });
-
-  otaServer.on("/uploadbg", HTTP_POST, []()
-               { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
 
   otaServer.on("/sysinfo", HTTP_GET, []()
                {
@@ -4075,6 +4083,8 @@ bool setupOTA()
     uint32_t sketchSize = ESP.getSketchSize();
     uint32_t freeSketch = ESP.getFreeSketchSpace();
     uint32_t flashSize = ESP.getFlashChipSize();
+    uint32_t fsTotal = LittleFS.begin(true) ? (uint32_t)LittleFS.totalBytes() : 0;
+    uint32_t fsUsed = (fsTotal > 0) ? (uint32_t)LittleFS.usedBytes() : 0;
 
     prefs.begin("holiday", true);
     size_t nvsFree = prefs.freeEntries();
@@ -4151,7 +4161,7 @@ bool setupOTA()
     safeBg.replace("\"", "\\\"");
 
     String json;
-    json.reserve(1650);
+    json.reserve(1720);
     json = "{";
     json += "\"cpu0\":" + String(gCpu0LoadPct) + ",";
     json += "\"cpu1\":" + String(gCpu1LoadPct) + ",";
@@ -4180,6 +4190,8 @@ bool setupOTA()
     json += "\"flashMhz\":" + String(ESP.getFlashChipSpeed() / 1000000UL) + ",";
     json += "\"sketchSize\":" + String(sketchSize) + ",";
     json += "\"freeSketch\":" + String(freeSketch) + ",";
+    json += "\"fsTotal\":" + String(fsTotal) + ",";
+    json += "\"fsUsed\":" + String(fsUsed) + ",";
     json += "\"nvsFree\":" + String(nvsFree) + ",";
     json += "\"ssid\":\"" + WiFi.SSID() + "\",";
     json += "\"rssi\":" + String(WiFi.RSSI()) + ",";
@@ -11281,7 +11293,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.23.1315"
+#define FW_VERSION "2026.12.23.1347"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -13569,6 +13581,17 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
           const usedPct = d.heapTotal > 0 ? Math.round((d.heapUsed / d.heapTotal) * 100) : 0;
           const barCol = usedPct > 85 ? '#ff5252' : (usedPct > 70 ? '#ffd54f' : '#00acc1');
+
+          const skUsed = d.sketchSize || 0;
+          const skTotal = d.freeSketch || 0;
+          const skPct = skTotal > 0 ? Math.min(100, Math.round((skUsed / skTotal) * 100)) : 0;
+          const skBarCol = skPct > 88 ? '#ff5252' : (skPct > 75 ? '#ffd54f' : '#4dd0e1');
+
+          const fsTot = d.fsTotal || 0;
+          const fsUse = d.fsUsed || 0;
+          const fsPct = fsTot > 0 ? Math.min(100, Math.round((fsUse / fsTot) * 100)) : 0;
+          const fsBarCol = fsPct > 85 ? '#ff5252' : '#ffd54f';
+
           const resetReasons = [
             'Unknown', 'Power On', 'External Pin', 'Software Reset',
             'Panic / Exception', 'Interrupt WDT', 'Task WDT', 'Other WDT',
@@ -13594,13 +13617,16 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             '<div class="info-row"><span class="info-k">Min Free Ever</span><span class="info-v">' + fmtBytes(d.heapMinFree) + '</span></div>' +
 
             '<h3>Silicon, Flash &amp; Partitions</h3>' +
+            '<div class="info-row"><span class="info-k">Firmware (OTA Slot)</span><span class="info-v">' + fmtBytes(skUsed) + ' / ' + fmtBytes(skTotal) + ' (' + skPct + '%)</span></div>' +
+            '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + skPct + '%;background:' + skBarCol + ';"></div></div>' +
+            '<div class="info-row"><span class="info-k">LittleFS (Backgrounds)</span><span class="info-v">' + (fsTot > 0 ? (fmtBytes(fsUse) + ' / ' + fmtBytes(fsTot) + ' (' + fsPct + '%)') : 'Not mounted') + '</span></div>' +
+            '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + fsPct + '%;background:' + fsBarCol + ';"></div></div>' +
             '<div class="info-row"><span class="info-k">Chip &amp; Features</span><span class="info-v">' + d.chipModel + ' [' + d.features + ']</span></div>' +
             '<div class="info-row"><span class="info-k">CPU / XTAL</span><span class="info-v">' + d.cpuMhz + ' MHz / ' + d.xtalMhz + ' MHz</span></div>' +
             '<div class="info-row"><span class="info-k">Chip Temp</span><span class="info-v">' + d.chipTemp + ' &deg;C</span></div>' +
             '<div class="info-row"><span class="info-k">Firmware / SDK</span><span class="info-v">v' + d.fw + ' (' + d.sdk + ')</span></div>' +
             '<div class="info-row"><span class="info-k">Active OTA Slot</span><span class="info-v">' + d.otaPart + '</span></div>' +
             '<div class="info-row"><span class="info-k">Flash Chip</span><span class="info-v">' + fmtBytes(d.flashSize) + ' @ ' + d.flashMhz + ' MHz (' + d.flashMode + ')</span></div>' +
-            '<div class="info-row"><span class="info-k">Sketch / Free OTA</span><span class="info-v">' + fmtBytes(d.sketchSize) + ' / ' + fmtBytes(d.freeSketch) + '</span></div>' +
             '<div class="info-row"><span class="info-k">NVS Free / Uptime</span><span class="info-v">' + d.nvsFree + ' entries / ' + d.uptime + '</span></div>' +
             '<div class="info-row"><span class="info-k">Last Reset</span><span class="info-v">' + rstTxt + '</span></div>' +
 
@@ -13624,6 +13650,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           }
         });
     }
+
+
     function syncAutoRefresh() {
       if (autoRefreshTimer) {
         clearInterval(autoRefreshTimer);

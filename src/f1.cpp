@@ -2108,19 +2108,75 @@ void drawF1RoundPanel()
   bool canGoNext = (activeCalIdx >= 0 && activeCalIdx < (calCount - 1));
 
   const int16_t cardX = 8, cardY = 112, cardW = 304, cardH = 48;
+  const int16_t halfH = cardH / 2;
 
-  if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < cardH)
+  if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < halfH)
   {
     topTimeSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    countdownFgSprite.createSprite(320, 48);
+    if (countdownFgSprite.createSprite(320, 34) == nullptr)
+      return;
   }
 
-  if (countdownFgSprite.width() == 320 && countdownFgSprite.height() >= cardH)
-  {
-    fillCarbonFiberSlice(countdownFgSprite, cardY, cardH);
+  const int16_t maxTitleW = cardW - 52;
+  String gpClean = toTitleCaseGp(gpTitle);
+  if (gpClean.length() == 0)
+    gpClean = f1FetchInProgress ? "Syncing F1 Schedule..." : "Formula 1 World Championship";
 
-    for (int16_t py = 1; py < cardH - 1; py++)
+  while (gpClean.length() > 10 && countdownFgSprite.textWidth(gpClean, 2) > maxTitleW)
+  {
+    gpClean.remove(gpClean.length() - 1);
+  }
+
+  String raceDateStr = "";
+  if (raceEp > 0)
+  {
+    const char *days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    const char *mons[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    struct tm rTm = {};
+    getActiveF1Tm(raceEp, rTm);
+    char dBuf[20];
+    snprintf(dBuf, sizeof(dBuf), "%s %02d %s %02d",
+             days[constrain(rTm.tm_wday, 0, 6)],
+             rTm.tm_mday,
+             mons[constrain(rTm.tm_mon, 0, 11)],
+             (rTm.tm_year + 1900) % 100);
+    raceDateStr = String(dBuf);
+  }
+
+  String cityStr = locName;
+  if (cityStr.startsWith("Spa-Francorchamp"))
+    cityStr = "Spa";
+
+  String suffix = "";
+  if (rnd >= 0 && raceDateStr.length() > 0)
+    suffix = " | R" + String(rnd) + " | " + raceDateStr;
+  else if (rnd >= 0)
+    suffix = " | Round " + String(rnd);
+
+  String subLine = "";
+  if (cityStr.length() > 0)
+  {
+    while (cityStr.length() > 6 && countdownFgSprite.textWidth(cityStr + suffix, 2) > maxTitleW)
+    {
+      cityStr.remove(cityStr.length() - 1);
+    }
+    subLine = cityStr + suffix;
+  }
+  else
+  {
+    subLine = "Season " + String(ssn);
+  }
+
+  for (int half = 0; half < 2; half++)
+  {
+    int16_t yOff = half * halfH;
+    fillCarbonFiberSlice(countdownFgSprite, cardY + yOff, halfH);
+
+    int16_t pyStart = (half == 0) ? 1 : 0;
+    int16_t pyEnd   = (half == 0) ? halfH : (halfH - 1);
+    for (int16_t py = pyStart; py < pyEnd; py++)
     {
       for (int16_t px = cardX + 1; px < cardX + cardW - 1; px++)
       {
@@ -2128,27 +2184,17 @@ void drawF1RoundPanel()
         countdownFgSprite.drawPixel(px, py, tft.alphaBlend(135, TFT_BLACK, bg));
       }
     }
-    countdownFgSprite.drawRoundRect(cardX, 0, cardW, cardH, 8, 0x7BEF);
+    countdownFgSprite.drawRoundRect(cardX, -yOff, cardW, cardH, 8, 0x7BEF);
 
     if (canGoPrev)
     {
-      int16_t ax = cardX + 14, ay = cardH / 2;
+      int16_t ax = cardX + 14, ay = (cardH / 2) - yOff;
       countdownFgSprite.fillTriangle(ax - 5, ay, ax + 3, ay - 7, ax + 3, ay + 7, TFT_GOLD);
     }
     if (canGoNext)
     {
-      int16_t ax = cardX + cardW - 14, ay = cardH / 2;
+      int16_t ax = cardX + cardW - 14, ay = (cardH / 2) - yOff;
       countdownFgSprite.fillTriangle(ax + 5, ay, ax - 3, ay - 7, ax - 3, ay + 7, TFT_GOLD);
-    }
-
-    const int16_t maxTitleW = cardW - 52;
-    String gpClean = toTitleCaseGp(gpTitle);
-    if (gpClean.length() == 0)
-      gpClean = f1FetchInProgress ? "Syncing F1 Schedule..." : "Formula 1 World Championship";
-
-    while (gpClean.length() > 10 && countdownFgSprite.textWidth(gpClean, 2) > maxTitleW)
-    {
-      gpClean.remove(gpClean.length() - 1);
     }
 
     countdownFgSprite.setFreeFont(nullptr);
@@ -2156,53 +2202,12 @@ void drawF1RoundPanel()
     countdownFgSprite.setTextSize(1);
     countdownFgSprite.setTextDatum(MC_DATUM);
     countdownFgSprite.setTextColor(TFT_WHITE);
-    countdownFgSprite.drawString(gpClean, 160, 15, 2);
-
-    String raceDateStr = "";
-    if (raceEp > 0)
-    {
-      const char *days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-      const char *mons[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-      struct tm rTm = {};
-      getActiveF1Tm(raceEp, rTm);
-      char dBuf[20];
-      snprintf(dBuf, sizeof(dBuf), "%s %02d %s %02d",
-               days[constrain(rTm.tm_wday, 0, 6)],
-               rTm.tm_mday,
-               mons[constrain(rTm.tm_mon, 0, 11)],
-               (rTm.tm_year + 1900) % 100);
-      raceDateStr = String(dBuf);
-    }
-
-    String cityStr = locName;
-    if (cityStr.startsWith("Spa-Francorchamp"))
-      cityStr = "Spa";
-
-    String suffix = "";
-    if (rnd >= 0 && raceDateStr.length() > 0)
-      suffix = " | R" + String(rnd) + " | " + raceDateStr;
-    else if (rnd >= 0)
-      suffix = " | Round " + String(rnd);
-
-    String subLine = "";
-    if (cityStr.length() > 0)
-    {
-      while (cityStr.length() > 6 && countdownFgSprite.textWidth(cityStr + suffix, 2) > maxTitleW)
-      {
-        cityStr.remove(cityStr.length() - 1);
-      }
-      subLine = cityStr + suffix;
-    }
-    else
-    {
-      subLine = "Season " + String(ssn);
-    }
+    countdownFgSprite.drawString(gpClean, 160, 15 - yOff, 2);
 
     countdownFgSprite.setTextColor(TFT_GOLD);
-    countdownFgSprite.drawString(subLine, 160, 33, 2);
+    countdownFgSprite.drawString(subLine, 160, 33 - yOff, 2);
 
-    countdownFgSprite.pushSprite(0, cardY, 0, 0, 320, cardH);
+    countdownFgSprite.pushSprite(0, cardY + yOff, 0, 0, 320, halfH);
   }
 
   tft.setTextDatum(TL_DATUM);
@@ -2843,7 +2848,6 @@ bool hasF1CalendarLoaded()
   return ok;
 }
 
-
 void updateF1SplashProgress()
 {
   if (gF1MainScreenDrawn)
@@ -2873,6 +2877,10 @@ void updateF1SplashProgress()
       strip.drawPixel(px, py, tft.alphaBlend(145, TFT_BLACK, strip.readPixel(px, py)));
     }
   }
+
+  // Preserve left & right red card border lines across this strip
+  strip.drawFastVLine(cardX, 0, stripH, F1_DANGER);
+  strip.drawFastVLine(cardX + cardW - 1, 0, stripH, F1_DANGER);
 
   // Status label
   strip.setFreeFont(nullptr);
