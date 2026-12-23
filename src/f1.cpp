@@ -93,13 +93,27 @@ static int findCachedRoundResultsIdx(int seasonYear, int roundNum)
   }
   return -1;
 }
-
 static void storeCachedRoundResults(int seasonYear, int roundNum, const F1RaceResultItem *items, int count)
 {
   if (seasonYear <= 0 || roundNum <= 0 || count <= 0 || !items)
     return;
 
   int slot = findCachedRoundResultsIdx(seasonYear, roundNum);
+  if (slot >= 0 && items[0].pos > 1)
+  {
+    // Continuation of a race split across Jolpica pagination boundaries: append after existing rows
+    int existingCount = gF1ResultsCache[slot].count;
+    for (int i = 0; i < count && existingCount < MAX_F1_RESULTS; i++)
+    {
+      if (items[i].pos > existingCount)
+      {
+        gF1ResultsCache[slot].items[existingCount++] = items[i];
+      }
+    }
+    gF1ResultsCache[slot].count = existingCount;
+    return;
+  }
+
   if (slot < 0)
   {
     if (gF1ResultsCacheCount < MAX_CACHED_RESULT_ROUNDS)
@@ -108,7 +122,6 @@ static void storeCachedRoundResults(int seasonYear, int roundNum, const F1RaceRe
     }
     else
     {
-      // Shift oldest entry out
       for (int i = 1; i < MAX_CACHED_RESULT_ROUNDS; i++)
         gF1ResultsCache[i - 1] = gF1ResultsCache[i];
       slot = MAX_CACHED_RESULT_ROUNDS - 1;
@@ -628,6 +641,9 @@ static bool parseRaceResultsJson(const String &json, int seasonYear, int roundNu
   return parseSingleRaceResultsBlock(json, seasonYear, roundNum);
 }
 
+static int gNoResultsSeason = 0;
+static int gNoResultsRound = 0;
+
 static void requestF1RaceResults(int seasonYear, int roundNum)
 {
   if (seasonYear <= 0 || roundNum <= 0)
@@ -957,6 +973,7 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
 
   if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < halfH)
   {
+    topTimeSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
     if (countdownFgSprite.createSprite(320, 48) == nullptr)
       return;
@@ -1148,6 +1165,135 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
   tft.setTextDatum(TL_DATUM);
 }
 
+static char gF1SplashStatus[40] = "Syncing race schedule...";
+static uint8_t gF1SplashPct = 5;
+
+static void setF1SplashStep(const char *msg, uint8_t pct)
+{
+  taskENTER_CRITICAL(&gF1Mux);
+  strlcpy(gF1SplashStatus, msg, sizeof(gF1SplashStatus));
+  gF1SplashPct = pct;
+  taskEXIT_CRITICAL(&gF1Mux);
+}
+
+static int fetchAndCacheSeasonResultsStreaming(WiFiClientSecure &secClient, int seasonYear)
+{
+  int roundsCached = 0;
+
+  for (int offset = 0; offset <= 500; offset += 100)
+  {
+    if (!gF1ModeEnabled || WiFi.status() != WL_CONNECTED)
+      break;
+
+    char stepBuf[40];
+    snprintf(stepBuf, sizeof(stepBuf), "Caching %d results (%d/6)...", seasonYear, (offset / 100) + 1);
+    setF1SplashStep(stepBuf, (uint8_t)(75 + ((offset / 100) * 4)));
+
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setReuse(false);
+    http.setTimeout(10000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+
+    String url = String("https://") + "api.jolpi.ca" + "/ergast/f1/" +
+                 String(seasonYear) + "/results.json?limit=100&offset=" + String(offset);
+    Serial.printf("[F1] Batch GET offset=%d (freeHeap=%u, maxAlloc=%u)\n",
+                  offset, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+
+    if (!http.begin(secClient, url))
+      break;
+
+    http.addHeader("User-Agent", "HolidayCountdownESP32/1.0");
+    int code = http.GET();
+    if (code != HTTP_CODE_OK)
+    {
+      http.end();
+      secClient.stop();
+      break;
+    }
+
+    WiFiClient *stream = http.getStreamPtr();
+    if (!stream)
+    {
+      http.end();
+      secClient.stop();
+      break;
+    }
+
+    String raceBuf;
+    raceBuf.reserve(10240);
+    char chunk[513];
+    int pageRaces = 0;
+    unsigned long lastDataMs = millis();
+
+    auto flushRaceBuf = [&](String &buf) {
+      int rKey = buf.indexOf("\"round\":\"");
+      if (rKey < 0)
+        return;
+      String rndStr;
+      if (extractF1String(buf, "round", rKey, rndStr))
+      {
+        int rnd = rndStr.toInt();
+        if (rnd > 0 && parseSingleRaceResultsBlock(buf, seasonYear, rnd))
+        {
+          roundsCached++;
+          pageRaces++;
+        }
+      }
+    };
+
+    while (http.connected() || stream->available() > 0)
+    {
+      int avail = stream->available();
+      if (avail > 0)
+      {
+        int n = stream->readBytes(chunk, min(avail, 512));
+        if (n > 0)
+        {
+          chunk[n] = '\0';
+          raceBuf += chunk;
+          lastDataMs = millis();
+
+          int firstSeason = raceBuf.indexOf("\"season\":\"");
+          if (firstSeason >= 0)
+          {
+            int secondSeason = raceBuf.indexOf("\"season\":\"", firstSeason + 12);
+            while (secondSeason > firstSeason)
+            {
+              String oneRace = raceBuf.substring(firstSeason, secondSeason);
+              flushRaceBuf(oneRace);
+              raceBuf.remove(0, secondSeason);
+              firstSeason = raceBuf.indexOf("\"season\":\"");
+              secondSeason = (firstSeason >= 0) ? raceBuf.indexOf("\"season\":\"", firstSeason + 12) : -1;
+            }
+          }
+        }
+      }
+      else
+      {
+        if (millis() - lastDataMs > 4000UL)
+          break;
+        delay(5);
+      }
+    }
+
+    if (raceBuf.indexOf("\"Results\":[") >= 0)
+    {
+      flushRaceBuf(raceBuf);
+    }
+
+    http.end();
+    secClient.stop();
+
+    if (pageRaces == 0)
+      break;
+    delay(60);
+  }
+
+  Serial.printf("[F1] Batch cached %d rounds for %d\n", roundsCached, seasonYear);
+  return roundsCached;
+}
+
 static void f1FetchTask(void *pvParameters)
 {
   (void)pvParameters;
@@ -1155,6 +1301,7 @@ static void f1FetchTask(void *pvParameters)
 
   unsigned long taskStartMs = millis();
   unsigned long waitWxStart = millis();
+  setF1SplashStep("Waiting for network...", 5);
   while (weatherFetchInProgress && (millis() - waitWxStart < 8000UL))
   {
     delay(100);
@@ -1179,6 +1326,7 @@ static void f1FetchTask(void *pvParameters)
     // 1. Fetch curYear (2026) and nextYear (2027) calendars directly into gF1Calendar
     if (gFetchFullF1Hub)
     {
+      setF1SplashStep("Fetching 2026 schedule...", 15);
       taskENTER_CRITICAL(&gF1Mux);
       gF1CalendarCount = 0;
       for (int i = 0; i < MAX_F1_CALENDAR; i++)
@@ -1225,7 +1373,7 @@ static void f1FetchTask(void *pvParameters)
 
       if (!hasFutureInCur && totalCal < MAX_F1_CALENDAR)
       {
-        // Guarantee a prior round at index 0 if curYear fetch failed so '<' chevron is always visible
+        setF1SplashStep("Fetching 2027 schedule...", 35);
         if (totalCal == 0)
         {
           taskENTER_CRITICAL(&gF1Mux);
@@ -1237,7 +1385,7 @@ static void f1FetchTask(void *pvParameters)
           strlcpy(prevItem.country, "UAE", sizeof(prevItem.country));
           strlcpy(prevItem.locality, "Yas Marina", sizeof(prevItem.locality));
           strlcpy(prevItem.dateShort, "06 Dec", sizeof(prevItem.dateShort));
-          prevItem.raceEpochUtc = 1796562000L; // 2026-12-06 13:00:00 UTC
+          prevItem.raceEpochUtc = 1796562000L;
           prevItem.sessions[0].valid = true;
           strlcpy(prevItem.sessions[0].shortName, "RACE", sizeof(prevItem.sessions[0].shortName));
           strlcpy(prevItem.sessions[0].fullName, "Grand Prix", sizeof(prevItem.sessions[0].fullName));
@@ -1248,7 +1396,6 @@ static void f1FetchTask(void *pvParameters)
           totalCal = 1;
         }
 
-        // Inject fixed Round 0: Bahrain Pre-Season Testing (24-27 Feb 2027, 07:00 UTC)
         if ((curYear + 1) == 2027 && totalCal < MAX_F1_CALENDAR)
         {
           const time_t testDay1Utc = 1803452400L; // 2027-02-24 07:00:00 UTC
@@ -1322,7 +1469,6 @@ static void f1FetchTask(void *pvParameters)
           body = String();
         }
 
-        // Seed 2027 opening rounds if remote 2027 schedule is unreachable so forward chevron always works
         if (addedNext == 0 && (curYear + 1) == 2027 && (totalCal + 3) <= MAX_F1_CALENDAR)
         {
           struct SeedRace { int rnd; const char *name; const char *country; const char *loc; const char *dt; time_t ep; };
@@ -1360,17 +1506,10 @@ static void f1FetchTask(void *pvParameters)
 
       if (totalCal > 0)
       {
-        unsigned long elapsed = millis() - taskStartMs;
-        if (!gF1MainScreenDrawn && elapsed < 1200UL)
-        {
-          delay(1200UL - elapsed);
-        }
-
         taskENTER_CRITICAL(&gF1Mux);
         gF1CalendarCount = totalCal;
         gSelectedF1Round = -1;
         taskEXIT_CRITICAL(&gF1Mux);
-        f1ReadyToDraw = true;
       }
     }
     // 2. Fallback next-weekend check only if calendar didn't already populate gHasF1Weekend
@@ -1405,7 +1544,6 @@ static void f1FetchTask(void *pvParameters)
         parseNextWeekendJson(body);
       }
       body = String();
-      f1ReadyToDraw = true;
     }
 
     while ((gFetchFullF1Hub || gReqResultsRound > 0) && WiFi.status() == WL_CONNECTED)
@@ -1415,6 +1553,7 @@ static void f1FetchTask(void *pvParameters)
         gFetchFullF1Hub = false;
 
         // 3. Drivers & Constructors
+        setF1SplashStep("Fetching driver standings...", 55);
         int drvCnt = 0;
         if (fetchJolpicaUrl(secClient, "current/driverStandings.json?limit=10", body))
           parseDriverStandingsJson(body);
@@ -1430,6 +1569,7 @@ static void f1FetchTask(void *pvParameters)
           body = String();
         }
 
+        setF1SplashStep("Fetching team standings...", 70);
         int conCnt = 0;
         if (fetchJolpicaUrl(secClient, "current/constructorStandings.json?limit=10", body))
           parseConstructorStandingsJson(body);
@@ -1445,49 +1585,8 @@ static void f1FetchTask(void *pvParameters)
           body = String();
         }
 
-        // 4. Pre-cache completed race results for curYear so browsing rounds is instant
-        int calSnapCount = 0;
-        int roundsToCache[24] = {};
-        int seasonsToCache[24] = {};
-        int toCacheCount = 0;
-
-        taskENTER_CRITICAL(&gF1Mux);
-        calSnapCount = gF1CalendarCount;
-        for (int i = 0; i < calSnapCount && toCacheCount < 24; i++)
-        {
-          if (gF1Calendar[i].valid && gF1Calendar[i].round > 0 &&
-              (gF1Calendar[i].raceEpochUtc + 14400L) < nowEp &&
-              findCachedRoundResultsIdx(gF1Calendar[i].season, gF1Calendar[i].round) < 0)
-          {
-            seasonsToCache[toCacheCount] = gF1Calendar[i].season;
-            roundsToCache[toCacheCount] = gF1Calendar[i].round;
-            toCacheCount++;
-          }
-        }
-        taskEXIT_CRITICAL(&gF1Mux);
-
-        // Fetch most recent completed rounds first (R23 down to R1)
-        for (int idx = toCacheCount - 1; idx >= 0; idx--)
-        {
-          if (!gF1ModeEnabled || WiFi.status() != WL_CONNECTED)
-            break;
-
-          if (gReqResultsRound > 0)
-            break;
-
-          int cS = seasonsToCache[idx];
-          int cR = roundsToCache[idx];
-          String resPath = String(cS) + "/" + String(cR) + "/results.json?limit=30";
-          if (fetchJolpicaUrl(secClient, resPath.c_str(), body))
-          {
-            if (parseRaceResultsJson(body, cS, cR))
-            {
-              f1ReadyToDraw = true;
-            }
-          }
-          body = String();
-          delay(40);
-        }
+        // 4. Batch-stream all completed race results for curYear in a single TLS session
+        fetchAndCacheSeasonResultsStreaming(secClient, curYear);
       }
 
       // 5. On-demand priority race results fetch if user selected an uncached round
@@ -1508,11 +1607,7 @@ static void f1FetchTask(void *pvParameters)
           String resPath = String(reqS) + "/" + String(reqR) + "/results.json?limit=30";
           if (fetchJolpicaUrl(secClient, resPath.c_str(), body))
           {
-            if (parseRaceResultsJson(body, reqS, reqR))
-            {
-              f1ReadyToDraw = true;
-            }
-            else
+            if (!parseRaceResultsJson(body, reqS, reqR))
             {
               gNoResultsSeason = reqS;
               gNoResultsRound = reqR;
@@ -1522,6 +1617,13 @@ static void f1FetchTask(void *pvParameters)
         }
       }
     }
+  }
+
+  setF1SplashStep("Schedule ready!", 100);
+  unsigned long elapsed = millis() - taskStartMs;
+  if (!gF1MainScreenDrawn && elapsed < 1200UL)
+  {
+    delay(1200UL - elapsed);
   }
 
   f1ReadyToDraw = true;
@@ -1919,7 +2021,6 @@ static String localityToCountryGp(const String &loc)
   if (l.indexOf("abu dhabi") >= 0 || l.indexOf("yas") >= 0) return "Abu Dhabi Grand Prix";
   return loc + " Grand Prix";
 }
-
 void drawF1RoundPanel()
 {
   F1SessionInfo nextSess = {};
@@ -2010,6 +2111,7 @@ void drawF1RoundPanel()
 
   if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < cardH)
   {
+    topTimeSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
     countdownFgSprite.createSprite(320, 48);
   }
@@ -2741,73 +2843,124 @@ bool hasF1CalendarLoaded()
   return ok;
 }
 
+
+void updateF1SplashProgress()
+{
+  if (gF1MainScreenDrawn)
+    return;
+
+  char msgSnap[40];
+  uint8_t pctSnap = 0;
+  taskENTER_CRITICAL(&gF1Mux);
+  strlcpy(msgSnap, gF1SplashStatus, sizeof(msgSnap));
+  pctSnap = gF1SplashPct;
+  taskEXIT_CRITICAL(&gF1Mux);
+
+  const int16_t cardX = 34, cardY = 58, cardW = 252;
+  const int16_t stripY = cardY + 90;
+  const int16_t stripH = 28;
+
+  TFT_eSprite strip(&tft);
+  strip.setColorDepth(16);
+  if (strip.createSprite(320, stripH) == nullptr)
+    return;
+
+  fillCarbonFiberSlice(strip, stripY, stripH);
+  for (int16_t py = 0; py < stripH; py++)
+  {
+    for (int16_t px = cardX + 1; px < (cardX + cardW - 1); px++)
+    {
+      strip.drawPixel(px, py, tft.alphaBlend(145, TFT_BLACK, strip.readPixel(px, py)));
+    }
+  }
+
+  // Status label
+  strip.setFreeFont(nullptr);
+  strip.setTextFont(2);
+  strip.setTextSize(1);
+  strip.setTextDatum(MC_DATUM);
+  strip.setTextColor(F1_SUCCESS);
+  strip.drawString(msgSnap, 160, 8, 2);
+
+  // Progress bar track & fill
+  const int16_t barW = 200, barH = 6;
+  const int16_t barX = (320 - barW) / 2;
+  const int16_t barY = 19;
+  strip.drawRoundRect(barX, barY, barW, barH, 3, F1_BORDER);
+  int16_t fillW = (int16_t)(((barW - 2) * constrain((int)pctSnap, 0, 100)) / 100);
+  if (fillW > 0)
+  {
+    strip.fillRoundRect(barX + 1, barY + 1, fillW, barH - 2, 2, F1_DANGER);
+  }
+
+  strip.pushSprite(0, stripY, 0, 0, 320, stripH);
+  strip.deleteSprite();
+}
+
+
 void drawF1SplashScreen()
 {
   gF1MainScreenDrawn = false;
 
-  // Fill background with 3D diagonal carbon-fiber weave
+  // 1. Fill background with 3D diagonal carbon-fiber weave
   fillCarbonFiberScreen(0, 240);
 
-  // Translucent dark-glass center splash card (x = 34, y = 58, w = 252, h = 124)
+  // 2. Render translucent dark-glass center card in 24px strips (uses only 15 KB RAM)
   const int16_t cardX = 34, cardY = 58, cardW = 252, cardH = 124;
-  TFT_eSprite cardSpr(&tft);
-  cardSpr.setColorDepth(16);
-  if (cardSpr.createSprite(cardW, cardH) != nullptr)
+  TFT_eSprite strip(&tft);
+  strip.setColorDepth(16);
+  if (strip.createSprite(320, 24) != nullptr)
   {
-    TFT_eSprite rowTmp(&tft);
-    rowTmp.setColorDepth(16);
-    if (rowTmp.createSprite(320, cardH) != nullptr)
+    for (int16_t y = cardY; y < (cardY + cardH); y += 24)
     {
-      fillCarbonFiberSlice(rowTmp, cardY, cardH);
-      for (int16_t py = 1; py < cardH - 1; py++)
+      int16_t h = min((int16_t)24, (int16_t)((cardY + cardH) - y));
+      fillCarbonFiberSlice(strip, y, h);
+      for (int16_t py = 0; py < h; py++)
       {
-        for (int16_t px = 1; px < cardW - 1; px++)
+        int16_t sy = y + py;
+        if (sy <= cardY || sy >= (cardY + cardH - 1))
+          continue;
+        for (int16_t px = cardX + 1; px < (cardX + cardW - 1); px++)
         {
-          uint16_t bg = rowTmp.readPixel(cardX + px, py);
-          cardSpr.drawPixel(px, py, tft.alphaBlend(145, TFT_BLACK, bg));
+          strip.drawPixel(px, py, tft.alphaBlend(145, TFT_BLACK, strip.readPixel(px, py)));
         }
       }
-      for (int16_t px = 0; px < cardW; px++)
-      {
-        cardSpr.drawPixel(px, 0, rowTmp.readPixel(cardX + px, 0));
-        cardSpr.drawPixel(px, cardH - 1, rowTmp.readPixel(cardX + px, cardH - 1));
-      }
-      rowTmp.deleteSprite();
+      strip.pushSprite(0, y, 0, 0, 320, h);
     }
-    cardSpr.drawRoundRect(0, 0, cardW, cardH, 10, F1_DANGER);
-
-    // Centered Red F1 Badge
-    int16_t bx = (cardW / 2) - 24;
-    int16_t by = 18;
-    cardSpr.fillRoundRect(bx, by, 48, 28, 5, 0xD800);
-    cardSpr.fillTriangle(bx + 6,  by + 22, bx + 12, by + 6,  bx + 11, by + 22, TFT_WHITE);
-    cardSpr.fillTriangle(bx + 12, by + 6,  bx + 15, by + 6,  bx + 11, by + 22, TFT_WHITE);
-    cardSpr.fillTriangle(bx + 12, by + 6,  bx + 32, by + 6,  bx + 29, by + 10, TFT_WHITE);
-    cardSpr.fillTriangle(bx + 12, by + 6,  bx + 29, by + 10, bx + 11, by + 10, TFT_WHITE);
-    cardSpr.fillTriangle(bx + 13, by + 22, bx + 16, by + 14, bx + 16, by + 22, TFT_WHITE);
-    cardSpr.fillTriangle(bx + 16, by + 14, bx + 29, by + 14, bx + 26, by + 17, TFT_WHITE);
-    cardSpr.fillTriangle(bx + 16, by + 14, bx + 26, by + 17, bx + 15, by + 17, TFT_WHITE);
-    cardSpr.fillTriangle(bx + 31, by + 22, bx + 36, by + 6,  bx + 41, by + 6,  TFT_WHITE);
-    cardSpr.fillTriangle(bx + 31, by + 22, bx + 41, by + 6,  bx + 36, by + 22, TFT_WHITE);
-
-    cardSpr.setFreeFont(nullptr);
-    cardSpr.setTextFont(2);
-    cardSpr.setTextSize(1);
-    cardSpr.setTextDatum(MC_DATUM);
-
-    cardSpr.setTextColor(TFT_WHITE);
-    cardSpr.drawString("FORMULA 1", cardW / 2, 60, 2);
-
-    cardSpr.setTextColor(TFT_GOLD);
-    cardSpr.drawString("WORLD CHAMPIONSHIP", cardW / 2, 78, 2);
-
-    cardSpr.setTextColor(F1_SUCCESS);
-    cardSpr.drawString("Syncing race schedule...", cardW / 2, 102, 2);
-
-    cardSpr.pushSprite(cardX, cardY);
-    cardSpr.deleteSprite();
+    strip.deleteSprite();
   }
+
+  tft.drawRoundRect(cardX, cardY, cardW, cardH, 10, F1_DANGER);
+
+  // 3. Centered Red F1 Badge
+  int16_t bx = (320 / 2) - 24;
+  int16_t by = cardY + 18;
+  tft.fillRoundRect(bx, by, 48, 28, 5, 0xD800);
+  tft.fillTriangle(bx + 6,  by + 22, bx + 12, by + 6,  bx + 11, by + 22, TFT_WHITE);
+  tft.fillTriangle(bx + 12, by + 6,  bx + 15, by + 6,  bx + 11, by + 22, TFT_WHITE);
+  tft.fillTriangle(bx + 12, by + 6,  bx + 32, by + 6,  bx + 29, by + 10, TFT_WHITE);
+  tft.fillTriangle(bx + 12, by + 6,  bx + 29, by + 10, bx + 11, by + 10, TFT_WHITE);
+  tft.fillTriangle(bx + 13, by + 22, bx + 16, by + 14, bx + 16, by + 22, TFT_WHITE);
+  tft.fillTriangle(bx + 16, by + 14, bx + 29, by + 14, bx + 26, by + 17, TFT_WHITE);
+  tft.fillTriangle(bx + 16, by + 14, bx + 26, by + 17, bx + 15, by + 17, TFT_WHITE);
+  tft.fillTriangle(bx + 31, by + 22, bx + 36, by + 6,  bx + 41, by + 6,  TFT_WHITE);
+  tft.fillTriangle(bx + 31, by + 22, bx + 41, by + 6,  bx + 36, by + 22, TFT_WHITE);
+
+  tft.setFreeFont(nullptr);
+  tft.setTextFont(2);
+  tft.setTextSize(1);
+  tft.setTextDatum(MC_DATUM);
+
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("FORMULA 1", 160, cardY + 60, 2);
+
+  tft.setTextColor(TFT_GOLD);
+  tft.drawString("WORLD CHAMPIONSHIP", 160, cardY + 78, 2);
+
+  tft.setTextDatum(TL_DATUM);
+  updateF1SplashProgress();
 }
+
 
 
 extern bool gSoundEnabled;

@@ -4336,6 +4336,7 @@ void loop()
   static bool blinkState = false;
   static unsigned long lastWifiCheckMs = 0;
   static unsigned long lastF1FetchMs = 0;
+  static unsigned long lastF1SplashTickMs = 0;
   static bool firstLoopInit = true;
   static bool lastF1ModeState = false;
 
@@ -4467,6 +4468,13 @@ void loop()
       else
         drawF1SplashScreen();
       lastRenderedSec = 0;
+    }
+
+    if (f1FetchInProgress && !gF1MainScreenDrawn && !inDimClockMode &&
+        (millis() - lastF1SplashTickMs >= 250UL))
+    {
+      lastF1SplashTickMs = millis();
+      updateF1SplashProgress();
     }
 
     extern bool hasF1CalendarLoaded();
