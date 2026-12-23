@@ -1,6 +1,6 @@
 # ESP32 Holiday & Formula 1 Countdown Display
 
-A dual-mode smart desk display built for the **AZ-Delivery ESP32 DevKit V4** and **2.8" AZ-Touch MOD** (`320×240` ILI9341 TFT + XPT2046 resistive touchscreen). Designed for zero-flicker sprite rendering, dual-core background networking, custom LittleFS photo backgrounds, and over-the-air (OTA) firmware updates.
+A dual-mode smart desk display built for the **AZ-Delivery ESP32 DevKit V4** and **2.8" AZ-Touch MOD** (`320×240` ILI9341 TFT + XPT2046 resistive touchscreen)—or any raw **ESP32 DevKitC** wired directly to a standard `2.8"` ILI9341 SPI TFT touch module. Designed for zero-flicker sprite rendering, dual-core background networking, custom LittleFS photo backgrounds, and over-the-air (OTA) firmware updates.
 
 ---
 
@@ -36,7 +36,10 @@ A dual-mode smart desk display built for the **AZ-Delivery ESP32 DevKit V4** and
 
 ---
 
-## Hardware Wiring (AZ-Touch MOD)
+## Hardware Wiring
+
+### Option A: AZ-Touch MOD Carrier Board (Plug-and-Play)
+When plugging an **ESP32 DevKit V4 / DevKitC** directly into the **AZ-Touch MOD** PCB, all connections are routed automatically:
 
 | Function | ESP32 GPIO | Notes |
 | :--- | :--- | :--- |
@@ -44,7 +47,28 @@ A dual-mode smart desk display built for the **AZ-Delivery ESP32 DevKit V4** and
 | TFT Control (`CS / DC / RST`) | `5 / 4 / 22` | ILI9341 `320×240` landscape (`rotation = 1`) |
 | Touch Controller (`XPT2046 CS / IRQ`) | `14 / 27` | 4-corner bilinear calibrated resistive touch |
 | Backlight PWM | `15` | Active-LOW (`0` = 100% brightness, `255` = off) at `5 kHz` |
-| Piezo Buzzer | `21` | Non-blocking `tone()` state-machine sequencer |
+| Piezo Buzzer | `21` | On-board AZ-Touch MOD piezo transducer |
+### Option B: Direct Wiring (Raw ESP32 DevKitC + Bare 2.8" ILI9341 SPI Touch Module)
+If you are wiring a **raw ESP32 DevKitC** directly to a standard red-PCB `2.8"` ILI9341 SPI TFT + XPT2046 touch display using DuPont jumper wires (without the AZ-Touch MOD carrier board), connect the **11 required pins** below. Notice that `SCK`, `MOSI`, and `MISO` are **shared (Y-spliced)** between the TFT header and the Touch header on the display PCB:
+
+| Display Pin | Connects To (ESP32 DevKitC) | Required? | Notes |
+| :--- | :--- | :--- | :--- |
+| `VCC` | `3V3` (or `5V` if on-board 3.3V regulator is present) | **Yes** | ESP32 logic is `3.3V`; most red ILI9341 boards have an `XC6206` 3.3V LDO on `VCC` |
+| `GND` | `GND` | **Yes** | Common ground |
+| `CS` (TFT) | `GPIO 5` | **Yes** | ILI9341 SPI Chip Select |
+| `RESET` | `GPIO 22` | **Yes** | ILI9341 Hardware Reset |
+| `DC / RS` | `GPIO 4` | **Yes** | ILI9341 Data / Command select |
+| `SDI (MOSI)` + `T_DIN` | `GPIO 23` *(shared)* | **Yes** | Wire both TFT `SDI` and Touch `T_DIN` to `GPIO 23` |
+| `SCK` + `T_CLK` | `GPIO 18` *(shared)* | **Yes** | Wire both TFT `SCK` and Touch `T_CLK` to `GPIO 18` |
+| `SDO (MISO)` + `T_DO` | `GPIO 19` *(shared)* | **Yes** | Wire both TFT `SDO` (needed for `/screen.bmp` capture) and Touch `T_DO` to `GPIO 19` |
+| `T_CS` | `GPIO 14` | **Yes** | XPT2046 Touch Chip Select |
+| `LED` (Backlight) | `GPIO 15` *(see polarity note)* | **Yes** | **Important**: Bare ILI9341 modules use **Active-HIGH** backlight (`HIGH` = ON), whereas AZ-Touch MOD uses an inverting transistor (**Active-LOW**). Change `-DTFT_BACKLIGHT_ON=HIGH` in `platformio.ini` and invert the `ledcWrite` duty cycle in `google-ai-main.cpp` (or tie `LED` directly to `3V3` for constant 100% brightness). |
+| `T_IRQ` | `GPIO 27` *(or leave unconnected)* | Optional | Firmware polls XPT2046 over SPI (`getTouchPixel`), so `T_IRQ` is optional |
+| Passive Piezo Buzzer | `GPIO 21` (+) & `GND` (-) | Optional | Firmware runs identically without a buzzer; `GPIO 21` simply toggles silently if nothing is wired |
+
+> **Tip for Direct-Wired Builds**: Run the 4-corner touch calibration on first boot (tap the screen when prompted during startup) so touch coordinates match your specific panel orientation.
+>
+> **Future Code Note**: A compile-time `#define` flag for Active-HIGH backlight polarity can be added so switching between AZ-Touch MOD and bare ILI9341 modules requires only a single build flag toggle in `platformio.ini`.
 ---
 
 ## Technical Architecture
@@ -85,11 +109,11 @@ Configured via `board_build.partitions = min_spiffs.csv` and compiled with `-Os`
 
 | Feature | Endpoint / Provider | Caching & Fallback Strategy |
 | :--- | :--- | :--- |
-| **F1 Calendars & Sessions** | `https://githubusercontent.com{year}.json` | Primary source for full session timestamps (`FP1`–`GP`); falls back to `api.jolpi.ca/ergast/f1/{year}.json` and built-in 2026/2027 seed rounds. |
+| **F1 Calendars & Sessions** | `raw.githubusercontent.com/sportstimes/f1/main/_db/f1/{year}.json` | Primary source for full session timestamps (`FP1`–`GP`); falls back to `api.jolpi.ca/ergast/f1/{year}.json` and built-in 2026/2027 seed rounds. |
 | **F1 Standings & Results** | `api.jolpi.ca/ergast/f1/` (`driverStandings`, `constructorStandings`, `results.json`) | Multi-round in-memory cache (`gF1ResultsCache`, up to 24 rounds) pre-populated on boot in paginated `100`-row streaming passes. |
-| **Weather & Marine** | `https://open-meteo.com` & `https://open-meteo.com` | Geocoded coordinates cached in NVS (`geocode` namespace); refreshed every 15 minutes (`WEATHER_INTERVAL_MS`). |
+| **Weather & Marine** | `api.open-meteo.com` & `marine-api.open-meteo.com` | Geocoded coordinates cached in NVS (`geocode` namespace); refreshed every 15 minutes (`WEATHER_INTERVAL_MS`). |
 | **ISS Orbital TLE** | `celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=TLE` | Propagated locally on-device in real time using analytical Keplerian/SGP4 perturbation math. |
-| **Cloud OTA Manifest** | `https://githubusercontent.com` | Checked on boot and via the Web Portal **Update** tab; streams `.bin` directly into `Update.begin()`. |
+| **Cloud OTA Manifest** | `raw.githubusercontent.com/lowenna/holiday/master/firmware/version.json` | Checked on boot and via the Web Portal **Update** tab; streams `.bin` directly into `Update.begin()`. |
 
 ### Web Portal HTTP Endpoints
 
