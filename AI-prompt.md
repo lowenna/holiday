@@ -2,7 +2,7 @@
 
 ## 1. Full Codebase (Read This Single URL First)
 Please fetch and read the complete project source bundle at this URL before answering:
-https://githubusercontent.com
+https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/ai_context.txt
 
 *(This file contains every active `.cpp`, `.h`, `.ini`, `.py`, and `.cmd` file in the repository, separated by `===== FILE: <path> =====` headers.)*
 
