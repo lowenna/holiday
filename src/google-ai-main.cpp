@@ -736,6 +736,77 @@ void setClockColorFromHex(const String &hexIn)
   gClockColorIsBright = (brightness > 140);
 }
 
+// ============================================================================
+// Custom & GitHub Background Image Storage (LittleFS + RAM JPEG Buffer)
+// ============================================================================
+char gBgSetting[48] = "builtin";
+uint8_t *gCustomBgBuf = nullptr;
+size_t gCustomBgLen = 0;
+
+void freeCustomBgBuffer()
+{
+  if (gCustomBgBuf != nullptr)
+  {
+    free(gCustomBgBuf);
+    gCustomBgBuf = nullptr;
+  }
+  gCustomBgLen = 0;
+}
+
+bool loadCustomBgFromFlash()
+{
+  freeCustomBgBuffer();
+
+  if (!LittleFS.begin(true))
+  {
+    Serial.println("[BG] LittleFS mount failed");
+    return false;
+  }
+
+  if (strcmp(gBgSetting, "builtin") == 0 || !LittleFS.exists("/bg.jpg"))
+  {
+    return false;
+  }
+
+  File f = LittleFS.open("/bg.jpg", "r");
+  if (!f)
+    return false;
+
+  size_t sz = f.size();
+  if (sz < 512 || sz > 65536)
+  {
+    Serial.printf("[BG] Invalid /bg.jpg size: %u\n", (unsigned)sz);
+    f.close();
+    return false;
+  }
+
+  uint8_t *buf = (uint8_t *)malloc(sz);
+  if (!buf)
+  {
+    Serial.println("[BG] Not enough heap for /bg.jpg");
+    f.close();
+    return false;
+  }
+
+  size_t readBytes = f.read(buf, sz);
+  f.close();
+
+  if (readBytes != sz || buf[0] != 0xFF || buf[1] != 0xD8)
+  {
+    free(buf);
+    Serial.println("[BG] Corrupt JPEG header in /bg.jpg");
+    return false;
+  }
+
+  gCustomBgBuf = buf;
+  gCustomBgLen = sz;
+  Serial.printf("[BG] Loaded custom /bg.jpg (%u bytes)\n", (unsigned)sz);
+  return true;
+}
+
+
+volatile bool gSettingsUpdatedRedraw = false;
+
 bool setupOTA()
 {
   bool mdnsOk = MDNS.begin(otaHostname);
@@ -1011,7 +1082,6 @@ bool setupOTA()
       return;
     }
 
-    gDimmerEnabled = otaServer.hasArg("dim");
     gIslandPlusOne = otaServer.hasArg("isl1h");
 
     String bgChoice = otaServer.arg("bg");
@@ -1031,34 +1101,32 @@ bool setupOTA()
     prefs.end();
 
     prefs.begin("display", false);
-    prefs.putBool("auto_dim", gDimmerEnabled);
     prefs.putString("bg_file", String(gBgSetting));
     prefs.putString("clk_col", String(gClockHex));
     prefs.end();
 
     if (bgChoice == "builtin")
     {
+      freeCustomBgBuffer();
       if (LittleFS.begin(true) && LittleFS.exists("/bg.jpg"))
       {
         LittleFS.remove("/bg.jpg");
       }
     }
-    else if (bgChoice != "custom")
+    else if (bgChoice == "custom")
     {
-      downloadPresetBgToFlash(bgChoice);
+      loadCustomBgFromFlash();
+    }
+    else
+    {
+      if (downloadPresetBgToFlash(bgChoice))
+      {
+        loadCustomBgFromFlash();
+      }
     }
 
-    String resp = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
-                  "<body style='font-family:-apple-system,sans-serif;background:#111;color:#4dd0e1;text-align:center;padding:48px 20px'>"
-                  "<h2>Settings Saved!</h2>"
-                  "<p style='color:#eee'>Rebooting device now...</p>"
-                  "<p id='cd' style='color:#aaa;font-size:14px'>Reloading page in 8 seconds...</p>"
-                  "<script>let s=8;setInterval(()=>{s--;if(s>0){document.getElementById('cd').textContent='Reloading page in '+s+' seconds...';}else{window.location.href='/';}},1000);</script>"
-                  "</body></html>";
-    otaServer.send(200, "text/html", resp);
-    delay(400);
-
-    writePreferences(hour, mins, day, month, year, where); });
+    writePreferences(hour, mins, day, month, year, where);
+    otaServer.send(200, "text/plain", "OK"); });
 
   otaServer.on("/update", HTTP_POST, []()
                {
@@ -1620,73 +1688,6 @@ void showSystemMonitorScreen()
   }
 }
 
-// ============================================================================
-// Custom & GitHub Background Image Storage (LittleFS + RAM JPEG Buffer)
-// ============================================================================
-char gBgSetting[48] = "builtin";
-uint8_t *gCustomBgBuf = nullptr;
-size_t gCustomBgLen = 0;
-
-void freeCustomBgBuffer()
-{
-  if (gCustomBgBuf != nullptr)
-  {
-    free(gCustomBgBuf);
-    gCustomBgBuf = nullptr;
-  }
-  gCustomBgLen = 0;
-}
-
-bool loadCustomBgFromFlash()
-{
-  freeCustomBgBuffer();
-
-  if (!LittleFS.begin(true))
-  {
-    Serial.println("[BG] LittleFS mount failed");
-    return false;
-  }
-
-  if (strcmp(gBgSetting, "builtin") == 0 || !LittleFS.exists("/bg.jpg"))
-  {
-    return false;
-  }
-
-  File f = LittleFS.open("/bg.jpg", "r");
-  if (!f)
-    return false;
-
-  size_t sz = f.size();
-  if (sz < 512 || sz > 65536)
-  {
-    Serial.printf("[BG] Invalid /bg.jpg size: %u\n", (unsigned)sz);
-    f.close();
-    return false;
-  }
-
-  uint8_t *buf = (uint8_t *)malloc(sz);
-  if (!buf)
-  {
-    Serial.println("[BG] Not enough heap for /bg.jpg");
-    f.close();
-    return false;
-  }
-
-  size_t readBytes = f.read(buf, sz);
-  f.close();
-
-  if (readBytes != sz || buf[0] != 0xFF || buf[1] != 0xD8)
-  {
-    free(buf);
-    Serial.println("[BG] Corrupt JPEG header in /bg.jpg");
-    return false;
-  }
-
-  gCustomBgBuf = buf;
-  gCustomBgLen = sz;
-  Serial.printf("[BG] Loaded custom /bg.jpg (%u bytes)\n", (unsigned)sz);
-  return true;
-}
 
 bool downloadPresetBgToFlash(const String &fileName)
 {
@@ -2169,18 +2170,20 @@ void writePreferences(String hour, String mins, String day,
 
   if (!isValidDateTime(h, m, d, mo, y))
   {
-    String err = "Bad date/time: " + hour + ":" + mins + " " + day + "/" + month + "/" + year;
-    showScreenError("INVALID INPUT", err.c_str(), true, 4000);
+    Serial.printf("[CFG] Invalid date/time: %s:%s %s/%s/%s\n",
+                  hour.c_str(), mins.c_str(), day.c_str(), month.c_str(), year.c_str());
     return;
   }
+
+  String destClean = (where.length() > 0) ? where : String("Holiday");
 
   if (!prefs.begin("holiday", false))
   {
-    showScreenError("STORAGE ERROR", "Failed to open NVS flash for saving!", true, 4000);
+    Serial.println("[CFG] Failed to open NVS namespace 'holiday'");
     return;
   }
 
-  prefs.putString("destination", where.length() > 0 ? where : "Holiday");
+  prefs.putString("destination", destClean);
   prefs.putString("year", year);
   prefs.putString("month", month);
   prefs.putString("day", day);
@@ -2189,6 +2192,30 @@ void writePreferences(String hour, String mins, String day,
   prefs.putBool("island_plus_one", gIslandPlusOne);
   prefs.end();
 
+  // Update active RAM configuration immediately
+  snprintf(gHour, sizeof(gHour), "%02d", h);
+  snprintf(gMins, sizeof(gMins), "%02d", m);
+  snprintf(gDay, sizeof(gDay), "%02d", d);
+  snprintf(gMonth, sizeof(gMonth), "%02d", mo);
+  snprintf(gYear, sizeof(gYear), "%04d", y);
+  strlcpy(gWhere, destClean.c_str(), sizeof(gWhere));
+
+  // Recompute target Unix timestamp (rawhol)
+  struct tm holtimeinfo = {};
+  holtimeinfo.tm_hour = h;
+  holtimeinfo.tm_min = m;
+  holtimeinfo.tm_mday = d;
+  holtimeinfo.tm_mon = mo - 1;
+  holtimeinfo.tm_year = y - 1900;
+  holtimeinfo.tm_isdst = -1;
+  time_t newRawHol = mktime(&holtimeinfo);
+  if (newRawHol != (time_t)-1)
+  {
+    rawhol = newRawHol;
+  }
+  holidayCelebrated = false;
+
+  // Clear cached geocoding so new Home/Destination coordinates & weather fetch immediately
   if (prefs.begin("geocode", false))
   {
     prefs.clear();
@@ -2199,37 +2226,14 @@ void writePreferences(String hour, String mins, String day,
   hasHomeCoords = false;
   weatherGeoFailed = false;
   homeGeoFailed = false;
+  hasDestUtcOffset = false;
+  weatherTempStr = "";
+  weatherCondStr = "";
+  lastWeatherFetchMs = millis();
+  startBackgroundWeatherFetch();
 
-  drawModernHeader("Settings Saved");
-
-  tft.fillRoundRect(12, 44, SCREEN_W - 24, 148, 8, UI_CARD);
-  tft.drawRoundRect(12, 44, SCREEN_W - 24, 148, 8, UI_SUCCESS_DK);
-
-  int16_t cx = SCREEN_W / 2;
-  int16_t cy = 76;
-  tft.fillCircle(cx, cy, 16, UI_SUCCESS_DK);
-  tft.drawCircle(cx, cy, 16, UI_SUCCESS);
-  tft.drawLine(cx - 7, cy, cx - 2, cy + 5, TFT_WHITE);
-  tft.drawLine(cx - 6, cy, cx - 2, cy + 4, TFT_WHITE);
-  tft.drawLine(cx - 2, cy + 5, cx + 8, cy - 6, TFT_WHITE);
-  tft.drawLine(cx - 2, cy + 4, cx + 8, cy - 7, TFT_WHITE);
-
-  tft.setFreeFont(nullptr);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(UI_SUCCESS, UI_CARD);
-  tft.drawString("Preferences Saved!", cx, 108, 2);
-
-  String destLabel = where.length() > 0 ? where : "Holiday";
-  String summary = destLabel + " - " + day + "/" + month + "/" + year + " " + hour + ":" + mins;
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString(summary, cx, 134, 2);
-
-  tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-  tft.drawString("Restarting device...", cx, 214, 2);
-  tft.setTextDatum(TL_DATUM);
-
-  delay(2000);
-  ESP.restart();
+  // Queue immediate screen redraw on Core 1 loop()
+  gSettingsUpdatedRedraw = true;
 }
 
 
@@ -4417,7 +4421,42 @@ void loop()
     triggerCloudOTAFromWeb(url);
   }
 
+  if (gSettingsUpdatedRedraw)
+  {
+    gSettingsUpdatedRedraw = false;
+    lastInteractionMillis = millis();
+    lastBacklightBoostMs = millis();
+    isClockModePillVisible = false;
+    isForecastPillVisible = false;
+    isWeatherPopupOpen = false;
+    inDimClockMode = false;
+
+    LcarsAudio::beepConfirm();
+    initSprites();
+
+    if (gF1ModeEnabled)
+    {
+      if (hasF1ScheduleLoaded())
+        drawF1MainStatic();
+      else
+        drawF1SplashScreen();
+    }
+    else
+    {
+      tft.fillScreen(TFT_BLACK);
+      displaySSIDAndWhen();
+      drawStaticBackgroundImage();
+      drawWhere(isArrived);
+      if (gWeatherEnabled)
+      {
+        drawWeatherBadge();
+      }
+    }
+    lastRenderedSec = 0;
+  }
+
   updateAutoBacklight(isArrived);
+
   // Background F1 schedule refresh when F1 Mode is enabled
   if (gF1ModeEnabled)
   {
@@ -4482,7 +4521,6 @@ void loop()
     }
   }
   lastF1ModeState = gF1ModeEnabled;
-
   // Non-blocking Core 0 weather fetch
   unsigned long wxInterval = (weatherTempStr.length() == 0 && !weatherGeoFailed) ? 120000UL : WEATHER_INTERVAL_MS;
   if (!weatherFetchInProgress && (millis() - lastWeatherFetchMs >= wxInterval))

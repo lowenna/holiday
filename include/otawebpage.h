@@ -178,15 +178,11 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         <input type="text" id="fHomeWhere" name="homewhere" maxlength="20" required>
       </div>
 
-      <div class="card">
-        <h2>Options</h2>
-        <label class="chk"><input type="checkbox" id="cDim" name="dim" value="1">Auto-Dim</label>
-      </div>
-
       <div class="card save-card">
-        <button type="submit" id="saveSettingsBtn" class="save-btn">Save &amp; Restart</button>
+        <button type="submit" id="saveSettingsBtn" class="save-btn">Save Settings</button>
         <div id="saveStatus" style="font-size:12px;color:#aaa;margin-top:6px;text-align:center;"></div>
       </div>
+
     </form>
   </div>
 
@@ -409,7 +405,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       const st = document.getElementById('saveStatus');
       btn.disabled = true;
 
-      if (document.getElementById('bgSelect').value !== 'builtin' && customJpegBlob) {
+      if (document.getElementById('bgSelect').value === 'custom' && customJpegBlob) {
         st.style.color = '#ffd54f';
         st.textContent = 'Uploading 320x240 background (' + (customJpegBlob.size / 1024).toFixed(1) + ' KB)...';
         try {
@@ -420,8 +416,30 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       }
 
       st.style.color = '#4dd0e1';
-      st.textContent = 'Saving settings...';
-      this.submit();
+      st.textContent = 'Applying settings...';
+
+      try {
+        const bodyParams = new URLSearchParams(new FormData(this));
+        const res = await fetch('/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: bodyParams.toString()
+        });
+        if (res.ok) {
+          st.style.color = '#69f0ae';
+          st.textContent = 'Settings applied to screen!';
+          customJpegBlob = null;
+        } else {
+          const errTxt = await res.text();
+          st.style.color = '#ff8a80';
+          st.textContent = errTxt || 'Failed to save settings.';
+        }
+      } catch (err) {
+        st.style.color = '#ff8a80';
+        st.textContent = 'Connection error while saving.';
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     drawDefaultPreviewBg();
@@ -572,7 +590,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('fDate').value = d.date || "";
             document.getElementById('fTime').value = d.time || "";
             document.getElementById('cIsl1h').checked = !!d.isl1h;
-            document.getElementById('cDim').checked = !!d.dim;
             applyClockPreviewColor(d.clkcol || "#06143a");
             loadBgManifest(d.bg || "builtin");
           }
