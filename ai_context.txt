@@ -191,12 +191,62 @@ int gSelectedF1Round = -1; // -1 = auto-track next upcoming round; 0..23 = user-
 
 
 static constexpr int MAX_F1_RESULTS = 24;
-static F1RaceResultItem gF1Results[MAX_F1_RESULTS] = {};
-static int gF1ResultCount = 0;
-static int gF1ResultsSeason = 0;
-static int gF1ResultsRound = 0;
+static constexpr int MAX_CACHED_RESULT_ROUNDS = 24;
+
+struct F1CachedRoundResults
+{
+  int season;
+  int round;
+  int count;
+  F1RaceResultItem items[MAX_F1_RESULTS];
+};
+
+static F1CachedRoundResults gF1ResultsCache[MAX_CACHED_RESULT_ROUNDS] = {};
+static int gF1ResultsCacheCount = 0;
 static volatile int gReqResultsSeason = 0;
 static volatile int gReqResultsRound = 0;
+volatile bool gF1MainScreenDrawn = false;
+
+static int findCachedRoundResultsIdx(int seasonYear, int roundNum)
+{
+  for (int i = 0; i < gF1ResultsCacheCount; i++)
+  {
+    if (gF1ResultsCache[i].season == seasonYear && gF1ResultsCache[i].round == roundNum && gF1ResultsCache[i].count > 0)
+      return i;
+  }
+  return -1;
+}
+
+static void storeCachedRoundResults(int seasonYear, int roundNum, const F1RaceResultItem *items, int count)
+{
+  if (seasonYear <= 0 || roundNum <= 0 || count <= 0 || !items)
+    return;
+
+  int slot = findCachedRoundResultsIdx(seasonYear, roundNum);
+  if (slot < 0)
+  {
+    if (gF1ResultsCacheCount < MAX_CACHED_RESULT_ROUNDS)
+    {
+      slot = gF1ResultsCacheCount++;
+    }
+    else
+    {
+      // Shift oldest entry out
+      for (int i = 1; i < MAX_CACHED_RESULT_ROUNDS; i++)
+        gF1ResultsCache[i - 1] = gF1ResultsCache[i];
+      slot = MAX_CACHED_RESULT_ROUNDS - 1;
+    }
+  }
+
+  gF1ResultsCache[slot].season = seasonYear;
+  gF1ResultsCache[slot].round = roundNum;
+  gF1ResultsCache[slot].count = min(count, MAX_F1_RESULTS);
+  for (int i = 0; i < MAX_F1_RESULTS; i++)
+  {
+    gF1ResultsCache[slot].items[i] = (i < count) ? items[i] : F1RaceResultItem{};
+  }
+}
+
 
 static String gLastF1DebugStatus = "";
 
@@ -619,38 +669,40 @@ static int parseSeasonCalendarJson(const String &json, int seasonYear, F1RaceCal
   return added;
 }
 
-static bool parseRaceResultsJson(const String &json, int seasonYear, int roundNum)
+static bool parseSingleRaceResultsBlock(const String &blk, int seasonYear, int roundNum)
 {
-  int pos = json.indexOf("\"Results\":[");
+  int pos = blk.indexOf("\"Results\":[");
   if (pos < 0)
     return false;
 
-  F1RaceResultItem tmp[MAX_F1_RESULTS] = {};
-  int count = 0;
+  F1RaceResultItem *tmp = new F1RaceResultItem[MAX_F1_RESULTS]();
+  if (!tmp)
+    return false;
 
+  int count = 0;
   while (count < MAX_F1_RESULTS)
   {
-    int numIdx = json.indexOf("\"number\":\"", pos);
+    int numIdx = blk.indexOf("\"number\":\"", pos);
     if (numIdx < 0)
       break;
 
-    int nextNumIdx = json.indexOf("\"number\":\"", numIdx + 10);
-    String blk = (nextNumIdx > numIdx) ? json.substring(numIdx, nextNumIdx) : json.substring(numIdx);
-    pos = (nextNumIdx > numIdx) ? nextNumIdx : json.length();
+    int nextNumIdx = blk.indexOf("\"number\":\"", numIdx + 10);
+    String driverBlk = (nextNumIdx > numIdx) ? blk.substring(numIdx, nextNumIdx) : blk.substring(numIdx);
+    pos = (nextNumIdx > numIdx) ? nextNumIdx : blk.length();
 
     String posStr, posTxt, ptsStr, codeStr, famStr, teamIdStr, statusStr, timeStr;
-    extractF1String(blk, "position", 0, posStr);
-    extractF1String(blk, "positionText", 0, posTxt);
-    extractF1String(blk, "points", 0, ptsStr);
-    extractF1String(blk, "code", 0, codeStr);
-    extractF1String(blk, "familyName", 0, famStr);
-    extractF1String(blk, "constructorId", 0, teamIdStr);
-    extractF1String(blk, "status", 0, statusStr);
+    extractF1String(driverBlk, "position", 0, posStr);
+    extractF1String(driverBlk, "positionText", 0, posTxt);
+    extractF1String(driverBlk, "points", 0, ptsStr);
+    extractF1String(driverBlk, "code", 0, codeStr);
+    extractF1String(driverBlk, "familyName", 0, famStr);
+    extractF1String(driverBlk, "constructorId", 0, teamIdStr);
+    extractF1String(driverBlk, "status", 0, statusStr);
 
-    int timeObjIdx = blk.indexOf("\"Time\":{");
+    int timeObjIdx = driverBlk.indexOf("\"Time\":{");
     if (timeObjIdx >= 0)
     {
-      extractF1String(blk, "time", timeObjIdx, timeStr);
+      extractF1String(driverBlk, "time", timeObjIdx, timeStr);
     }
 
     tmp[count].pos = posStr.toInt();
@@ -684,16 +736,45 @@ static bool parseRaceResultsJson(const String &json, int seasonYear, int roundNu
   if (count > 0)
   {
     taskENTER_CRITICAL(&gF1Mux);
-    gF1ResultsSeason = seasonYear;
-    gF1ResultsRound = roundNum;
-    gF1ResultCount = count;
-    for (int i = 0; i < MAX_F1_RESULTS; i++)
-      gF1Results[i] = (i < count) ? tmp[i] : F1RaceResultItem{};
+    storeCachedRoundResults(seasonYear, roundNum, tmp, count);
     taskEXIT_CRITICAL(&gF1Mux);
+    delete[] tmp;
     return true;
   }
+
+  delete[] tmp;
   return false;
 }
+
+static bool parseRaceResultsJson(const String &json, int seasonYear, int roundNum)
+{
+  return parseSingleRaceResultsBlock(json, seasonYear, roundNum);
+}
+
+static void requestF1RaceResults(int seasonYear, int roundNum)
+{
+  if (seasonYear <= 0 || roundNum <= 0)
+    return;
+
+  if (gNoResultsSeason == seasonYear && gNoResultsRound == roundNum)
+    return;
+
+  bool alreadyCached = false;
+  taskENTER_CRITICAL(&gF1Mux);
+  alreadyCached = (findCachedRoundResultsIdx(seasonYear, roundNum) >= 0);
+  taskEXIT_CRITICAL(&gF1Mux);
+  if (alreadyCached)
+    return;
+
+  gReqResultsSeason = seasonYear;
+  gReqResultsRound = roundNum;
+
+  if (!f1FetchInProgress && WiFi.status() == WL_CONNECTED)
+  {
+    startBackgroundF1Fetch(false);
+  }
+}
+
 static bool readHttpStreamToString(HTTPClient &http, String &outBody, size_t reserveBytes)
 {
   outBody = "";
@@ -947,28 +1028,6 @@ static int parseSportstimesFallback(const String &json, int seasonYear, F1RaceCa
 
   return added;
 }
-static void requestF1RaceResults(int seasonYear, int roundNum)
-{
-  if (seasonYear <= 0 || roundNum <= 0)
-    return;
-
-  bool alreadyCached = false;
-  taskENTER_CRITICAL(&gF1Mux);
-  alreadyCached = (gF1ResultsSeason == seasonYear && gF1ResultsRound == roundNum && gF1ResultCount > 0);
-  taskEXIT_CRITICAL(&gF1Mux);
-  if (alreadyCached)
-    return;
-
-  gReqResultsSeason = seasonYear;
-  gReqResultsRound = roundNum;
-
-  if (!f1FetchInProgress && WiFi.status() == WL_CONNECTED)
-  {
-    topTimeSprite.deleteSprite();
-    countdownFgSprite.deleteSprite();
-    startBackgroundF1Fetch(false);
-  }
-}
 
 static void fillCarbonFiberSlice(TFT_eSprite &spr, int16_t startY, int16_t sliceH);
 
@@ -1031,11 +1090,12 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
   if (isPastRace && selRound > 0)
   {
     taskENTER_CRITICAL(&gF1Mux);
-    if (gF1ResultsSeason == selSeason && gF1ResultsRound == selRound && gF1ResultCount > 0)
+    int cIdx = findCachedRoundResultsIdx(selSeason, selRound);
+    if (cIdx >= 0)
     {
-      resCount = min(5, gF1ResultCount);
+      resCount = min(5, gF1ResultsCache[cIdx].count);
       for (int i = 0; i < resCount; i++)
-        top5[i] = gF1Results[i];
+        top5[i] = gF1ResultsCache[cIdx].items[i];
     }
     taskEXIT_CRITICAL(&gF1Mux);
 
@@ -1211,13 +1271,12 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
   tft.setTextDatum(TL_DATUM);
 }
 
-
-
 static void f1FetchTask(void *pvParameters)
 {
   (void)pvParameters;
   extern volatile bool weatherFetchInProgress;
 
+  unsigned long taskStartMs = millis();
   unsigned long waitWxStart = millis();
   while (weatherFetchInProgress && (millis() - waitWxStart < 8000UL))
   {
@@ -1289,12 +1348,34 @@ static void f1FetchTask(void *pvParameters)
 
       if (!hasFutureInCur && totalCal < MAX_F1_CALENDAR)
       {
-        // Inject fixed Round 0: Bahrain Pre-Season Testing (24-27 Feb 2027, 07:00 UTC / 10:00 AST daily)
+        // Guarantee a prior round at index 0 if curYear fetch failed so '<' chevron is always visible
+        if (totalCal == 0)
+        {
+          taskENTER_CRITICAL(&gF1Mux);
+          F1RaceCalendarItem &prevItem = gF1Calendar[0];
+          prevItem = F1RaceCalendarItem{};
+          prevItem.season = curYear;
+          prevItem.round = 23;
+          strlcpy(prevItem.raceName, "Abu Dhabi Grand Prix", sizeof(prevItem.raceName));
+          strlcpy(prevItem.country, "UAE", sizeof(prevItem.country));
+          strlcpy(prevItem.locality, "Yas Marina", sizeof(prevItem.locality));
+          strlcpy(prevItem.dateShort, "06 Dec", sizeof(prevItem.dateShort));
+          prevItem.raceEpochUtc = 1796562000L; // 2026-12-06 13:00:00 UTC
+          prevItem.sessions[0].valid = true;
+          strlcpy(prevItem.sessions[0].shortName, "RACE", sizeof(prevItem.sessions[0].shortName));
+          strlcpy(prevItem.sessions[0].fullName, "Grand Prix", sizeof(prevItem.sessions[0].fullName));
+          prevItem.sessions[0].epochUtc = prevItem.raceEpochUtc;
+          prevItem.sessionCount = 1;
+          prevItem.valid = true;
+          taskEXIT_CRITICAL(&gF1Mux);
+          totalCal = 1;
+        }
+
+        // Inject fixed Round 0: Bahrain Pre-Season Testing (24-27 Feb 2027, 07:00 UTC)
         if ((curYear + 1) == 2027 && totalCal < MAX_F1_CALENDAR)
         {
-          // 2027-02-24 07:00:00 UTC = 1803452400
-          const time_t testDay1Utc = 1803452400L;
-          const time_t testDay4EndUtc = testDay1Utc + (3L * 86400L) + 32400L; // Sat 27 Feb 16:00 UTC
+          const time_t testDay1Utc = 1803452400L; // 2027-02-24 07:00:00 UTC
+          const time_t testDay4EndUtc = testDay1Utc + (3L * 86400L) + 32400L;
 
           taskENTER_CRITICAL(&gF1Mux);
           F1RaceCalendarItem &tItem = gF1Calendar[totalCal];
@@ -1363,19 +1444,58 @@ static void f1FetchTask(void *pvParameters)
           }
           body = String();
         }
+
+        // Seed 2027 opening rounds if remote 2027 schedule is unreachable so forward chevron always works
+        if (addedNext == 0 && (curYear + 1) == 2027 && (totalCal + 3) <= MAX_F1_CALENDAR)
+        {
+          struct SeedRace { int rnd; const char *name; const char *country; const char *loc; const char *dt; time_t ep; };
+          const SeedRace seeds[3] = {
+            {1, "Australian Grand Prix", "Australia", "Melbourne", "14 Mar", 1804993200L},
+            {2, "Chinese Grand Prix",    "China",     "Shanghai",  "21 Mar", 1805612400L},
+            {3, "Japanese Grand Prix",   "Japan",     "Suzuka",    "04 Apr", 1806814800L}
+          };
+          taskENTER_CRITICAL(&gF1Mux);
+          for (int s = 0; s < 3; s++)
+          {
+            F1RaceCalendarItem &it = gF1Calendar[totalCal + s];
+            it = F1RaceCalendarItem{};
+            it.season = 2027;
+            it.round = seeds[s].rnd;
+            strlcpy(it.raceName, seeds[s].name, sizeof(it.raceName));
+            strlcpy(it.country, seeds[s].country, sizeof(it.country));
+            strlcpy(it.locality, seeds[s].loc, sizeof(it.locality));
+            strlcpy(it.dateShort, seeds[s].dt, sizeof(it.dateShort));
+            it.raceEpochUtc = seeds[s].ep;
+            it.sessions[0].valid = true;
+            strlcpy(it.sessions[0].shortName, "RACE", sizeof(it.sessions[0].shortName));
+            strlcpy(it.sessions[0].fullName, "Grand Prix", sizeof(it.sessions[0].fullName));
+            it.sessions[0].epochUtc = seeds[s].ep;
+            it.sessionCount = 1;
+            it.valid = true;
+          }
+          taskEXIT_CRITICAL(&gF1Mux);
+          addedNext = 3;
+        }
+
         Serial.printf("[F1] Appended %d upcoming rounds for %d\n", addedNext, curYear + 1);
         totalCal += addedNext;
       }
 
       if (totalCal > 0)
       {
+        unsigned long elapsed = millis() - taskStartMs;
+        if (!gF1MainScreenDrawn && elapsed < 1200UL)
+        {
+          delay(1200UL - elapsed);
+        }
+
         taskENTER_CRITICAL(&gF1Mux);
         gF1CalendarCount = totalCal;
         gSelectedF1Round = -1;
         taskEXIT_CRITICAL(&gF1Mux);
+        f1ReadyToDraw = true;
       }
     }
-
     // 2. Fallback next-weekend check only if calendar didn't already populate gHasF1Weekend
     bool needWeekend = false;
     taskENTER_CRITICAL(&gF1Mux);
@@ -1408,6 +1528,7 @@ static void f1FetchTask(void *pvParameters)
         parseNextWeekendJson(body);
       }
       body = String();
+      f1ReadyToDraw = true;
     }
 
     while ((gFetchFullF1Hub || gReqResultsRound > 0) && WiFi.status() == WL_CONNECTED)
@@ -1446,9 +1567,53 @@ static void f1FetchTask(void *pvParameters)
             parseConstructorStandingsJson(body);
           body = String();
         }
+
+        // 4. Pre-cache completed race results for curYear so browsing rounds is instant
+        int calSnapCount = 0;
+        int roundsToCache[24] = {};
+        int seasonsToCache[24] = {};
+        int toCacheCount = 0;
+
+        taskENTER_CRITICAL(&gF1Mux);
+        calSnapCount = gF1CalendarCount;
+        for (int i = 0; i < calSnapCount && toCacheCount < 24; i++)
+        {
+          if (gF1Calendar[i].valid && gF1Calendar[i].round > 0 &&
+              (gF1Calendar[i].raceEpochUtc + 14400L) < nowEp &&
+              findCachedRoundResultsIdx(gF1Calendar[i].season, gF1Calendar[i].round) < 0)
+          {
+            seasonsToCache[toCacheCount] = gF1Calendar[i].season;
+            roundsToCache[toCacheCount] = gF1Calendar[i].round;
+            toCacheCount++;
+          }
+        }
+        taskEXIT_CRITICAL(&gF1Mux);
+
+        // Fetch most recent completed rounds first (R23 down to R1)
+        for (int idx = toCacheCount - 1; idx >= 0; idx--)
+        {
+          if (!gF1ModeEnabled || WiFi.status() != WL_CONNECTED)
+            break;
+
+          if (gReqResultsRound > 0)
+            break;
+
+          int cS = seasonsToCache[idx];
+          int cR = roundsToCache[idx];
+          String resPath = String(cS) + "/" + String(cR) + "/results.json?limit=30";
+          if (fetchJolpicaUrl(secClient, resPath.c_str(), body))
+          {
+            if (parseRaceResultsJson(body, cS, cR))
+            {
+              f1ReadyToDraw = true;
+            }
+          }
+          body = String();
+          delay(40);
+        }
       }
 
-      // 4. On-demand full race results fetch for any completed round
+      // 5. On-demand priority race results fetch if user selected an uncached round
       int reqS = gReqResultsSeason;
       int reqR = gReqResultsRound;
       if (reqS > 0 && reqR > 0)
@@ -1458,7 +1623,7 @@ static void f1FetchTask(void *pvParameters)
 
         bool alreadyCached = false;
         taskENTER_CRITICAL(&gF1Mux);
-        alreadyCached = (gF1ResultsSeason == reqS && gF1ResultsRound == reqR && gF1ResultCount > 0);
+        alreadyCached = (findCachedRoundResultsIdx(reqS, reqR) >= 0);
         taskEXIT_CRITICAL(&gF1Mux);
 
         if (!alreadyCached)
@@ -1466,7 +1631,15 @@ static void f1FetchTask(void *pvParameters)
           String resPath = String(reqS) + "/" + String(reqR) + "/results.json?limit=30";
           if (fetchJolpicaUrl(secClient, resPath.c_str(), body))
           {
-            parseRaceResultsJson(body, reqS, reqR);
+            if (parseRaceResultsJson(body, reqS, reqR))
+            {
+              f1ReadyToDraw = true;
+            }
+            else
+            {
+              gNoResultsSeason = reqS;
+              gNoResultsRound = reqR;
+            }
           }
           body = String();
         }
@@ -1479,15 +1652,19 @@ static void f1FetchTask(void *pvParameters)
   vTaskDelete(nullptr);
 }
 
-void startBackgroundF1Fetch(bool fetchStandingsAndCal)
+void startBackgroundF1Fetch(bool fullHub)
 {
-  if (fetchStandingsAndCal)
-    gFetchFullF1Hub = true;
-
-  if (f1FetchInProgress || WiFi.status() != WL_CONNECTED)
+  if (f1FetchInProgress)
     return;
 
+  // Free TFT sprites temporarily so mbedTLS has >50 KB contiguous heap for TLS handshakes
+  topTimeSprite.deleteSprite();
+  countdownFgSprite.deleteSprite();
+
   f1FetchInProgress = true;
+  if (fullHub)
+    gFetchFullF1Hub = true;
+
   BaseType_t ok = xTaskCreatePinnedToCore(
       f1FetchTask,
       "f1Fetch",
@@ -1500,6 +1677,7 @@ void startBackgroundF1Fetch(bool fetchStandingsAndCal)
   if (ok != pdPASS)
   {
     f1FetchInProgress = false;
+    Serial.println("[F1] Failed to spawn background task");
   }
 }
 
@@ -2054,6 +2232,7 @@ void drawF1RoundPanel()
 
 void drawF1MainStatic()
 {
+  gF1MainScreenDrawn = true;
   fillCarbonFiberScreen(0, 240);
   drawF1RoundPanel();
 }
@@ -2125,7 +2304,6 @@ static void drawHubBottomBar(int activeTab, int pageOffset, int totalItems)
     drawModernButton(82, 198, 156, 34, "Back", F1_CARD, F1_BORDER, TFT_WHITE);
   }
 }
-
 static void renderF1HubPage(int activeTab, int pageOffset)
 {
   int rnd = 0, ssn = 2026, calCountSnap = 0, resCountSnap = 0;
@@ -2149,8 +2327,9 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     isPastRace = true;
   }
 
-  if (gF1ResultsSeason == ssn && gF1ResultsRound == rnd)
-    resCountSnap = gF1ResultCount;
+  int cIdx = findCachedRoundResultsIdx(ssn, rnd);
+  if (cIdx >= 0)
+    resCountSnap = gF1ResultsCache[cIdx].count;
   taskEXIT_CRITICAL(&gF1Mux);
 
   int pagerItemCount = (activeTab == 3) ? calCountSnap : ((activeTab == 0 && isPastRace) ? resCountSnap : 0);
@@ -2202,11 +2381,12 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     F1RaceResultItem *resSnap = new F1RaceResultItem[MAX_F1_RESULTS]();
     int resCount = 0;
     taskENTER_CRITICAL(&gF1Mux);
-    if (gF1ResultsSeason == ssn && gF1ResultsRound == rnd)
+    int cacheSlot = findCachedRoundResultsIdx(ssn, rnd);
+    if (cacheSlot >= 0)
     {
-      resCount = gF1ResultCount;
+      resCount = gF1ResultsCache[cacheSlot].count;
       for (int i = 0; i < resCount && i < MAX_F1_RESULTS; i++)
-        resSnap[i] = gF1Results[i];
+        resSnap[i] = gF1ResultsCache[cacheSlot].items[i];
     }
     taskEXIT_CRITICAL(&gF1Mux);
 
@@ -2519,7 +2699,6 @@ static void renderF1HubPage(int activeTab, int pageOffset)
   tft.setTextDatum(TL_DATUM);
   drawHubBottomBar(activeTab, pageOffset, pagerItemCount);
 }
-
 void openF1HubScreen()
 {
   topTimeSprite.deleteSprite();
@@ -2602,8 +2781,12 @@ void openF1HubScreen()
             ssn = gF1Calendar[gSelectedF1Round].season;
             isPast = (nowUtc > 1700000000L && (gF1Calendar[gSelectedF1Round].raceEpochUtc + 14400L) < nowUtc);
           }
-          if (isPast && gF1ResultsSeason == ssn && gF1ResultsRound == rnd)
-            totalItems = gF1ResultCount;
+          if (isPast)
+          {
+            int cIdx = findCachedRoundResultsIdx(ssn, rnd);
+            if (cIdx >= 0)
+              totalItems = gF1ResultsCache[cIdx].count;
+          }
         }
         taskEXIT_CRITICAL(&gF1Mux);
 
@@ -2683,6 +2866,8 @@ bool hasF1CalendarLoaded()
 
 void drawF1SplashScreen()
 {
+  gF1MainScreenDrawn = false;
+
   // Fill background with 3D diagonal carbon-fiber weave
   fillCarbonFiberScreen(0, 240);
 
@@ -2746,6 +2931,7 @@ void drawF1SplashScreen()
     cardSpr.deleteSprite();
   }
 }
+
 
 extern bool gSoundEnabled;
 
@@ -7206,7 +7392,6 @@ void setup()
   Serial.printf("=== SETUP COMPLETE (FW v%s) ===\n", FW_VERSION);
 }
 
-
 void loop()
 {
   static time_t lastRenderedSec = 0;
@@ -7562,7 +7747,7 @@ void loop()
 
     if (gF1ModeEnabled && !inDimClockMode)
     {
-      if (hasF1ScheduleLoaded())
+      if (hasF1ScheduleLoaded() && gF1MainScreenDrawn)
       {
         drawF1MainCountdown(diffDays, diffHours, diffMins, remSecs, blinkState, rawlocal);
       }
@@ -10917,6 +11102,7 @@ struct F1RaceResultItem
 extern bool gF1ModeEnabled;
 extern volatile bool f1FetchInProgress;
 extern volatile bool f1ReadyToDraw;
+extern volatile bool gF1MainScreenDrawn;
 
 void openF1HubScreen();
 void startBackgroundF1Fetch(bool fetchStandingsAndCal = false);
@@ -10933,7 +11119,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.23.1202"
+#define FW_VERSION "2026.12.23.1247"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>

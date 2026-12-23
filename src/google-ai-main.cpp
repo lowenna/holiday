@@ -4330,7 +4330,6 @@ void setup()
   Serial.printf("=== SETUP COMPLETE (FW v%s) ===\n", FW_VERSION);
 }
 
-
 void loop()
 {
   static time_t lastRenderedSec = 0;
@@ -4686,7 +4685,7 @@ void loop()
 
     if (gF1ModeEnabled && !inDimClockMode)
     {
-      if (hasF1ScheduleLoaded())
+      if (hasF1ScheduleLoaded() && gF1MainScreenDrawn)
       {
         drawF1MainCountdown(diffDays, diffHours, diffMins, remSecs, blinkState, rawlocal);
       }

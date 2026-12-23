@@ -62,6 +62,7 @@ struct F1RaceResultItem
 extern bool gF1ModeEnabled;
 extern volatile bool f1FetchInProgress;
 extern volatile bool f1ReadyToDraw;
+extern volatile bool gF1MainScreenDrawn;
 
 void openF1HubScreen();
 void startBackgroundF1Fetch(bool fetchStandingsAndCal = false);
