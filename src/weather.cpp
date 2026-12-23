@@ -320,6 +320,7 @@ void drawMiniWeatherIcon(TFT_eSprite &spr, int cx, int cy, int code, bool isDay)
         spr.drawLine(cx + 2, cy + 7, cx, cy + 9, TFT_YELLOW);
     }
 }
+
 void drawHourlyForecastBar()
 {
     if (!gWeatherEnabled)
@@ -335,7 +336,7 @@ void drawHourlyForecastBar()
     else if (forecastViewMode == 2)
         startIndex = 16;
 
-    const uint8_t cardBgAlpha = 135;
+    const uint8_t cardBgAlpha = 145;
     const uint8_t detailAlpha = 225;
 
     const int16_t slotW = 38;
@@ -349,7 +350,7 @@ void drawHourlyForecastBar()
         return;
     }
 
-    // Tiny single-card 8-bit mask (38 x 51 = 1,938 bytes instead of 19,520 bytes!)
+    // Tiny single-card 8-bit mask (38 x 51 = 1,938 bytes)
     TFT_eSprite cardMask(&tft);
     cardMask.setColorDepth(8);
     if (cardMask.createSprite(slotW, boxH) == nullptr)
@@ -457,8 +458,10 @@ void drawHourlyForecastBar()
                     if (fgPix != TFT_BLACK)
                     {
                         uint16_t bgPix = countdownFgSprite.readPixel(sx + x, y);
-                        uint8_t alpha = (fgPix <= 0x001F) ? cardBgAlpha : detailAlpha;
-                        countdownFgSprite.drawPixel(sx + x, y, tft.alphaBlend(alpha, fgPix, bgPix));
+                        bool isCardFill = (fgPix <= 0x001F);
+                        uint16_t blendSrc = isCardFill ? 0x0008 : fgPix;
+                        uint8_t alpha = isCardFill ? cardBgAlpha : detailAlpha;
+                        countdownFgSprite.drawPixel(sx + x, y, tft.alphaBlend(alpha, blendSrc, bgPix));
                     }
                 }
             }
@@ -480,7 +483,7 @@ void drawHourlyForecastBar()
                 }
                 else
                 {
-                    countdownFgSprite.fillCircle(dx, localDotY, 3, TFT_NAVY);
+                    countdownFgSprite.fillCircle(dx, localDotY, 3, 0x0008);
                     countdownFgSprite.drawCircle(dx, localDotY, 3, TFT_LIGHTGREY);
                 }
             }
@@ -491,6 +494,7 @@ void drawHourlyForecastBar()
 
     cardMask.deleteSprite();
 }
+
 void drawWeatherDetailPopup()
 {
     // Shared Dark-Slate UI Palette

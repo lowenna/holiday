@@ -21,6 +21,7 @@
 #include "planets.h"
 #include "maldives.h" // Hexdump of 320x240 JPG background
 #include "NotoSansBold36.h"
+#include "NotoSansBold48Digits.h"
 #include "fw_version.h"
 #include "ota_updater.h"
 #include <qrcode.h>
@@ -1404,18 +1405,9 @@ void displayCurrentTimeSprite(time_t rawLocal)
   topTimeSprite.setTextDatum(ML_DATUM);
 
   // Helper: full 8-direction dark halo + bright foreground text
-  auto drawOutlinedText = [&](const String &txt, int16_t tx, int16_t ty, uint16_t fgCol) {
-    topTimeSprite.setTextColor(TFT_BLACK);
-    for (int8_t dy = -1; dy <= 1; dy++)
-    {
-      for (int8_t dx = -1; dx <= 1; dx++)
-      {
-        if (dx != 0 || dy != 0)
-        {
-          topTimeSprite.drawString(txt, tx + dx, ty + dy, 2);
-        }
-      }
-    }
+    auto drawOutlinedText = [&](const String &txt, int16_t tx, int16_t ty, uint16_t fgCol) {
+    topTimeSprite.setTextColor(0x0008);
+    topTimeSprite.drawString(txt, tx + 1, ty + 1, 2);
     topTimeSprite.setTextColor(fgCol);
     topTimeSprite.drawString(txt, tx, ty, 2);
   };
@@ -1899,6 +1891,9 @@ void drawWhere(bool isArrived)
 
       fillSpriteWithMaldivesSlice(countdownFgSprite, boxY + yOff, curH);
 
+      // Sample sky pixel near center so anti-aliased edges blend smoothly without a black fringe
+      uint16_t aaBg = countdownFgSprite.readPixel(SCREEN_W / 2, curH / 2);
+
       if (useSmooth)
         countdownFgSprite.loadFont(NotoSansBold36);
       else
@@ -1911,11 +1906,14 @@ void drawWhere(bool isArrived)
       int16_t cx = SCREEN_W / 2;
       int16_t cy = (boxH / 2) + 1 - yOff;
 
-      countdownFgSprite.setTextColor(0x0008, TFT_BLACK);
+      // Soft drop-shadow blended against actual sky color
+      uint16_t shCol = tft.alphaBlend(175, 0x0008, aaBg);
+      countdownFgSprite.setTextColor(shCol, aaBg);
       countdownFgSprite.drawString(labelText, cx + 2, cy + 2);
-      countdownFgSprite.drawString(labelText, cx + 1, cy + 1);
 
-      countdownFgSprite.setTextColor(gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE), TFT_BLACK);
+      // Clean white/gold foreground anti-aliased against sky
+      uint16_t fgCol = gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE);
+      countdownFgSprite.setTextColor(fgCol, shCol);
       countdownFgSprite.drawString(labelText, cx, cy);
 
       if (useSmooth)
@@ -3487,14 +3485,15 @@ void openInAppSetup()
     }
   }
 }
+
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
 {
   if (gF1ModeEnabled && !inDimClockMode)
     return;
 
-  const int16_t boxY = 166;
-  const int16_t boxH = COUNTDOWN_H; // 48px
-  const int16_t halfH = boxH / 2;   // 24px per strip
+  const int16_t boxY = 164;
+  const int16_t boxH = 52;        // 52px total height (26px per strip — fits inside 32px sprite)
+  const int16_t halfH = boxH / 2; // 26px per strip
 
   if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
   {
@@ -3510,21 +3509,16 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     activeMode = 1;
   }
 
-  char mainStr[20];
   uint16_t mainCol = inDimClockMode ? TFT_WHITE : gClockColor565;
-  uint16_t shadowCol = (inDimClockMode || gClockColorIsBright) ? TFT_BLACK : TFT_WHITE;
+  uint16_t shadowCol = (inDimClockMode || gClockColorIsBright) ? 0x0008 : TFT_WHITE;
 
+  char mainStr[20];
   if (activeMode == 0)
   {
-    char sep = showColon ? ':' : ' ';
     if (days > 0)
-    {
-      snprintf(mainStr, sizeof(mainStr), "%d.%02d%c%02d%c%02d", days, hours, sep, mins, sep, secs);
-    }
+      snprintf(mainStr, sizeof(mainStr), "%d.%02d:%02d:%02d", constrain(days, 0, 999), hours, mins, secs);
     else
-    {
-      snprintf(mainStr, sizeof(mainStr), "%02d%c%02d%c%02d", hours, sep, mins, sep, secs);
-    }
+      snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", hours, mins, secs);
   }
   else
   {
@@ -3539,40 +3533,72 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     {
       localtime_r(&rawLocal, &dispTm);
     }
-    char sep = showColon ? ':' : ' ';
-    snprintf(mainStr, sizeof(mainStr), "%02d%c%02d%c%02d", dispTm.tm_hour, sep, dispTm.tm_min, sep, dispTm.tm_sec);
+    snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", dispTm.tm_hour, dispTm.tm_min, dispTm.tm_sec);
   }
+
+  int len = strlen(mainStr);
+  bool compact = (len >= 11); // e.g., "107.16:36:32" (12 chars)
+  const int16_t digitW = compact ? 25 : 28;
+  const int16_t sepW   = compact ? 11 : 13;
+
+  int16_t totalW = 0;
+  for (int i = 0; i < len; i++)
+  {
+    bool isSep = (mainStr[i] == ':' || mainStr[i] == '.');
+    totalW += isSep ? sepW : digitW;
+  }
+  const int16_t startX = (SCREEN_W - totalW) / 2;
 
   for (int half = 0; half < 2; half++)
   {
     int16_t yOff = half * halfH;
 
     if (inDimClockMode)
-    {
       countdownFgSprite.fillSprite(TFT_BLACK);
-    }
     else
-    {
       fillSpriteWithMaldivesSlice(countdownFgSprite, boxY + yOff, halfH);
-    }
 
-    countdownFgSprite.setFreeFont(nullptr);
-    countdownFgSprite.setTextDatum(TC_DATUM);
+    uint16_t aaBg = inDimClockMode ? TFT_BLACK : countdownFgSprite.readPixel(SCREEN_W / 2, halfH / 2);
+    uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg);
+    uint16_t dimColonCol = tft.alphaBlend(110, mainCol, aaBg);
+
+    countdownFgSprite.loadFont(NotoSansBold48Digits);
+    countdownFgSprite.setTextDatum(MC_DATUM);
+
+    int16_t cy = (boxH / 2) + 1 - yOff;
+
+    auto drawTabularPass = [&](int16_t dx, int16_t dy, uint16_t fg, uint16_t bg, bool isMainPass) {
+      int16_t cx = startX;
+      char chStr[2] = {0, 0};
+      for (int i = 0; i < len; i++)
+      {
+        char ch = mainStr[i];
+        bool isSep = (ch == ':' || ch == '.');
+        int16_t cellW = isSep ? sepW : digitW;
+        uint16_t glyphCol = (isMainPass && ch == ':' && !showColon) ? dimColonCol : fg;
+        countdownFgSprite.setTextColor(glyphCol, bg);
+        chStr[0] = ch;
+        countdownFgSprite.drawString(chStr, cx + (cellW / 2) + dx, cy + dy);
+        cx += cellW;
+      }
+    };
 
     if (!inDimClockMode)
     {
-      countdownFgSprite.setTextColor(shadowCol);
-      countdownFgSprite.drawString(mainStr, (SCREEN_W / 2) + 1, 1 - yOff, 7);
+      drawTabularPass(2, 2, shCol, aaBg, false);
+      drawTabularPass(0, 0, mainCol, shCol, true);
+    }
+    else
+    {
+      drawTabularPass(0, 0, mainCol, TFT_BLACK, true);
     }
 
-    countdownFgSprite.setTextColor(mainCol);
-    countdownFgSprite.drawString(mainStr, SCREEN_W / 2, -yOff, 7);
+    countdownFgSprite.unloadFont();
     countdownFgSprite.setTextDatum(TL_DATUM);
 
     countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, SCREEN_W, halfH);
   }
 }
-
 
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)
 time_t utcTmToEpoch(const struct tm &t)
