@@ -212,6 +212,8 @@ void showScreenError(const char *title, const char *detail, bool fullScreen = tr
 
 // Forward declarations for functions defined later in this file
 extern char gBgSetting[48];
+extern uint8_t *gCustomBgBuf;
+extern size_t gCustomBgLen;
 bool loadCustomBgFromFlash();
 bool downloadPresetBgToFlash(const String &fileName);
 bool isValidDateTime(int hour, int mins, int day, int month, int year);
@@ -222,7 +224,6 @@ void drawWhere(bool isArrived);
 void drawOtaProgressScreen(const char *statusText, int percent);
 void drawModernHeader(const char *title, const char *badgeText = nullptr);
 void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH);
-
 
 void handleOTAUpload()
 {
@@ -711,6 +712,30 @@ void handleScreenBmp()
   gScreenCaptureBusy = false;
 }
 
+char gClockHex[8] = "#06143a";
+uint16_t gClockColor565 = TFT_NAVY;
+bool gClockColorIsBright = false;
+
+void setClockColorFromHex(const String &hexIn)
+{
+  String h = hexIn;
+  h.trim();
+  if (!h.startsWith("#") || h.length() != 7)
+  {
+    h = "#06143a";
+  }
+  strlcpy(gClockHex, h.c_str(), sizeof(gClockHex));
+
+  uint32_t rgb = (uint32_t)strtoul(h.c_str() + 1, nullptr, 16);
+  uint8_t r = (rgb >> 16) & 0xFF;
+  uint8_t g = (rgb >> 8) & 0xFF;
+  uint8_t b = rgb & 0xFF;
+
+  gClockColor565 = tft.color565(r, g, b);
+  int brightness = ((int)r * 299 + (int)g * 587 + (int)b * 114) / 1000;
+  gClockColorIsBright = (brightness > 140);
+}
+
 bool setupOTA()
 {
   bool mdnsOk = MDNS.begin(otaHostname);
@@ -726,6 +751,17 @@ bool setupOTA()
                { otaServer.send_P(200, "text/html", OTA_PAGE_HTML); });
 
   otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
+
+    otaServer.on("/bg.jpg", HTTP_GET, []()
+               {
+    if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
+    {
+      otaServer.send_P(200, "image/jpeg", (const char *)gCustomBgBuf, gCustomBgLen);
+    }
+    else
+    {
+      otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+    } });
 
   otaServer.on("/uploadbg", HTTP_POST, []()
                { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
@@ -829,7 +865,7 @@ bool setupOTA()
     safeBg.replace("\"", "\\\"");
 
     String json;
-    json.reserve(1600);
+    json.reserve(1650);
     json = "{";
     json += "\"cpu0\":" + String(gCpu0LoadPct) + ",";
     json += "\"cpu1\":" + String(gCpu1LoadPct) + ",";
@@ -877,6 +913,7 @@ bool setupOTA()
     json += "\"date\":\"" + String(dateBuf) + "\",";
     json += "\"time\":\"" + String(timeBuf) + "\",";
     json += "\"bg\":\"" + safeBg + "\",";
+    json += "\"clkcol\":\"" + String(gClockHex) + "\",";
     json += "\"dim\":" + String(gDimmerEnabled ? "true" : "false") + ",";
     json += "\"wxen\":" + String(gWeatherEnabled ? "true" : "false") + ",";
     json += "\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") + ",";
@@ -983,6 +1020,12 @@ bool setupOTA()
       bgChoice = "builtin";
     strlcpy(gBgSetting, bgChoice.c_str(), sizeof(gBgSetting));
 
+    String clkCol = otaServer.arg("clkcol");
+    clkCol.trim();
+    if (clkCol.length() == 0)
+      clkCol = "#06143a";
+    setClockColorFromHex(clkCol);
+
     prefs.begin("location", false);
     prefs.putString("home_city", String(gHomeWhere));
     prefs.end();
@@ -990,6 +1033,7 @@ bool setupOTA()
     prefs.begin("display", false);
     prefs.putBool("auto_dim", gDimmerEnabled);
     prefs.putString("bg_file", String(gBgSetting));
+    prefs.putString("clk_col", String(gClockHex));
     prefs.end();
 
     if (bgChoice == "builtin")
@@ -1967,17 +2011,23 @@ void readPreferences()
     prefs.putBool("formula1_mode", false);
   if (!prefs.isKey("bg_file"))
     prefs.putString("bg_file", "builtin");
+  if (!prefs.isKey("clk_col"))
+    prefs.putString("clk_col", "#06143a");
 
   gDimmerEnabled = prefs.getBool("auto_dim", true);
   gWeatherEnabled = prefs.getBool("weather_enabled", true);
   gRainAsPercent = prefs.getBool("rain_as_percent", false);
   gSoundEnabled = prefs.getBool("sound_enabled", true);
   gF1ModeEnabled = prefs.getBool("formula1_mode", false);
+
   String bgFile = prefs.getString("bg_file", "builtin");
   bgFile.trim();
   if (bgFile.length() == 0)
     bgFile = "builtin";
   strlcpy(gBgSetting, bgFile.c_str(), sizeof(gBgSetting));
+
+  String clkCol = prefs.getString("clk_col", "#06143a");
+  setClockColorFromHex(clkCol);
   prefs.end();
 
   loadCustomBgFromFlash();
@@ -2030,6 +2080,7 @@ void readPreferences()
   strlcpy(gWhere, where.c_str(), sizeof(gWhere));
   strlcpy(gHomeWhere, homeWhere.c_str(), sizeof(gHomeWhere));
 }
+
 
 constexpr int MAX_WIFI_SLOTS = 5;
 
@@ -3397,7 +3448,6 @@ void openInAppSetup()
     }
   }
 }
-
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
 {
   if (gF1ModeEnabled && !inDimClockMode)
@@ -3438,7 +3488,8 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
 
   char mainStr[20];
   char subStr[36] = "";
-  uint16_t mainCol = inDimClockMode ? TFT_WHITE : TFT_NAVY;
+  uint16_t mainCol = inDimClockMode ? TFT_WHITE : gClockColor565;
+  uint16_t shadowCol = (inDimClockMode || gClockColorIsBright) ? TFT_BLACK : TFT_WHITE;
 
   if (activeMode == 0)
   {
@@ -3502,7 +3553,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
         }
         else
         {
-          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(140, TFT_WHITE, bgPix));
+          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(160, shadowCol, bgPix));
         }
       }
     }
@@ -3511,6 +3562,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   fgSpr.deleteSprite();
   countdownFgSprite.pushSprite(0, boxY);
 }
+
 
 
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)

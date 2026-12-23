@@ -3088,6 +3088,8 @@ void showScreenError(const char *title, const char *detail, bool fullScreen = tr
 
 // Forward declarations for functions defined later in this file
 extern char gBgSetting[48];
+extern uint8_t *gCustomBgBuf;
+extern size_t gCustomBgLen;
 bool loadCustomBgFromFlash();
 bool downloadPresetBgToFlash(const String &fileName);
 bool isValidDateTime(int hour, int mins, int day, int month, int year);
@@ -3098,7 +3100,6 @@ void drawWhere(bool isArrived);
 void drawOtaProgressScreen(const char *statusText, int percent);
 void drawModernHeader(const char *title, const char *badgeText = nullptr);
 void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH);
-
 
 void handleOTAUpload()
 {
@@ -3587,6 +3588,30 @@ void handleScreenBmp()
   gScreenCaptureBusy = false;
 }
 
+char gClockHex[8] = "#06143a";
+uint16_t gClockColor565 = TFT_NAVY;
+bool gClockColorIsBright = false;
+
+void setClockColorFromHex(const String &hexIn)
+{
+  String h = hexIn;
+  h.trim();
+  if (!h.startsWith("#") || h.length() != 7)
+  {
+    h = "#06143a";
+  }
+  strlcpy(gClockHex, h.c_str(), sizeof(gClockHex));
+
+  uint32_t rgb = (uint32_t)strtoul(h.c_str() + 1, nullptr, 16);
+  uint8_t r = (rgb >> 16) & 0xFF;
+  uint8_t g = (rgb >> 8) & 0xFF;
+  uint8_t b = rgb & 0xFF;
+
+  gClockColor565 = tft.color565(r, g, b);
+  int brightness = ((int)r * 299 + (int)g * 587 + (int)b * 114) / 1000;
+  gClockColorIsBright = (brightness > 140);
+}
+
 bool setupOTA()
 {
   bool mdnsOk = MDNS.begin(otaHostname);
@@ -3602,6 +3627,17 @@ bool setupOTA()
                { otaServer.send_P(200, "text/html", OTA_PAGE_HTML); });
 
   otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
+
+    otaServer.on("/bg.jpg", HTTP_GET, []()
+               {
+    if (gCustomBgBuf != nullptr && gCustomBgLen > 0)
+    {
+      otaServer.send_P(200, "image/jpeg", (const char *)gCustomBgBuf, gCustomBgLen);
+    }
+    else
+    {
+      otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
+    } });
 
   otaServer.on("/uploadbg", HTTP_POST, []()
                { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
@@ -3705,7 +3741,7 @@ bool setupOTA()
     safeBg.replace("\"", "\\\"");
 
     String json;
-    json.reserve(1600);
+    json.reserve(1650);
     json = "{";
     json += "\"cpu0\":" + String(gCpu0LoadPct) + ",";
     json += "\"cpu1\":" + String(gCpu1LoadPct) + ",";
@@ -3753,6 +3789,7 @@ bool setupOTA()
     json += "\"date\":\"" + String(dateBuf) + "\",";
     json += "\"time\":\"" + String(timeBuf) + "\",";
     json += "\"bg\":\"" + safeBg + "\",";
+    json += "\"clkcol\":\"" + String(gClockHex) + "\",";
     json += "\"dim\":" + String(gDimmerEnabled ? "true" : "false") + ",";
     json += "\"wxen\":" + String(gWeatherEnabled ? "true" : "false") + ",";
     json += "\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") + ",";
@@ -3859,6 +3896,12 @@ bool setupOTA()
       bgChoice = "builtin";
     strlcpy(gBgSetting, bgChoice.c_str(), sizeof(gBgSetting));
 
+    String clkCol = otaServer.arg("clkcol");
+    clkCol.trim();
+    if (clkCol.length() == 0)
+      clkCol = "#06143a";
+    setClockColorFromHex(clkCol);
+
     prefs.begin("location", false);
     prefs.putString("home_city", String(gHomeWhere));
     prefs.end();
@@ -3866,6 +3909,7 @@ bool setupOTA()
     prefs.begin("display", false);
     prefs.putBool("auto_dim", gDimmerEnabled);
     prefs.putString("bg_file", String(gBgSetting));
+    prefs.putString("clk_col", String(gClockHex));
     prefs.end();
 
     if (bgChoice == "builtin")
@@ -4843,17 +4887,23 @@ void readPreferences()
     prefs.putBool("formula1_mode", false);
   if (!prefs.isKey("bg_file"))
     prefs.putString("bg_file", "builtin");
+  if (!prefs.isKey("clk_col"))
+    prefs.putString("clk_col", "#06143a");
 
   gDimmerEnabled = prefs.getBool("auto_dim", true);
   gWeatherEnabled = prefs.getBool("weather_enabled", true);
   gRainAsPercent = prefs.getBool("rain_as_percent", false);
   gSoundEnabled = prefs.getBool("sound_enabled", true);
   gF1ModeEnabled = prefs.getBool("formula1_mode", false);
+
   String bgFile = prefs.getString("bg_file", "builtin");
   bgFile.trim();
   if (bgFile.length() == 0)
     bgFile = "builtin";
   strlcpy(gBgSetting, bgFile.c_str(), sizeof(gBgSetting));
+
+  String clkCol = prefs.getString("clk_col", "#06143a");
+  setClockColorFromHex(clkCol);
   prefs.end();
 
   loadCustomBgFromFlash();
@@ -4906,6 +4956,7 @@ void readPreferences()
   strlcpy(gWhere, where.c_str(), sizeof(gWhere));
   strlcpy(gHomeWhere, homeWhere.c_str(), sizeof(gHomeWhere));
 }
+
 
 constexpr int MAX_WIFI_SLOTS = 5;
 
@@ -6273,7 +6324,6 @@ void openInAppSetup()
     }
   }
 }
-
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
 {
   if (gF1ModeEnabled && !inDimClockMode)
@@ -6314,7 +6364,8 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
 
   char mainStr[20];
   char subStr[36] = "";
-  uint16_t mainCol = inDimClockMode ? TFT_WHITE : TFT_NAVY;
+  uint16_t mainCol = inDimClockMode ? TFT_WHITE : gClockColor565;
+  uint16_t shadowCol = (inDimClockMode || gClockColorIsBright) ? TFT_BLACK : TFT_WHITE;
 
   if (activeMode == 0)
   {
@@ -6378,7 +6429,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
         }
         else
         {
-          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(140, TFT_WHITE, bgPix));
+          countdownFgSprite.drawPixel(x, y, tft.alphaBlend(160, shadowCol, bgPix));
         }
       }
     }
@@ -6387,6 +6438,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   fgSpr.deleteSprite();
   countdownFgSprite.pushSprite(0, boxY);
 }
+
 
 
 // Converts a UTC broken-down struct tm to Unix epoch seconds (timegm replacement)
@@ -10843,7 +10895,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.23.1117"
+#define FW_VERSION "2026.12.23.1148"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -12684,6 +12736,16 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           <span id="bgSizeInfo">Built-in JPEG (20.8 KB)</span>
           <a id="downloadJpgLink" href="#" download="background_320x240.jpg" style="display:none;">Download 320&times;240 .jpg</a>
         </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;background:#2c2c2e;padding:8px 10px;border-radius:8px;">
+          <span style="font-size:13px;color:#eee;">Countdown Color</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="col-dot" data-col="#06143a" style="width:22px;height:22px;margin:0;padding:0;border-radius:50%;background:#06143a;border:2px solid #777;"></button>
+            <button type="button" class="col-dot" data-col="#ffffff" style="width:22px;height:22px;margin:0;padding:0;border-radius:50%;background:#ffffff;border:2px solid #777;"></button>
+            <button type="button" class="col-dot" data-col="#ffd54f" style="width:22px;height:22px;margin:0;padding:0;border-radius:50%;background:#ffd54f;border:2px solid #777;"></button>
+            <button type="button" class="col-dot" data-col="#4dd0e1" style="width:22px;height:22px;margin:0;padding:0;border-radius:50%;background:#4dd0e1;border:2px solid #777;"></button>
+            <input type="color" id="fClockCol" name="clkcol" value="#06143a" style="width:32px;height:26px;padding:0;border:none;background:none;cursor:pointer;">
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -12820,15 +12882,27 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     function loadUrlIntoPreview(url, labelPrefix, keepForUpload) {
       const infoEl = document.getElementById('bgSizeInfo');
       infoEl.textContent = 'Loading image...';
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = function() {
-        renderImageToCanvas320x240(img, labelPrefix, keepForUpload);
-      };
-      img.onerror = function() {
-        infoEl.textContent = 'Could not load image (CORS blocked or invalid URL)';
-      };
-      img.src = url;
+
+      function tryLoad(targetUrl, allowProxyFallback) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = function() {
+          renderImageToCanvas320x240(img, labelPrefix, keepForUpload);
+        };
+        img.onerror = function() {
+          if (allowProxyFallback && /^https?:\/\//i.test(targetUrl)) {
+            infoEl.textContent = 'Retrying via image proxy...';
+            const stripped = targetUrl.replace(/^https?:\/\//i, '');
+            const proxyUrl = 'https://wsrv.' + 'nl/?url=' + encodeURIComponent(stripped) + '&output=jpg';
+            tryLoad(proxyUrl, false);
+          } else {
+            infoEl.textContent = 'Could not load image (try saving photo & using Choose Photo)';
+          }
+        };
+        img.src = targetUrl;
+      }
+
+      tryLoad(url, true);
     }
 
     function loadBgManifest(selectedBgFile) {
@@ -12845,14 +12919,23 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             opt.textContent = item.name;
             sel.insertBefore(opt, customOpt);
           });
-          if (selectedBgFile && selectedBgFile !== 'builtin') {
+        })
+        .catch(function() {})
+        .finally(function() {
+          if (!selectedBgFile || selectedBgFile === 'builtin') {
+            sel.value = 'builtin';
+            drawDefaultPreviewBg();
+          } else if (selectedBgFile === 'custom') {
+            sel.value = 'custom';
+            document.getElementById('customBgBox').style.display = 'block';
+            loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Custom JPEG', false);
+          } else {
             sel.value = selectedBgFile;
             if (sel.value === selectedBgFile) {
               loadUrlIntoPreview(BG_REPO_BASE + '/' + selectedBgFile, 'GitHub preset', false);
             }
           }
-        })
-        .catch(function() {});
+        });
     }
 
     document.getElementById('fWhere').addEventListener('input', function() {
@@ -12871,7 +12954,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         if (val === 'builtin') {
           drawDefaultPreviewBg();
         } else {
-          loadUrlIntoPreview(BG_REPO_BASE + '/' + val, 'GitHub preset', false);
+          loadUrlIntoPreview(BG_REPO_BASE + '/' + val, 'GitHub preset', true);
         }
       }
     });
@@ -12902,7 +12985,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       const st = document.getElementById('saveStatus');
       btn.disabled = true;
 
-      if (document.getElementById('bgSelect').value === 'custom' && customJpegBlob) {
+      if (document.getElementById('bgSelect').value !== 'builtin' && customJpegBlob) {
         st.style.color = '#ffd54f';
         st.textContent = 'Uploading 320x240 background (' + (customJpegBlob.size / 1024).toFixed(1) + ' KB)...';
         try {
@@ -13066,6 +13149,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('fTime').value = d.time || "";
             document.getElementById('cIsl1h').checked = !!d.isl1h;
             document.getElementById('cDim').checked = !!d.dim;
+            applyClockPreviewColor(d.clkcol || "#06143a");
             loadBgManifest(d.bg || "builtin");
           }
 
@@ -13215,6 +13299,30 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       xhr.onload = function() { if (xhr.status === 200) { progBar.style.width = '100%'; statusEl.textContent = 'Complete! Restarting device...'; setTimeout(function() { location.reload(); }, 6000); } else { statusEl.textContent = 'Update failed (' + xhr.status + ')'; document.getElementById('uploadBtn').disabled = false; } };
       xhr.onerror = function() { statusEl.textContent = 'Upload complete or connection reset. Reloading...'; setTimeout(function() { location.reload(); }, 6000); };
       xhr.send(formData);
+    });
+    function applyClockPreviewColor(hex) {
+      const inp = document.getElementById('fClockCol');
+      const clk = document.querySelector('.hud-clock');
+      if (!inp || !clk) return;
+      inp.value = hex;
+      clk.style.color = hex;
+      const r = parseInt(hex.substr(1, 2), 16) || 0;
+      const g = parseInt(hex.substr(3, 2), 16) || 0;
+      const b = parseInt(hex.substr(5, 2), 16) || 0;
+      const bright = (r * 299 + g * 587 + b * 114) / 1000;
+      clk.style.textShadow = (bright > 140)
+        ? '1px 1px 2px rgba(0, 0, 0, 0.95)'
+        : '0 0 2px rgba(255,255,255,0.85), 1px 1px 0 rgba(255,255,255,0.7)';
+    }
+
+    document.getElementById('fClockCol').addEventListener('input', function() {
+      applyClockPreviewColor(this.value);
+    });
+
+    document.querySelectorAll('.col-dot').forEach(function(dot) {
+      dot.addEventListener('click', function() {
+        applyClockPreviewColor(this.getAttribute('data-col'));
+      });
     });
 
     loadSysInfo(true);

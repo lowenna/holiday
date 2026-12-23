@@ -160,6 +160,16 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           <span id="bgSizeInfo">Built-in JPEG (20.8 KB)</span>
           <a id="downloadJpgLink" href="#" download="background_320x240.jpg" style="display:none;">Download 320&times;240 .jpg</a>
         </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;background:#2c2c2e;padding:8px 10px;border-radius:8px;">
+          <span style="font-size:13px;color:#eee;">Countdown Color</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="col-dot" data-col="#06143a" style="width:22px;height:22px;margin:0;padding:0;border-radius:50%;background:#06143a;border:2px solid #777;"></button>
+            <button type="button" class="col-dot" data-col="#ffffff" style="width:22px;height:22px;margin:0;padding:0;border-radius:50%;background:#ffffff;border:2px solid #777;"></button>
+            <button type="button" class="col-dot" data-col="#ffd54f" style="width:22px;height:22px;margin:0;padding:0;border-radius:50%;background:#ffd54f;border:2px solid #777;"></button>
+            <button type="button" class="col-dot" data-col="#4dd0e1" style="width:22px;height:22px;margin:0;padding:0;border-radius:50%;background:#4dd0e1;border:2px solid #777;"></button>
+            <input type="color" id="fClockCol" name="clkcol" value="#06143a" style="width:32px;height:26px;padding:0;border:none;background:none;cursor:pointer;">
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -296,15 +306,27 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     function loadUrlIntoPreview(url, labelPrefix, keepForUpload) {
       const infoEl = document.getElementById('bgSizeInfo');
       infoEl.textContent = 'Loading image...';
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = function() {
-        renderImageToCanvas320x240(img, labelPrefix, keepForUpload);
-      };
-      img.onerror = function() {
-        infoEl.textContent = 'Could not load image (CORS blocked or invalid URL)';
-      };
-      img.src = url;
+
+      function tryLoad(targetUrl, allowProxyFallback) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = function() {
+          renderImageToCanvas320x240(img, labelPrefix, keepForUpload);
+        };
+        img.onerror = function() {
+          if (allowProxyFallback && /^https?:\/\//i.test(targetUrl)) {
+            infoEl.textContent = 'Retrying via image proxy...';
+            const stripped = targetUrl.replace(/^https?:\/\//i, '');
+            const proxyUrl = 'https://wsrv.' + 'nl/?url=' + encodeURIComponent(stripped) + '&output=jpg';
+            tryLoad(proxyUrl, false);
+          } else {
+            infoEl.textContent = 'Could not load image (try saving photo & using Choose Photo)';
+          }
+        };
+        img.src = targetUrl;
+      }
+
+      tryLoad(url, true);
     }
 
     function loadBgManifest(selectedBgFile) {
@@ -321,14 +343,23 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             opt.textContent = item.name;
             sel.insertBefore(opt, customOpt);
           });
-          if (selectedBgFile && selectedBgFile !== 'builtin') {
+        })
+        .catch(function() {})
+        .finally(function() {
+          if (!selectedBgFile || selectedBgFile === 'builtin') {
+            sel.value = 'builtin';
+            drawDefaultPreviewBg();
+          } else if (selectedBgFile === 'custom') {
+            sel.value = 'custom';
+            document.getElementById('customBgBox').style.display = 'block';
+            loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Custom JPEG', false);
+          } else {
             sel.value = selectedBgFile;
             if (sel.value === selectedBgFile) {
               loadUrlIntoPreview(BG_REPO_BASE + '/' + selectedBgFile, 'GitHub preset', false);
             }
           }
-        })
-        .catch(function() {});
+        });
     }
 
     document.getElementById('fWhere').addEventListener('input', function() {
@@ -347,7 +378,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         if (val === 'builtin') {
           drawDefaultPreviewBg();
         } else {
-          loadUrlIntoPreview(BG_REPO_BASE + '/' + val, 'GitHub preset', false);
+          loadUrlIntoPreview(BG_REPO_BASE + '/' + val, 'GitHub preset', true);
         }
       }
     });
@@ -378,7 +409,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       const st = document.getElementById('saveStatus');
       btn.disabled = true;
 
-      if (document.getElementById('bgSelect').value === 'custom' && customJpegBlob) {
+      if (document.getElementById('bgSelect').value !== 'builtin' && customJpegBlob) {
         st.style.color = '#ffd54f';
         st.textContent = 'Uploading 320x240 background (' + (customJpegBlob.size / 1024).toFixed(1) + ' KB)...';
         try {
@@ -542,6 +573,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('fTime').value = d.time || "";
             document.getElementById('cIsl1h').checked = !!d.isl1h;
             document.getElementById('cDim').checked = !!d.dim;
+            applyClockPreviewColor(d.clkcol || "#06143a");
             loadBgManifest(d.bg || "builtin");
           }
 
@@ -691,6 +723,30 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       xhr.onload = function() { if (xhr.status === 200) { progBar.style.width = '100%'; statusEl.textContent = 'Complete! Restarting device...'; setTimeout(function() { location.reload(); }, 6000); } else { statusEl.textContent = 'Update failed (' + xhr.status + ')'; document.getElementById('uploadBtn').disabled = false; } };
       xhr.onerror = function() { statusEl.textContent = 'Upload complete or connection reset. Reloading...'; setTimeout(function() { location.reload(); }, 6000); };
       xhr.send(formData);
+    });
+    function applyClockPreviewColor(hex) {
+      const inp = document.getElementById('fClockCol');
+      const clk = document.querySelector('.hud-clock');
+      if (!inp || !clk) return;
+      inp.value = hex;
+      clk.style.color = hex;
+      const r = parseInt(hex.substr(1, 2), 16) || 0;
+      const g = parseInt(hex.substr(3, 2), 16) || 0;
+      const b = parseInt(hex.substr(5, 2), 16) || 0;
+      const bright = (r * 299 + g * 587 + b * 114) / 1000;
+      clk.style.textShadow = (bright > 140)
+        ? '1px 1px 2px rgba(0, 0, 0, 0.95)'
+        : '0 0 2px rgba(255,255,255,0.85), 1px 1px 0 rgba(255,255,255,0.7)';
+    }
+
+    document.getElementById('fClockCol').addEventListener('input', function() {
+      applyClockPreviewColor(this.value);
+    });
+
+    document.querySelectorAll('.col-dot').forEach(function(dot) {
+      dot.addEventListener('click', function() {
+        applyClockPreviewColor(this.getAttribute('data-col'));
+      });
     });
 
     loadSysInfo(true);
