@@ -11426,7 +11426,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.26.1056"
+#define FW_VERSION "2026.12.26.1112"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -13663,10 +13663,36 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     label.field { display: block; text-align: left; font-size: 12px; color: #aaa; margin: 10px 0 4px 0; }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
     .row-2 .field { margin-top: 0; }
-    input[type=text], input[type=url], input[type=date], input[type=time], select {
+    input[type=text], input[type=url], input[type=date], input[type=time] {
       width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px;
       border: 1px solid #333; background: #2c2c2e; color: #fff; font-size: 15px;
     }
+    .dd-wrap { position: relative; width: 100%; }
+    .dd-btn {
+      width: 100%; margin: 0; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid #333; background: #2c2c2e; color: #fff; font-size: 15px; font-weight: 500;
+      display: flex; align-items: center; justify-content: space-between; text-align: left; cursor: pointer;
+    }
+    .dd-btn:hover { background: #363639; }
+    .dd-btn-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+    .dd-chev { color: #4dd0e1; font-size: 12px; flex-shrink: 0; transition: transform 0.15s; }
+    .dd-wrap.open .dd-chev { transform: rotate(180deg); }
+    .dd-wrap.open .dd-btn { border-color: #00acc1; }
+    .dd-menu {
+      display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50;
+      background: #2c2c2e; border: 1px solid #444; border-radius: 8px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.65); overflow: hidden;
+    }
+    .dd-wrap.open .dd-menu { display: block; }
+    .dd-item {
+      padding: 11px 12px; font-size: 15px; color: #eee; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid #38383c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .dd-item:last-child { border-bottom: none; }
+    .dd-item:hover, .dd-item:active { background: #3a3a3e; }
+    .dd-item.selected { color: #4dd0e1; font-weight: 600; }
+    .dd-check { color: #4dd0e1; font-weight: bold; margin-left: 8px; flex-shrink: 0; }
     .chk { background: #2c2c2e; padding: 9px 10px; border-radius: 8px; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
     input[type=checkbox] { width: 17px; height: 17px; accent-color: #00acc1; flex-shrink: 0; }
     button { width: 100%; margin-top: 14px; background: #00acc1; color: #fff; border: none; padding: 11px; font-size: 15px; font-weight: bold; border-radius: 8px; cursor: pointer; }
@@ -13771,10 +13797,14 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort uses +1 hour time (common in Maldives)</label>
 
         <label class="field" style="margin-top:14px;">Background Image</label>
-        <select id="bgSelect" name="bg">
-          <option value="builtin">Maldives Beach (Built-in)</option>
-          <option value="custom">Custom Photo / URL...</option>
-        </select>
+        <input type="hidden" id="bgSelect" name="bg" value="builtin">
+        <div class="dd-wrap" id="bgDropdown">
+          <button type="button" class="dd-btn" id="bgDropdownBtn">
+            <span class="dd-btn-txt" id="bgDropdownLabel">Maldives Beach (Built-in)</span>
+            <span class="dd-chev">&#9662;</span>
+          </button>
+          <div class="dd-menu" id="bgDropdownMenu"></div>
+        </div>
 
         <div id="customBgBox" class="custom-bg-box">
           <label class="field" style="margin-top:0">Choose Photo (iPhone / PC)</label>
@@ -13798,7 +13828,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           <div class="hud-clock">42.14:28:09</div>
         </div>
         <div class="preview-meta">
-          <span id="bgSizeInfo">Built-in JPEG (20.8 KB)</span>
+          <span id="bgSizeInfo">Built-in Maldives JPEG</span>
           <a id="downloadJpgLink" href="#" download="background_320x240.jpg" style="display:none;">Download 320&times;240 .jpg</a>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;background:#2c2c2e;padding:8px 10px;border-radius:8px;">
@@ -13823,7 +13853,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         <button type="submit" id="saveSettingsBtn" class="save-btn">Save Settings</button>
         <div id="saveStatus" style="font-size:12px;color:#aaa;margin-top:6px;text-align:center;"></div>
       </div>
-
     </form>
   </div>
 
@@ -13884,6 +13913,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     let screenLoading = false;
     let customJpegBlob = null;
     let customDownloadUrl = null;
+    let manifestBgItems = [];
     const hist = { cpu0: [], cpu1: [], heap: [], rssi: [] };
 
     (function initPreviewHud() {
@@ -13898,16 +13928,26 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     function drawDefaultPreviewBg() {
       const canvas = document.getElementById('bgPreviewCanvas');
       const ctx = canvas.getContext('2d');
-      const g = ctx.createLinearGradient(0, 0, 0, 240);
-      g.addColorStop(0.00, '#1967a8');
-      g.addColorStop(0.45, '#3aa6d4');
-      g.addColorStop(0.68, '#17bfb8');
-      g.addColorStop(1.00, '#e8d5a9');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 320, 240);
       customJpegBlob = null;
-      document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG (20.8 KB)';
       document.getElementById('downloadJpgLink').style.display = 'none';
+      document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG';
+
+      const img = new Image();
+      img.onload = function() {
+        ctx.clearRect(0, 0, 320, 240);
+        ctx.drawImage(img, 0, 0, 320, 240);
+        document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG (320x240)';
+      };
+      img.onerror = function() {
+        const g = ctx.createLinearGradient(0, 0, 0, 240);
+        g.addColorStop(0.00, '#1967a8');
+        g.addColorStop(0.45, '#3aa6d4');
+        g.addColorStop(0.68, '#17bfb8');
+        g.addColorStop(1.00, '#e8d5a9');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 320, 240);
+      };
+      img.src = '/bg.jpg?builtin=1&t=' + Date.now();
     }
 
     function renderImageToCanvas320x240(img, labelPrefix, keepForUpload) {
@@ -13966,55 +14006,58 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       tryLoad(url, true);
     }
 
-    function loadBgManifest(selectedBgFile) {
-      const sel = document.getElementById('bgSelect');
-      fetch(BG_REPO_BASE + '/manifest.json?t=' + Date.now())
-        .then(function(r) { return r.ok ? r.json() : null; })
-        .then(function(data) {
-          if (!data || !Array.isArray(data.backgrounds)) return;
-          sel.querySelectorAll('option[data-manifest="1"]').forEach(function(o) { o.remove(); });
-          const customOpt = sel.querySelector('option[value="custom"]');
-          data.backgrounds.forEach(function(item) {
-            if (!item.file || !item.name) return;
-            if (sel.querySelector('option[value="' + item.file + '"]')) return;
-            const opt = document.createElement('option');
-            opt.value = item.file;
-            opt.textContent = item.name;
-            opt.setAttribute('data-manifest', '1');
-            sel.insertBefore(opt, customOpt);
-          });
-        })
-        .catch(function() {})
-        .finally(function() {
-          if (!selectedBgFile || selectedBgFile === 'builtin') {
-            sel.value = 'builtin';
-            drawDefaultPreviewBg();
-          } else if (selectedBgFile === 'custom') {
-            sel.value = 'custom';
-            document.getElementById('customBgBox').style.display = 'block';
-            loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Custom JPEG', false);
-          } else {
-            sel.value = selectedBgFile;
-            loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Preset JPEG', false);
-          }
-        });
+    function getBgOptionsList() {
+      const list = [{ value: 'builtin', label: 'Maldives Beach (Built-in)' }];
+      manifestBgItems.forEach(function(item) {
+        list.push({ value: item.file, label: item.name });
+      });
+      list.push({ value: 'custom', label: 'Custom Photo / URL...' });
+      return list;
     }
 
-    document.getElementById('fWhere').addEventListener('input', function() {
-      const v = this.value.trim();
-      document.getElementById('hudWhereText').textContent = v || 'Holiday';
-    });
+    function renderBgDropdownMenu() {
+      const menu = document.getElementById('bgDropdownMenu');
+      const curVal = document.getElementById('bgSelect').value || 'builtin';
+      const opts = getBgOptionsList();
+      menu.innerHTML = '';
 
-    document.getElementById('bgSelect').addEventListener('change', function() {
-      const val = this.value;
+      opts.forEach(function(opt) {
+        const isSel = (opt.value === curVal);
+        if (isSel) {
+          document.getElementById('bgDropdownLabel').textContent = opt.label;
+        }
+        const div = document.createElement('div');
+        div.className = 'dd-item' + (isSel ? ' selected' : '');
+        const txt = document.createElement('span');
+        txt.textContent = opt.label;
+        div.appendChild(txt);
+        if (isSel) {
+          const chk = document.createElement('span');
+          chk.className = 'dd-check';
+          chk.innerHTML = '&#10003;';
+          div.appendChild(chk);
+        }
+        div.addEventListener('click', function() {
+          document.getElementById('bgDropdown').classList.remove('open');
+          selectBgOption(opt.value, false);
+        });
+        menu.appendChild(div);
+      });
+    }
+
+    function selectBgOption(val, isInitialLoad) {
+      const hiddenInp = document.getElementById('bgSelect');
+      hiddenInp.value = val || 'builtin';
+      renderBgDropdownMenu();
+
       const customBox = document.getElementById('customBgBox');
       if (val === 'custom') {
         customBox.style.display = 'block';
-        if (customJpegBlob && customDownloadUrl) {
+        if (!isInitialLoad && customJpegBlob && customDownloadUrl) {
           loadUrlIntoPreview(customDownloadUrl, 'Custom 320x240 JPEG', true);
         } else {
           const infoEl = document.getElementById('bgSizeInfo');
-          infoEl.textContent = 'Checking saved custom photo...';
+          infoEl.textContent = isInitialLoad ? 'Loading saved custom photo...' : 'Checking saved custom photo...';
           const img = new Image();
           img.onload = function() {
             renderImageToCanvas320x240(img, 'Saved Custom JPEG', false);
@@ -14026,12 +14069,48 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         }
       } else {
         customBox.style.display = 'none';
-        if (val === 'builtin') {
+        if (!val || val === 'builtin') {
           drawDefaultPreviewBg();
+        } else if (isInitialLoad) {
+          loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Preset JPEG', false);
         } else {
           loadUrlIntoPreview(BG_REPO_BASE + '/' + val, 'GitHub preset', true);
         }
       }
+    }
+
+    document.getElementById('bgDropdownBtn').addEventListener('click', function(e) {
+      e.stopPropagation();
+      document.getElementById('bgDropdown').classList.toggle('open');
+    });
+
+    document.addEventListener('click', function(e) {
+      const dd = document.getElementById('bgDropdown');
+      if (dd && !dd.contains(e.target)) {
+        dd.classList.remove('open');
+      }
+    });
+
+    function loadBgManifest(selectedBgFile) {
+      fetch(BG_REPO_BASE + '/manifest.json?t=' + Date.now())
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(data) {
+          if (!data || !Array.isArray(data.backgrounds)) return;
+          manifestBgItems = [];
+          data.backgrounds.forEach(function(item) {
+            if (!item.file || !item.name) return;
+            if (manifestBgItems.some(function(x) { return x.file === item.file; })) return;
+            manifestBgItems.push({ file: item.file, name: item.name });
+          });
+        })
+        .catch(function() {})
+        .finally(function() {
+          selectBgOption(selectedBgFile || 'builtin', true);
+        });
+    }
+    document.getElementById('fWhere').addEventListener('input', function() {
+      const v = this.value.trim();
+      document.getElementById('hudWhereText').textContent = v || 'Holiday';
     });
 
     document.getElementById('bgFileInput').addEventListener('change', function() {
@@ -14097,29 +14176,12 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       }
     });
 
-    function drawDefaultPreviewBg() {
-      const canvas = document.getElementById('bgPreviewCanvas');
-      const ctx = canvas.getContext('2d');
-      customJpegBlob = null;
-      document.getElementById('downloadJpgLink').style.display = 'none';
-      document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG';
+    renderBgDropdownMenu();
+    drawDefaultPreviewBg();
 
-      const img = new Image();
-      img.onload = function() {
-        ctx.clearRect(0, 0, 320, 240);
-        ctx.drawImage(img, 0, 0, 320, 240);
-        document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG (320x240)';
-      };
-      img.onerror = function() {
-        const g = ctx.createLinearGradient(0, 0, 0, 240);
-        g.addColorStop(0.00, '#1967a8');
-        g.addColorStop(0.45, '#3aa6d4');
-        g.addColorStop(0.68, '#17bfb8');
-        g.addColorStop(1.00, '#e8d5a9');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, 320, 240);
-      };
-      img.src = '/bg.jpg?builtin=1&t=' + Date.now();
+    function pushHist(arr, val) {
+      arr.push(val);
+      if (arr.length > 30) arr.shift();
     }
 
     function fmtBytes(b) {
@@ -14200,6 +14262,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         autoScreenTimer = setInterval(loadScreenShot, 5000);
       }
     }
+
     function buildCategorizedNvsHtml(entries, keepSysOpen) {
       const cats = [
         { ns: 'holiday',       title: 'Holiday Destination & Date' },
@@ -14241,7 +14304,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       html += '<button type="button" class="danger-btn" onclick="resetAllUserNvs(this)">Reset All App Settings &amp; Reboot</button>';
       return html;
     }
-
     function loadSysInfo(silent) {
       const box = document.getElementById('infoContent');
       const wasSysOpen = !!(document.getElementById('sysDetails') && document.getElementById('sysDetails').open);
@@ -14344,14 +14406,14 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             '<div class="info-row"><span class="info-k">Weather / Marine</span><span class="info-v">' + d.wxAge + ' / ' + (d.marine ? 'Active' : 'Off') + '</span></div>';
         })
         .catch(function() {
-          loadBgManifest("builtin");
+          if (!settingsLoaded) {
+            loadBgManifest("builtin");
+          }
           if (!silent) {
             box.innerHTML = '<div style="color:#ff8a80;text-align:center;padding:12px;">Failed to fetch device info.</div>';
           }
         });
     }
-
-
     function syncAutoRefresh() {
       if (autoRefreshTimer) {
         clearInterval(autoRefreshTimer);
@@ -14431,6 +14493,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       xhr.onerror = function() { statusEl.textContent = 'Upload complete or connection reset. Reloading...'; setTimeout(function() { location.reload(); }, 6000); };
       xhr.send(formData);
     });
+
     function applyClockPreviewColor(hex) {
       const inp = document.getElementById('fClockCol');
       const clk = document.querySelector('.hud-clock');
