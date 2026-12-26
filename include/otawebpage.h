@@ -325,18 +325,21 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       tryLoad(url, true);
     }
 
-        function loadBgManifest(selectedBgFile) {
+    function loadBgManifest(selectedBgFile) {
       const sel = document.getElementById('bgSelect');
       fetch(BG_REPO_BASE + '/manifest.json?t=' + Date.now())
         .then(function(r) { return r.ok ? r.json() : null; })
         .then(function(data) {
           if (!data || !Array.isArray(data.backgrounds)) return;
+          sel.querySelectorAll('option[data-manifest="1"]').forEach(function(o) { o.remove(); });
           const customOpt = sel.querySelector('option[value="custom"]');
           data.backgrounds.forEach(function(item) {
             if (!item.file || !item.name) return;
+            if (sel.querySelector('option[value="' + item.file + '"]')) return;
             const opt = document.createElement('option');
             opt.value = item.file;
             opt.textContent = item.name;
+            opt.setAttribute('data-manifest', '1');
             sel.insertBefore(opt, customOpt);
           });
         })
@@ -366,7 +369,20 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       const customBox = document.getElementById('customBgBox');
       if (val === 'custom') {
         customBox.style.display = 'block';
-        document.getElementById('bgSizeInfo').textContent = 'Pick a photo or paste a URL above';
+        if (customJpegBlob && customDownloadUrl) {
+          loadUrlIntoPreview(customDownloadUrl, 'Custom 320x240 JPEG', true);
+        } else {
+          const infoEl = document.getElementById('bgSizeInfo');
+          infoEl.textContent = 'Checking saved custom photo...';
+          const img = new Image();
+          img.onload = function() {
+            renderImageToCanvas320x240(img, 'Saved Custom JPEG', false);
+          };
+          img.onerror = function() {
+            infoEl.textContent = 'Pick a photo or paste a URL above';
+          };
+          img.src = '/bg.jpg?fs=1&t=' + Date.now();
+        }
       } else {
         customBox.style.display = 'none';
         if (val === 'builtin') {
@@ -440,10 +456,29 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       }
     });
 
-    drawDefaultPreviewBg();
-    function pushHist(arr, val) {
-      arr.push(val);
-      if (arr.length > 30) arr.shift();
+    function drawDefaultPreviewBg() {
+      const canvas = document.getElementById('bgPreviewCanvas');
+      const ctx = canvas.getContext('2d');
+      customJpegBlob = null;
+      document.getElementById('downloadJpgLink').style.display = 'none';
+      document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG';
+
+      const img = new Image();
+      img.onload = function() {
+        ctx.clearRect(0, 0, 320, 240);
+        ctx.drawImage(img, 0, 0, 320, 240);
+        document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG (320x240)';
+      };
+      img.onerror = function() {
+        const g = ctx.createLinearGradient(0, 0, 0, 240);
+        g.addColorStop(0.00, '#1967a8');
+        g.addColorStop(0.45, '#3aa6d4');
+        g.addColorStop(0.68, '#17bfb8');
+        g.addColorStop(1.00, '#e8d5a9');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 320, 240);
+      };
+      img.src = '/bg.jpg?builtin=1&t=' + Date.now();
     }
 
     function fmtBytes(b) {

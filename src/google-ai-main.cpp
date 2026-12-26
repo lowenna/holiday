@@ -866,7 +866,28 @@ bool setupOTA()
 
   otaServer.on("/bg.jpg", HTTP_GET, []()
                {
-    if (strcmp(gBgSetting, "builtin") != 0 && LittleFS.begin(true) && LittleFS.exists("/bg.jpg"))
+    bool forceBuiltin = otaServer.hasArg("builtin") && otaServer.arg("builtin") == "1";
+    bool forceFs = otaServer.hasArg("fs") && otaServer.arg("fs") == "1";
+
+    if (forceFs)
+    {
+      if (LittleFS.begin(true) && LittleFS.exists("/bg.jpg"))
+      {
+        File f = LittleFS.open("/bg.jpg", "r");
+        if (f && f.size() >= 512)
+        {
+          otaServer.streamFile(f, "image/jpeg");
+          f.close();
+          return;
+        }
+        if (f)
+          f.close();
+      }
+      otaServer.send(404, "text/plain", "No custom background in LittleFS");
+      return;
+    }
+
+    if (!forceBuiltin && strcmp(gBgSetting, "builtin") != 0 && LittleFS.begin(true) && LittleFS.exists("/bg.jpg"))
     {
       File f = LittleFS.open("/bg.jpg", "r");
       if (f)
@@ -1039,6 +1060,7 @@ bool setupOTA()
     json += "}";
 
     otaServer.send(200, "application/json", json); });
+
   otaServer.on("/openiss", HTTP_POST, []()
                {
     triggerOpenIssFromWeb = true;
@@ -1153,10 +1175,7 @@ bool setupOTA()
     if (bgChoice == "builtin")
     {
       freeCustomBgBuffer();
-      if (LittleFS.begin(true) && LittleFS.exists("/bg.jpg"))
-      {
-        LittleFS.remove("/bg.jpg");
-      }
+      gHasValidFlashBg = false;
     }
     else if (bgChoice == "custom")
     {
