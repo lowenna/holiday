@@ -82,32 +82,52 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       user-select: none;
     }
     #bgPreviewCanvas { width: 320px; height: 240px; display: block; }
+
     .hud-top {
-      position: absolute; top: 0; left: 0; right: 0; height: 24px;
-      background: rgba(0, 10, 40, 0.22); border-bottom: 1px solid rgba(0, 180, 216, 0.25);
+      position: absolute; top: 0; left: 0; right: 0; height: 24px; box-sizing: border-box;
+      background: rgba(0, 0, 16, 0.66); border-bottom: 1px solid rgba(0, 139, 139, 0.75);
       display: flex; align-items: center; justify-content: space-between;
-      padding: 0 8px; font-size: 12px; font-weight: 600; color: #fff; text-shadow: 1px 1px 1px #001030;
+      padding: 0 6px 0 5px; font-size: 13px; font-weight: 600; color: #fff;
+      text-shadow: 1px 1px 0 #000010;
     }
+    .hud-top-left { display: flex; align-items: center; gap: 6px; }
+    .hud-wifi { display: inline-flex; align-items: flex-end; gap: 1px; height: 13px; }
+    .hud-wifi i { display: block; width: 3px; background: #00e676; border-radius: 0.5px; }
     .hud-where {
       position: absolute; top: 32px; left: 0; right: 0; text-align: center;
-      font-size: 28px; font-weight: 800; color: #fff; letter-spacing: -0.3px;
-      text-shadow: 2px 2px 3px rgba(0, 8, 24, 0.9);
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px;
+      font-family: "Noto Sans", "Segoe UI", Roboto, -apple-system, sans-serif;
+      font-size: 31px; font-weight: 800; color: #fff; letter-spacing: -0.4px; line-height: 1.1;
+      text-shadow: 2px 2px 1px rgba(0, 0, 16, 0.85);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px;
     }
     .hud-wx {
       position: absolute; top: 86px; left: 8px; right: 8px; height: 51px;
-      display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px;
+      display: grid; grid-template-columns: repeat(8, 38px); justify-content: space-between;
     }
     .hud-wx-slot {
-      background: rgba(0, 15, 55, 0.55); border: 1px solid rgba(0, 180, 216, 0.65);
+      box-sizing: border-box; width: 38px; height: 51px;
+      background: rgba(0, 0, 16, 0.56); border: 1px solid rgba(0, 139, 139, 0.85);
       border-radius: 5px; display: flex; flex-direction: column;
-      align-items: center; justify-content: space-between; padding: 2px 0; font-size: 9px; color: #fff;
+      align-items: center; padding: 2px 0 3px 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; line-height: 1.1; color: #fff;
     }
-    .hud-wx-slot span:first-child { color: #4dd0e1; font-weight: 700; }
+    .hud-wx-slot .wx-hr { color: #00ffff; font-weight: 700; }
+    .hud-wx-slot .wx-ic { height: 15px; display: flex; align-items: center; justify-content: center; }
+    .hud-wx-slot .wx-tp { color: #fff; font-weight: 700; }
+    .hud-wx-dots {
+      position: absolute; top: 139px; left: 0; right: 0; height: 8px;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .hud-wx-dots span {
+      width: 5px; height: 5px; border-radius: 50%;
+      background: rgba(0, 0, 16, 0.75); border: 1px solid #c0c0c0;
+    }
+    .hud-wx-dots span.act { background: #00ffff; border-color: #00ffff; }
     .hud-clock {
-      position: absolute; top: 166px; left: 0; right: 0; text-align: center;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 36px; font-weight: 800; letter-spacing: 1px;
-      color: #06143a; text-shadow: 0 0 2px rgba(255,255,255,0.85), 1px 1px 0 rgba(255,255,255,0.7);
+      position: absolute; top: 165px; left: 0; right: 0; text-align: center;
+      font-family: "Noto Sans", "Segoe UI", Roboto, -apple-system, sans-serif;
+      font-variant-numeric: tabular-nums; font-size: 42px; font-weight: 800; letter-spacing: -0.5px; line-height: 1;
+      color: #06143a; text-shadow: 2px 2px 1px rgba(255,255,255,0.75);
     }
     .preview-meta { display: flex; justify-content: space-between; align-items: center; max-width: 320px; margin: 4px auto 0 auto; font-size: 11px; color: #aaa; }
     .preview-meta a { color: #4dd0e1; text-decoration: none; }
@@ -179,13 +199,35 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         <div class="preview-wrap">
           <canvas id="bgPreviewCanvas" width="320" height="240"></canvas>
           <div class="hud-top">
-            <span>&#9679;&#9679;&#9679; 29&deg;C Sunny</span>
-            <span>&#9881;</span>
+            <div class="hud-top-left">
+              <span class="hud-wifi" aria-hidden="true">
+                <i style="height:3px"></i><i style="height:6px"></i><i style="height:9px"></i><i style="height:12px"></i>
+              </span>
+              <span>29&deg;C Sunny</span>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
+              <g fill="#ffffff" stroke="#424242" stroke-width="0.6">
+                <rect x="7.8" y="0.6" width="2.4" height="3" rx="0.6"/>
+                <rect x="7.8" y="14.4" width="2.4" height="3" rx="0.6"/>
+                <rect x="0.6" y="7.8" width="3" height="2.4" rx="0.6"/>
+                <rect x="14.4" y="7.8" width="3" height="2.4" rx="0.6"/>
+                <rect x="7.8" y="0.6" width="2.4" height="3" rx="0.6" transform="rotate(45 9 9)"/>
+                <rect x="7.8" y="0.6" width="2.4" height="3" rx="0.6" transform="rotate(135 9 9)"/>
+                <rect x="7.8" y="0.6" width="2.4" height="3" rx="0.6" transform="rotate(225 9 9)"/>
+                <rect x="7.8" y="0.6" width="2.4" height="3" rx="0.6" transform="rotate(315 9 9)"/>
+              </g>
+              <circle cx="9" cy="9" r="5.6" fill="#ffffff" stroke="#555" stroke-width="0.9"/>
+              <circle cx="9" cy="9" r="2.3" fill="#0d1b2a" stroke="#7bef" stroke-width="0.7"/>
+            </svg>
           </div>
           <div class="hud-where" id="hudWhereText">Horubadhoo</div>
           <div class="hud-wx" id="hudWxStrip"></div>
+          <div class="hud-wx-dots">
+            <span class="act"></span><span></span><span></span><span></span><span></span>
+          </div>
           <div class="hud-clock">42.14:28:09</div>
         </div>
+
         <div class="preview-meta">
           <span id="bgSizeInfo">Built-in Maldives JPEG</span>
           <a id="downloadJpgLink" href="#" download="background_320x240.jpg" style="display:none;">Download 320&times;240 .jpg</a>
@@ -279,8 +321,11 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       const strip = document.getElementById('hudWxStrip');
       const hrs = ['12h','13h','14h','15h','16h','17h','18h','19h'];
       const temps = ['29&deg;','30&deg;','30&deg;','29&deg;','28&deg;','27&deg;','27&deg;','26&deg;'];
+      const sunSvg = '<svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.6" fill="#ffeb3b"/><g stroke="#ffd700" stroke-width="1.3" stroke-linecap="round"><line x1="8" y1="1.2" x2="8" y2="3"/><line x1="8" y1="13" x2="8" y2="14.8"/><line x1="1.2" y1="8" x2="3" y2="8"/><line x1="13" y1="8" x2="14.8" y2="8"/><line x1="3.2" y1="3.2" x2="4.5" y2="4.5"/><line x1="11.5" y1="11.5" x2="12.8" y2="12.8"/><line x1="12.8" y1="3.2" x2="11.5" y2="4.5"/><line x1="4.5" y1="11.5" x2="3.2" y2="12.8"/></g></svg>';
+      const cloudSunSvg = '<svg width="14" height="14" viewBox="0 0 16 16"><circle cx="5.5" cy="5.5" r="2.8" fill="#ffeb3b"/><path d="M5.5 12.5h6.2a2.3 2.3 0 0 0 .2-4.6 3.2 3.2 0 0 0-6.1-.8A2.6 2.6 0 0 0 5.5 12.5z" fill="#ffffff"/></svg>';
       strip.innerHTML = hrs.map(function(h, i) {
-        return '<div class="hud-wx-slot"><span>' + h + '</span><span>&#9728;</span><span>' + temps[i] + '</span></div>';
+        const ic = (i === 2 || i === 3) ? cloudSunSvg : sunSvg;
+        return '<div class="hud-wx-slot"><span class="wx-hr">' + h + '</span><span class="wx-ic">' + ic + '</span><span class="wx-tp">' + temps[i] + '</span></div>';
       }).join('');
     })();
 
@@ -857,8 +902,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       const b = parseInt(hex.substr(5, 2), 16) || 0;
       const bright = (r * 299 + g * 587 + b * 114) / 1000;
       clk.style.textShadow = (bright > 140)
-        ? '1px 1px 2px rgba(0, 0, 0, 0.95)'
-        : '0 0 2px rgba(255,255,255,0.85), 1px 1px 0 rgba(255,255,255,0.7)';
+        ? '2px 2px 1px rgba(0, 0, 16, 0.85)'
+        : '2px 2px 1px rgba(255, 255, 255, 0.75)';
     }
 
     document.getElementById('fClockCol').addEventListener('input', function() {
