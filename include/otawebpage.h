@@ -78,7 +78,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     .preview-wrap {
       position: relative; width: 320px; height: 240px; margin: 10px auto 4px auto;
       border-radius: 8px; overflow: hidden; border: 1px solid #3a3a3e;
-      background: linear-gradient(180deg, #1b6ca8 0%, #38a3d1 48%, #16b8b2 72%, #e6d3a7 100%);
+      background: #141416;
       user-select: none;
     }
     #bgPreviewCanvas { width: 320px; height: 240px; display: block; }
@@ -298,13 +298,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG (320x240)';
       };
       img.onerror = function() {
-        const g = ctx.createLinearGradient(0, 0, 0, 240);
-        g.addColorStop(0.00, '#1967a8');
-        g.addColorStop(0.45, '#3aa6d4');
-        g.addColorStop(0.68, '#17bfb8');
-        g.addColorStop(1.00, '#e8d5a9');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, 320, 240);
+        document.getElementById('bgSizeInfo').textContent = 'Could not load built-in preview';
       };
       img.src = '/bg.jpg?builtin=1&t=' + Date.now();
     }
@@ -536,7 +530,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     });
 
     renderBgDropdownMenu();
-    drawDefaultPreviewBg();
 
     function pushHist(arr, val) {
       arr.push(val);
