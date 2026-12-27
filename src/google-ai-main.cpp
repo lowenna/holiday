@@ -844,6 +844,9 @@ void setClockColorFromHex(const String &hexIn)
 
 
 volatile bool gSettingsUpdatedRedraw = false;
+volatile bool gVirtualTapPending = false;
+volatile uint16_t gVirtualTapX = 0;
+volatile uint16_t gVirtualTapY = 0;
 
 bool setupOTA()
 {
@@ -860,6 +863,20 @@ bool setupOTA()
                { otaServer.send_P(200, "text/html", OTA_PAGE_HTML); });
 
   otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
+
+  otaServer.on("/tap", HTTP_POST, []()
+               {
+    if (!otaServer.hasArg("x") || !otaServer.hasArg("y"))
+    {
+      otaServer.send(400, "text/plain", "Missing x or y");
+      return;
+    }
+    int tx = constrain(otaServer.arg("x").toInt(), 0, SCREEN_W - 1);
+    int ty = constrain(otaServer.arg("y").toInt(), 0, SCREEN_H - 1);
+    gVirtualTapX = (uint16_t)tx;
+    gVirtualTapY = (uint16_t)ty;
+    gVirtualTapPending = true;
+    otaServer.send(200, "text/plain", "OK"); });
 
   otaServer.on("/uploadbg", HTTP_POST, []()
                { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
@@ -1274,8 +1291,20 @@ void drawOtaProgressScreen(const char *statusText, int percent)
 // ============================================================================
 // Touch, Audio & Display Helpers
 // ============================================================================
+
 bool getTouchPixel(uint16_t &x, uint16_t &y)
 {
+  if (gVirtualTapPending)
+  {
+    gVirtualTapPending = false;
+    x = constrain(gVirtualTapX, (uint16_t)0, (uint16_t)(SCREEN_W - 1));
+    y = constrain(gVirtualTapY, (uint16_t)0, (uint16_t)(SCREEN_H - 1));
+    gLastTouchX = (int16_t)x;
+    gLastTouchY = (int16_t)y;
+    gLastTouchZ = 1000;
+    return true;
+  }
+
   if (!touch.touched())
     return false;
   TS_Point p = touch.getPoint();
@@ -1845,7 +1874,6 @@ bool downloadPresetBgToFlash(const String &fileName)
   Serial.printf("[BG] Saved preset /bg.jpg (%u bytes)\n", (unsigned)totalWritten);
   return true;
 }
-
 void drawWhere(bool isArrived)
 {
   String labelText = String(gWhere);
@@ -1910,7 +1938,6 @@ void drawWhere(bool isArrived)
 
       fillSpriteWithMaldivesSlice(countdownFgSprite, boxY + yOff, curH);
 
-      // Sample sky pixel near center so anti-aliased edges blend smoothly without a black fringe
       uint16_t aaBg = countdownFgSprite.readPixel(SCREEN_W / 2, curH / 2);
 
       if (useSmooth)
@@ -1925,14 +1952,13 @@ void drawWhere(bool isArrived)
       int16_t cx = SCREEN_W / 2;
       int16_t cy = (boxH / 2) + 1 - yOff;
 
-      // Soft drop-shadow blended against actual sky color
+      // Per-pixel anti-aliased drop shadow & foreground (no background box fringe)
       uint16_t shCol = tft.alphaBlend(175, 0x0008, aaBg);
-      countdownFgSprite.setTextColor(shCol, aaBg);
+      countdownFgSprite.setTextColor(shCol);
       countdownFgSprite.drawString(labelText, cx + 2, cy + 2);
 
-      // Clean white/gold foreground anti-aliased against sky
       uint16_t fgCol = gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE);
-      countdownFgSprite.setTextColor(fgCol, shCol);
+      countdownFgSprite.setTextColor(fgCol);
       countdownFgSprite.drawString(labelText, cx, cy);
 
       if (useSmooth)
@@ -3510,9 +3536,9 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   if (gF1ModeEnabled && !inDimClockMode)
     return;
 
-  const int16_t boxY = 164;
-  const int16_t boxH = 52;        // 52px total height (26px per strip — fits inside 32px sprite)
-  const int16_t halfH = boxH / 2; // 26px per strip
+  const int16_t boxH = 52;
+  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : 164; // Vertically centered (y = 94) in dim mode
+  const int16_t halfH = boxH / 2;
 
   if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
   {
@@ -3528,7 +3554,8 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     activeMode = 1;
   }
 
-  uint16_t mainCol = inDimClockMode ? TFT_WHITE : gClockColor565;
+  // Soft low-glare slate-grey in dim night mode instead of bright white
+  uint16_t mainCol = inDimClockMode ? 0x5AEB : gClockColor565;
   uint16_t shadowCol = (inDimClockMode || gClockColorIsBright) ? 0x0008 : TFT_WHITE;
 
   char mainStr[20];
@@ -3556,8 +3583,8 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   }
 
   int len = strlen(mainStr);
-  bool compact = (len >= 11); // e.g., "107.16:36:32" (12 chars)
-  const int16_t digitW = compact ? 25 : 28;
+  bool compact = (len >= 11); // e.g. "107.16:36:32" (12 chars -> 9*27 + 3*11 = 276px, clean spacing)
+  const int16_t digitW = compact ? 27 : 28;
   const int16_t sepW   = compact ? 11 : 13;
 
   int16_t totalW = 0;
@@ -3579,14 +3606,13 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
 
     uint16_t aaBg = inDimClockMode ? TFT_BLACK : countdownFgSprite.readPixel(SCREEN_W / 2, halfH / 2);
     uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg);
-    uint16_t dimColonCol = tft.alphaBlend(110, mainCol, aaBg);
 
     countdownFgSprite.loadFont(NotoSansBold48Digits);
     countdownFgSprite.setTextDatum(MC_DATUM);
 
     int16_t cy = (boxH / 2) + 1 - yOff;
 
-    auto drawTabularPass = [&](int16_t dx, int16_t dy, uint16_t fg, uint16_t bg, bool isMainPass) {
+    auto drawTabularPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
       int16_t cx = startX;
       char chStr[2] = {0, 0};
       for (int i = 0; i < len; i++)
@@ -3594,8 +3620,12 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
         char ch = mainStr[i];
         bool isSep = (ch == ':' || ch == '.');
         int16_t cellW = isSep ? sepW : digitW;
-        uint16_t glyphCol = (isMainPass && ch == ':' && !showColon) ? dimColonCol : fg;
-        countdownFgSprite.setTextColor(glyphCol, bg);
+        if (ch == ':' && !showColon)
+        {
+          cx += cellW;
+          continue;
+        }
+        countdownFgSprite.setTextColor(fg);
         chStr[0] = ch;
         countdownFgSprite.drawString(chStr, cx + (cellW / 2) + dx, cy + dy);
         cx += cellW;
@@ -3604,12 +3634,12 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
 
     if (!inDimClockMode)
     {
-      drawTabularPass(2, 2, shCol, aaBg, false);
-      drawTabularPass(0, 0, mainCol, shCol, true);
+      drawTabularPass(2, 2, shCol);
+      drawTabularPass(0, 0, mainCol);
     }
     else
     {
-      drawTabularPass(0, 0, mainCol, TFT_BLACK, true);
+      drawTabularPass(0, 0, mainCol);
     }
 
     countdownFgSprite.unloadFont();
@@ -3726,15 +3756,15 @@ bool isClockModePillVisible = false;
 unsigned long clockModePillShownMs = 0;
 constexpr unsigned long CLOCK_MODE_PILL_MS = 2500UL;
 
+
 void restoreClockModePillBackground()
 {
   if (inDimClockMode)
   {
-    tft.fillRect(0, 148, SCREEN_W, 24, TFT_BLACK);
+    tft.fillRect(0, 152, SCREEN_W, 24, TFT_BLACK);
   }
   else
   {
-    // Reuse pre-allocated 320x48 countdownFgSprite to restore y = 218..239 with zero heap allocation
     const int16_t stripY = 218;
     const int16_t stripH = SCREEN_H - stripY;
     fillSpriteWithMaldivesSlice(countdownFgSprite, stripY, stripH);
@@ -3753,7 +3783,6 @@ void hideClockModePill()
 
 void showClockModePill(bool isArrived)
 {
-  // Ensure the weather forecast pill isn't left on screen at the same time
   if (isForecastPillVisible)
   {
     hideForecastPill();
@@ -3779,12 +3808,11 @@ void showClockModePill(bool isArrived)
     label = "Countdown";
   }
 
-  int16_t stripY = inDimClockMode ? 148 : 218;
+  int16_t stripY = inDimClockMode ? 152 : 218;
   int16_t stripH = inDimClockMode ? 24 : (SCREEN_H - stripY);
   int16_t pillY  = inDimClockMode ? 3  : 2;
   int16_t pillH  = 20;
 
-  // 1. Prepare 16-bit background strip matching the active screen mode
   TFT_eSprite bgSpr(&tft);
   bgSpr.setColorDepth(16);
   if (bgSpr.createSprite(SCREEN_W, stripH) == nullptr)
@@ -3799,7 +3827,6 @@ void showClockModePill(bool isArrived)
     fillSpriteWithMaldivesSlice(bgSpr, stripY, stripH);
   }
 
-  // 2. Draw pill shape, border, dot & text onto an 8-bit foreground mask
   TFT_eSprite fgSpr(&tft);
   fgSpr.setColorDepth(8);
   if (fgSpr.createSprite(SCREEN_W, stripH) == nullptr)
@@ -3825,7 +3852,6 @@ void showClockModePill(bool isArrived)
   fgSpr.drawString(label, pillX + 18, pillY + (pillH / 2), 2);
   fgSpr.setTextDatum(TL_DATUM);
 
-  // 3. Alpha-blend with lighter translucency (95) over background
   const uint8_t cardBgAlpha = 95;
   const uint8_t detailAlpha = 225;
 

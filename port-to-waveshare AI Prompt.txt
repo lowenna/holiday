@@ -1,0 +1,48 @@
+So.... this project. I've pretty much pushed the capabilities of the AZ-Mod touch 2.8" with ESP32 DEVKIT C (?). Instead, I've bought a new toy - a waveshare 4.3" Box C ESP32-S3 device.
+
+My development laptop is a Surface Laptop 8 X2 Elite 12 Core with 16GB. Unfortunately, I really struggle in vscode with platformio to upload using the com3 port. Hence, I've updated the project to somehow (no idea how google AI did it) use OTA uploading after build. Maybe it will be better on the waveshare, not sure.
+
+Google AI told me to include samples for this device, so they're in the project at *********** (to be included later, sorry!)
+
+The repo was at GitHub.com/lowenna/holiday, but it's more generic now, a general countdown including F1. I'm moving it to GitHub.com/lowenna/countdown, and want everything referring to holiday-xxxx (wifi network, URL, not sure if more?) and the URL for updates pointed at "countdown" instead of "holiday". This includes all the build and command scripts/python scripts.
+
+I want you to reimagine the functionality, pushing the limits of what is capable. Taking account of the amazing capabilities of the new device with swiping and so on. Obviously the core functionality remains F1 and holiday countdown. Think of making it more like an Android head unit in a car or an iPhone in terms of how the user would use it. 
+
+I don't want any situation where the UI is unresponsive. There are in the original code. The exception may be cancelling the WiFi portal.
+
+In terms of code, I want every significant function and variable documented. I want all globals and type definitions and externals all in one block at the top, and if possible, make it such that there is consolidation of repetition. Order all functions in functional groups, avoiding conflicts for prior groups of functions where definitions aren't found. In other words, completely user readable code. Ideally no function should be more than say circa 200-250 lines long, although appreciate that might be hard with loop()
+
+Some ideas once it's working fully to extend - obviously I don't have a holiday end date/time yet. I'd love as much F1 detail as possible, but it MUST use free APIs. Circuit maps being one example. Maybe it could include a background of the car type that won the last session (eg Mercedes if they were fastest in FP1). 
+
+The web portal should be as slick and responsive as possible.
+
+Maybe there is a way to have an amazing startup screen flowing and whatever to make it look professional?
+
+I'm not worried about any optimisations which made the original code work on the AZMOD Touch - deprecated. This is the sole target device (the waveshare). But obviously don't be wasteful with device resources unnecessarily.
+
+The first time user experience should be as slick as possible. Assume they are a complete novice with a blank device, a computer and an iPhone only.
+
+All APIs you use should be free and open, nothing needing a subscription.
+
+For Formula 1, I'd like some custom backgrounds similar to holiday with hi fidelity track pictures or cars of the right season such as who won the last race or is leading the championship. Carbon should remain an option. I'd like track maps incorporated in high fidelity.
+
+Can you also add popular dates to count down to including, but not limited to, and with appropriate backgrounds: Christmas, Birthday, New Year, Easter, Chinese New Year, next bank holiday, solstice (both) although Stonehenge is a good one for summer one - can you think of more? Not sure how these would be triggered. Maybe there could be multiple holidays rather than just one - say up to 5. 
+
+Maybe the holidays could know about flight numbers and it looks up it's track record for departure/arrival times late/early recently, what type of aircraft, optimal seat choices. Don't know, you let me know what you could come up with.  
+
+
+Please fetch and read the complete project source bundle at this URL before answering:
+https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/ai_context.txt
+
+Can you make this a commercial-looking device, not a hobby device for geeks. Whole workflow should be simple for dummies to setup.
+
+No functionality should be "hidden" (such as clicking on top bar for extended weather). There should also be some help screens to indicate how the device functions can be used. 
+
+I want really slick icons of a sensible size something like on iPhone, and the web portal to be similarly slick. I don't mind even if you include a keyboard type thing on the device itself to enter some settings such as wifi password if that makes more sense than being in A WEB portal requiring a phone/computer to configure. 
+
+Files can be organised by logical function such as webportal.c, ota.c, f1-calendar.c, f1-constructors.c, f1-<whatever>.c etc, so all files are a reasonable size in the end. (.c can be .cpp if more appropriate). Everything is fully commented.
+
+The readme and AI prompts in the project should be kept up to date and detailed, including user guides for end users with screenshots
+
+Give a description of what you think you could do.
+

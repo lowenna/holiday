@@ -640,7 +640,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         screenLoading = false;
         const now = new Date();
         st.style.color = '#69f0ae';
-        st.textContent = 'Updated ' + now.toTimeString().slice(0, 8);
+        st.textContent = 'Updated ' + now.toTimeString().slice(0, 8) + ' (tap screen to control)';
       };
       loader.onerror = function() {
         screenLoading = false;
@@ -649,6 +649,39 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       };
       loader.src = '/screen.bmp?t=' + Date.now();
     }
+
+    function syncScreenRefresh() {
+      if (autoScreenTimer) {
+        clearInterval(autoScreenTimer);
+        autoScreenTimer = null;
+      }
+      if (document.getElementById('autoScreenChk').checked && document.getElementById('screenTab').classList.contains('active')) {
+        autoScreenTimer = setInterval(loadScreenShot, 5000);
+      }
+    }
+
+    document.getElementById('liveScreenImg').style.cursor = 'pointer';
+    document.getElementById('liveScreenImg').addEventListener('click', function(e) {
+      const rect = this.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = Math.max(0, Math.min(319, Math.round(((e.clientX - rect.left) / rect.width) * 320)));
+      const y = Math.max(0, Math.min(239, Math.round(((e.clientY - rect.top) / rect.height) * 240)));
+      const st = document.getElementById('screenStatus');
+      st.style.color = '#4dd0e1';
+      st.textContent = 'Tap (' + x + ', ' + y + ')...';
+
+      fetch('/tap?x=' + x + '&y=' + y, { method: 'POST' })
+        .then(function() {
+          setTimeout(function() {
+            screenLoading = false;
+            loadScreenShot();
+          }, 280);
+        })
+        .catch(function() {
+          st.style.color = '#ff8a80';
+          st.textContent = 'Tap failed';
+        });
+    });
 
     function syncScreenRefresh() {
       if (autoScreenTimer) {
