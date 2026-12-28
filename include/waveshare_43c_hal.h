@@ -155,7 +155,7 @@ public:
     if (font < 8) setFont(lgfx::v1::fontdata[font]);
   }
 
-  using lgfx::LGFX_Device::setFreeFont;
+  void setFreeFont(const lgfx::v1::IFont *font = nullptr) { setFont(font); }
   void setFreeFont(int font)
   {
     setFont((font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);
@@ -236,7 +236,7 @@ public:
     if (font < 8) setFont(lgfx::v1::fontdata[font]);
   }
 
-  using lgfx::LGFX_Sprite::setFreeFont;
+  void setFreeFont(const lgfx::v1::IFont *font = nullptr) { setFont(font); }
   void setFreeFont(int font)
   {
     setFont((font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);

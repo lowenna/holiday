@@ -9886,7 +9886,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.28.1507"
+#define FW_VERSION "2026.12.28.1511"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11185,7 +11185,7 @@ public:
     if (font < 8) setFont(lgfx::v1::fontdata[font]);
   }
 
-  using lgfx::LGFX_Device::setFreeFont;
+  void setFreeFont(const lgfx::v1::IFont *font = nullptr) { setFont(font); }
   void setFreeFont(int font)
   {
     setFont((font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);
@@ -11266,7 +11266,7 @@ public:
     if (font < 8) setFont(lgfx::v1::fontdata[font]);
   }
 
-  using lgfx::LGFX_Sprite::setFreeFont;
+  void setFreeFont(const lgfx::v1::IFont *font = nullptr) { setFont(font); }
   void setFreeFont(int font)
   {
     setFont((font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);
