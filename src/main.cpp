@@ -232,6 +232,7 @@ static void syncClockOnBoot(bool &triggerTouchCal)
     }
 #endif
 
+
     if (getLocalTime(&timeinfo, 50) && (timeinfo.tm_year + 1900) >= 2024) break;
 
     unsigned long now = millis();

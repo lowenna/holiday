@@ -5866,6 +5866,7 @@ static void syncClockOnBoot(bool &triggerTouchCal)
     }
 #endif
 
+
     if (getLocalTime(&timeinfo, 50) && (timeinfo.tm_year + 1900) >= 2024) break;
 
     unsigned long now = millis();
@@ -10022,7 +10023,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.28.1619"
+#define FW_VERSION "2026.12.28.1621"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
