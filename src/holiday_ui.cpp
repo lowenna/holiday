@@ -15,7 +15,9 @@
 #include <WebServer.h>
 #include <Preferences.h>
 #include <LittleFS.h>
+#ifndef BOARD_WAVESHARE_43C
 #include <TJpg_Decoder.h>
+#endif
 
 extern TFT_eSPI tft;
 extern WebServer otaServer;

@@ -1,7 +1,11 @@
 #include "nvs_config.h"
 #include <Preferences.h>
 #include <WiFi.h>
+#ifdef BOARD_WAVESHARE_43C
+#include "waveshare_43c_hal.h"
+#else
 #include <TFT_eSPI.h>
+#endif
 #include <nvs.h>
 #include <vector>
 

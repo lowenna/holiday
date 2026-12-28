@@ -5,9 +5,17 @@
 #include <WebServer.h>
 #include <time.h>
 #include <SPI.h>
+#ifdef BOARD_WAVESHARE_43C
+#include "waveshare_43c_hal.h"
+#else
 #include <TFT_eSPI.h>
+#endif
+#ifndef BOARD_WAVESHARE_43C
 #include <TJpg_Decoder.h>
+#endif
+#ifndef BOARD_WAVESHARE_43C
 #include <XPT2046_Touchscreen.h>
+#endif
 #include <vector>
 #include "audio.h"
 #include "iss.h"

@@ -1,6 +1,10 @@
 #pragma once
 #include <Arduino.h>
+#ifdef BOARD_WAVESHARE_43C
+#include "waveshare_43c_hal.h"
+#else
 #include <TFT_eSPI.h>
+#endif
 
 // Unified Dark-Slate UI Palette
 constexpr uint16_t UI_BG         = 0x0000;

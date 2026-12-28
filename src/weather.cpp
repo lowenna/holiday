@@ -1,4 +1,8 @@
+#ifdef BOARD_WAVESHARE_43C
+#include "waveshare_43c_hal.h"
+#else
 #include <TFT_eSPI.h>
+#endif
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <time.h>

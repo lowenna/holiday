@@ -8,7 +8,11 @@
 #include <HTTPClient.h>
 #include <WebServer.h>
 #include <Update.h>
+#ifdef BOARD_WAVESHARE_43C
+#include "waveshare_43c_hal.h"
+#else
 #include <TFT_eSPI.h>
+#endif
 #include <array>
 
 extern TFT_eSPI tft;
@@ -19,6 +23,21 @@ extern void freeCustomBgBuffer();
 extern bool loadCustomBgFromFlash();
 extern void initSprites();
 
+#ifdef BOARD_WAVESHARE_43C
+static constexpr const char *BOARD_OTA_KEY = "waveshare-43c";
+static constexpr uint16_t EXPECTED_CHIP_ID = 0x0009; // ESP32-S3
+#else
+static constexpr const char *BOARD_OTA_KEY = "aztouch";
+static constexpr uint16_t EXPECTED_CHIP_ID = 0x0000; // ESP32
+#endif
+
+static bool isValidChipFirmwareHeader(const uint8_t *buf, size_t len)
+{
+  if (!buf || len < 14) return false;
+  if (buf[0] != 0xE9) return false;
+  uint16_t chipId = (uint16_t)buf[12] | ((uint16_t)buf[13] << 8);
+  return (chipId == EXPECTED_CHIP_ID);
+}
 bool otaInProgress = false;
 String pendingCloudOtaUrl = "";
 
@@ -130,6 +149,15 @@ void handleOTAUpload()
   }
   else if (upload.status == UPLOAD_FILE_WRITE)
   {
+    if (upload.totalSize == 0 && !isValidChipFirmwareHeader(upload.buf, upload.currentSize))
+    {
+      Update.abort();
+      otaInProgress = false;
+      loadCustomBgFromFlash();
+      initSprites();
+      showScreenError("WRONG BOARD BIN", "Firmware is for a different ESP32 chip!", true, 3000);
+      return;
+    }
     if (Update.write(upload.buf, upload.currentSize) != upload.currentSize)
     {
       Update.printError(Serial);
@@ -233,6 +261,11 @@ static void performCloudOTA(const String &binUrl)
       int c = stream->readBytes(buff.data(), min(avail, buff.size()));
       if (c > 0)
       {
+        if (written == 0 && !isValidChipFirmwareHeader(buff.data(), (size_t)c))
+        {
+          Serial.println("[OTA] Rejected cloud binary: wrong ESP32 chip_id");
+          break;
+        }
         if (Update.write(buff.data(), c) != (size_t)c)
           break;
         written += c;
@@ -301,7 +334,10 @@ void checkAndPromptFirmwareUpdate()
   http.end();
 
   String remoteVer = extractJsonString(payload, "version");
-  String binUrl = extractJsonString(payload, "url");
+  String binUrl = extractJsonString(payload, BOARD_OTA_KEY);
+#ifndef BOARD_WAVESHARE_43C
+  if (binUrl.length() == 0) binUrl = extractJsonString(payload, "url");
+#endif
 
   if (remoteVer.length() == 0 || binUrl.length() == 0 || remoteVer <= String(FW_VERSION))
     return;

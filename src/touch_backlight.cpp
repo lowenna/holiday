@@ -2,8 +2,11 @@
 #include "ui_widgets.h"
 #include "gpiopins.h"
 #include <SPI.h>
+#ifdef BOARD_WAVESHARE_43C
+#include "waveshare_43c_hal.h"
+#else
 #include <TFT_eSPI.h>
-#include <XPT2046_Touchscreen.h>
+#endif
 #include <Preferences.h>
 #include <WebServer.h>
 
@@ -46,11 +49,13 @@ unsigned long lastBacklightBoostMs = 0;
 // Initializes XPT2046 SPI touchscreen
 void initTouchscreen()
 {
+#ifndef BOARD_WAVESHARE_43C
   pinMode(AZTOUCH_TOUCH_CS, OUTPUT);
   digitalWrite(AZTOUCH_TOUCH_CS, HIGH);
   SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI);
   touch.begin();
   touch.setRotation(1);
+#endif
 }
 
 // Reads a calibrated touch coordinate (supports virtual taps and 4-corner bilinear mapping)
@@ -175,13 +180,23 @@ void runTouchCalibration()
   playBeep(1319, 90);
 }
 
+// Writes PWM brightness on AZ-Touch or updates state on Waveshare S3
+static void applyBacklightDuty(uint8_t level)
+{
+  currentBacklightLevel = level;
+#ifndef BOARD_WAVESHARE_43C
+  ledcWrite(BL_PWM_CHANNEL, level);
+#endif
+}
+
 // Initializes 5 kHz active-LOW PWM backlight on GPIO 15
 void initBacklightPWM()
 {
+#ifndef BOARD_WAVESHARE_43C
   ledcSetup(BL_PWM_CHANNEL, 5000, 8);
   ledcAttachPin(AZTOUCH_BL_PIN, BL_PWM_CHANNEL);
-  ledcWrite(BL_PWM_CHANNEL, BL_BRIGHT_DAY);
-  currentBacklightLevel = BL_BRIGHT_DAY;
+#endif
+  applyBacklightDuty(BL_BRIGHT_DAY);
 }
 
 // Restores full UI when waking from dim night clock mode
@@ -203,24 +218,24 @@ void updateAutoBacklight(bool isArrived)
   if (!gDimmerEnabled)
   {
     if (inDimClockMode) wakeFromDimClockMode(isArrived);
-    if (currentBacklightLevel != BL_BRIGHT_DAY) { currentBacklightLevel = BL_BRIGHT_DAY; ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel); }
+    if (currentBacklightLevel != BL_BRIGHT_DAY) applyBacklightDuty(BL_BRIGHT_DAY);
     return;
   }
   unsigned long sinceTouch = millis() - lastBacklightBoostMs;
   if (sinceTouch < 15000UL)
   {
     if (inDimClockMode) wakeFromDimClockMode(isArrived);
-    if (currentBacklightLevel != BL_BRIGHT_DAY) { currentBacklightLevel = BL_BRIGHT_DAY; ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel); }
+    if (currentBacklightLevel != BL_BRIGHT_DAY) applyBacklightDuty(BL_BRIGHT_DAY);
   }
   else if (sinceTouch < 45000UL)
   {
     if (inDimClockMode) wakeFromDimClockMode(isArrived);
     uint8_t target = (uint8_t)(((uint32_t)BL_BRIGHT_NIGHT * (sinceTouch - 15000UL)) / 30000UL);
-    if (abs((int)target - (int)currentBacklightLevel) >= 2) { currentBacklightLevel = target; ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel); }
+    if (abs((int)target - (int)currentBacklightLevel) >= 2) applyBacklightDuty(target);
   }
   else
   {
-    if (currentBacklightLevel != BL_BRIGHT_NIGHT) { currentBacklightLevel = BL_BRIGHT_NIGHT; ledcWrite(BL_PWM_CHANNEL, currentBacklightLevel); }
+    if (currentBacklightLevel != BL_BRIGHT_NIGHT) applyBacklightDuty(BL_BRIGHT_NIGHT);
     if (!inDimClockMode && !isWeatherPopupOpen && sinceTouch >= 390000UL)
     {
       inDimClockMode = true; isClockModePillVisible = false; isForecastPillVisible = false;

@@ -1,5 +1,9 @@
 #pragma once
+#ifdef BOARD_WAVESHARE_43C
+#include "waveshare_43c_hal.h"
+#else
 #include <XPT2046_Touchscreen.h>
+#endif
 extern XPT2046_Touchscreen touch;
 #include <Arduino.h>
 

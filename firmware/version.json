@@ -1,4 +1,8 @@
 {
-  "version": "2026.12.28.1317",
-  "url": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware.bin"
+  "version": "2026.12.28.1344",
+  "url": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
+  "urls": {
+    "aztouch": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
+    "waveshare-43c": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-waveshare-43c.bin"
+  }
 }

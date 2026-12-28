@@ -14,8 +14,14 @@
 #include <Preferences.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+#ifdef BOARD_WAVESHARE_43C
+#include "waveshare_43c_hal.h"
+#else
 #include <TFT_eSPI.h>
+#endif
+#ifndef BOARD_WAVESHARE_43C
 #include <XPT2046_Touchscreen.h>
+#endif
 #include <nvs.h>
 #include <esp_chip_info.h>
 #include <esp_ota_ops.h>
@@ -49,7 +55,7 @@ static volatile bool gScreenCaptureBusy = false;
 void initHostname()
 {
   uint16_t shortId = (uint16_t)(ESP.getEfuseMac() >> 32);
-  snprintf(otaHostname, sizeof(otaHostname), "holiday-%04x", shortId);
+  snprintf(otaHostname, sizeof(otaHostname), "countdown-%04x", shortId);
 }
 
 // Frees any temporary background JPEG buffer
@@ -171,12 +177,14 @@ static void handleScreenBmp()
   }
   free(buf);
 
+  #ifndef BOARD_WAVESHARE_43C
   digitalWrite(TFT_CS, HIGH);
   digitalWrite(AZTOUCH_TOUCH_CS, HIGH);
   SPI.end();
   SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, AZTOUCH_TOUCH_CS);
   touch.begin();
   touch.setRotation(1);
+#endif
   touchWasDown = false;
   gScreenCaptureBusy = false;
 }
@@ -232,6 +240,11 @@ static void handleSysInfo()
   char upBuf[32];
   snprintf(upBuf, sizeof(upBuf), "%luh %02lum %02lus", upSec / 3600UL, (upSec % 3600UL) / 60UL, upSec % 60UL);
 
+  #ifdef BOARD_WAVESHARE_43C
+  const char *boardKey = "waveshare-43c";
+#else
+  const char *boardKey = "aztouch";
+#endif
   uint32_t heapTot = ESP.getHeapSize(), heapFree = ESP.getFreeHeap();
   uint32_t fsTot = LittleFS.begin(true) ? (uint32_t)LittleFS.totalBytes() : 0;
   uint32_t fsUse = (fsTot > 0) ? (uint32_t)LittleFS.usedBytes() : 0;

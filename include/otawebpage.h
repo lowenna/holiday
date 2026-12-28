@@ -306,7 +306,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
   </div>
   <script>
     const BG_REPO_BASE = "https://raw.githubusercontent.com/lowenna/holiday/master/backgrounds";
-    let CURRENT_VER = "";
+    let CURRENT_VER = ""; let CURRENT_BOARD = "aztouch";
     let settingsLoaded = false;
     let cloudBinUrl = "";
     let autoRefreshTimer = null;
@@ -733,7 +733,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       fetch('/sysinfo')
         .then(function(r) { return r.json(); })
         .then(function(d) {
-          CURRENT_VER = d.fw || "";
+          CURRENT_VER = d.fw || ""; if (d.board) CURRENT_BOARD = d.board;
           document.getElementById('devHost').textContent = d.hostname || "";
           document.getElementById('devVer').textContent = "v" + CURRENT_VER;
 
@@ -881,7 +881,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function(data) {
           if (data.version && data.version > CURRENT_VER) {
-            cloudBinUrl = data.url; ghStatus.style.color = '#69f0ae';
+            const targetUrl = (data.urls && data.urls[CURRENT_BOARD]) ? data.urls[CURRENT_BOARD] : (CURRENT_BOARD === "aztouch" ? data.url : ""); if (!targetUrl) { ghStatus.style.color = '#ff8a80'; ghStatus.textContent = 'No cloud build published yet for ' + CURRENT_BOARD; return; } cloudBinUrl = targetUrl; ghStatus.style.color = '#69f0ae';
             ghStatus.textContent = 'New version available: v' + data.version;
             installBtn.textContent = 'Install v' + data.version + ' Now'; installBtn.style.display = 'block';
           } else {

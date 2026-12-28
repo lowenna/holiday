@@ -6,6 +6,12 @@ from datetime import datetime
 
 REPO_RAW_BASE = "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware"
 
+def get_board_key(env):
+    pio_env = env.subst("$PIOENV").lower()
+    if "waveshare" in pio_env:
+        return "waveshare-43c"
+    return "aztouch"
+
 def after_build(source, target, env):
     bin_path = str(next(iter(target)))
     if not os.path.exists(bin_path):
@@ -28,20 +34,36 @@ def after_build(source, target, env):
                         version_str = next(it)
                     break
 
-    # 1. Copy compiled firmware.bin into /firmware/firmware.bin
-    dest_bin = os.path.join(fw_dir, "firmware.bin")
+    board_key = get_board_key(env)
+    bin_filename = f"firmware-{board_key}.bin"
+    dest_bin = os.path.join(fw_dir, bin_filename)
     shutil.copy2(bin_path, dest_bin)
 
-    # 2. Write /firmware/version.json
+    dest_json = os.path.join(fw_dir, "version.json")
+    urls_map = {
+        "aztouch": f"{REPO_RAW_BASE}/firmware-aztouch.bin",
+        "waveshare-43c": f"{REPO_RAW_BASE}/firmware-waveshare-43c.bin"
+    }
+    if os.path.exists(dest_json):
+        try:
+            with open(dest_json, "r", encoding="utf-8") as f:
+                existing = json.load(f)
+                if isinstance(existing.get("urls"), dict):
+                    urls_map.update(existing["urls"])
+        except Exception:
+            pass
+
+    urls_map[board_key] = f"{REPO_RAW_BASE}/{bin_filename}"
+
     version_data = {
         "version": version_str,
-        "url": f"{REPO_RAW_BASE}/firmware.bin"
+        "url": urls_map["aztouch"],
+        "urls": urls_map
     }
-    dest_json = os.path.join(fw_dir, "version.json")
     with open(dest_json, "w", encoding="utf-8") as f:
         json.dump(version_data, f, indent=2)
 
-    print(f"[OTA] Published v{version_str} -> {dest_bin}")
+    print(f"[OTA] Published v{version_str} ({board_key}) -> {dest_bin}")
 
 def stamp_version_before_build():
     project_dir = env.subst("$PROJECT_DIR")

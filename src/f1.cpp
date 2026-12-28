@@ -1,6 +1,10 @@
 #include "f1.h"
 #include "audio.h"
+#ifdef BOARD_WAVESHARE_43C
+#include "waveshare_43c_hal.h"
+#else
 #include <TFT_eSPI.h>
+#endif
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WebServer.h>
@@ -718,7 +722,7 @@ static bool fetchJolpicaUrl(WiFiClientSecure &secClient, const char *path, Strin
     return false;
   }
 
-  http.addHeader("User-Agent", "HolidayCountdownESP32/1.0");
+  http.addHeader("User-Agent", "CountdownDisplayESP32/1.0");
   int code = http.GET();
   bool ok = false;
   if (code == HTTP_CODE_OK)
@@ -749,7 +753,7 @@ static bool fetchSportstimesYearJson(WiFiClientSecure &secClient, int year, Stri
   if (!http.begin(secClient, url))
     return false;
 
-  http.addHeader("User-Agent", "HolidayCountdownESP32/1.0");
+  http.addHeader("User-Agent", "CountdownDisplayESP32/1.0");
   int code = http.GET();
   bool ok = false;
   if (code == HTTP_CODE_OK)
@@ -1198,7 +1202,7 @@ static int fetchAndCacheSeasonResultsStreaming(WiFiClientSecure &secClient, int 
     if (!http.begin(secClient, url))
       break;
 
-    http.addHeader("User-Agent", "HolidayCountdownESP32/1.0");
+    http.addHeader("User-Agent", "CountdownDisplayESP32/1.0");
     int code = http.GET();
     if (code != HTTP_CODE_OK)
     {
