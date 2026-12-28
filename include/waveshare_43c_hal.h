@@ -101,6 +101,26 @@ public:
     setPanel(&_panel_instance);
   }
 
+  bool hasTouchHardware()
+  {
+    static int8_t cached = -1;
+    if (cached < 0) {
+      Wire.begin(8, 9);
+      Wire.beginTransmission(0x5D);
+      bool ok5d = (Wire.endTransmission() == 0);
+      Wire.beginTransmission(0x14);
+      bool ok14 = (Wire.endTransmission() == 0);
+      cached = (ok5d || ok14) ? 1 : 0;
+    }
+    return cached == 1;
+  }
+
+  template <typename T> bool getTouch(T *x, T *y)
+  {
+    if (!hasTouchHardware()) return false;
+    return lgfx::LGFX_Device::getTouch(x, y);
+  }
+
   // TFT_eSPI compatibility shims
   uint16_t alphaBlend(uint8_t alpha, uint16_t fgc, uint16_t bgc)
   {
@@ -282,6 +302,7 @@ static TJpgDecCompat TJpgDec;
 
 inline void ws43cSetBacklight(bool on)
 {
+  static int8_t hasCh422g = -1;   if (hasCh422g == 0) return;   Wire.begin(8, 9);   if (hasCh422g < 0) {     Wire.beginTransmission(0x24);     hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;     if (hasCh422g == 0) return;   }
   Wire.begin(8, 9);
   Wire.beginTransmission(0x24);
   Wire.write(0x01); // CH422G output mode

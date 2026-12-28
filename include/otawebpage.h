@@ -262,8 +262,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <span id="screenStatus" style="font-size:12px;color:#aaa;">Ready</span>
       </div>
-      <div style="background:#000;border:1px solid #333;border-radius:8px;overflow:hidden;width:320px;height:240px;margin:0 auto;">
-        <img id="liveScreenImg" width="320" height="240" alt="ESP32 Screen" style="width:320px;height:240px;display:block;image-rendering:pixelated;">
+      <div style="background:#000;border:1px solid #333;border-radius:8px;overflow:hidden;width:100%;max-width:380px;aspect-ratio:320/240;margin:0 auto;" id="liveScreenBox">
+        <img id="liveScreenImg" alt="ESP32 Screen" style="width:100%;height:100%;display:block;image-rendering:pixelated;">
       </div>
       <div class="info-actions">
         <button type="button" id="refreshScreenBtn" style="background:#00acc1;">Refresh</button>
@@ -306,7 +306,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
   </div>
   <script>
     const BG_REPO_BASE = "https://raw.githubusercontent.com/lowenna/holiday/master/backgrounds";
-    let CURRENT_VER = ""; let CURRENT_BOARD = "aztouch";
+    let CURRENT_VER = ""; let CURRENT_BOARD = "aztouch"; let DISP_W = 320; let DISP_H = 240;
     let settingsLoaded = false;
     let cloudBinUrl = "";
     let autoRefreshTimer = null;
@@ -664,8 +664,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     document.getElementById('liveScreenImg').addEventListener('click', function(e) {
       const rect = this.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
-      const x = Math.max(0, Math.min(319, Math.round(((e.clientX - rect.left) / rect.width) * 320)));
-      const y = Math.max(0, Math.min(239, Math.round(((e.clientY - rect.top) / rect.height) * 240)));
+      const x = Math.max(0, Math.min(DISP_W - 1, Math.round(((e.clientX - rect.left) / rect.width) * DISP_W)));
+      const y = Math.max(0, Math.min(DISP_H - 1, Math.round(((e.clientY - rect.top) / rect.height) * DISP_H)));
       const st = document.getElementById('screenStatus');
       st.style.color = '#4dd0e1';
       st.textContent = 'Tap (' + x + ', ' + y + ')...';
@@ -733,7 +733,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       fetch('/sysinfo')
         .then(function(r) { return r.json(); })
         .then(function(d) {
-          CURRENT_VER = d.fw || ""; if (d.board) CURRENT_BOARD = d.board;
+          CURRENT_VER = d.fw || ""; if (d.board) CURRENT_BOARD = d.board; if (d.dispW && d.dispH) { DISP_W = d.dispW; DISP_H = d.dispH; const sb = document.getElementById("liveScreenBox"); if (sb) sb.style.aspectRatio = DISP_W + "/" + DISP_H; }
           document.getElementById('devHost').textContent = d.hostname || "";
           document.getElementById('devVer').textContent = "v" + CURRENT_VER;
 
