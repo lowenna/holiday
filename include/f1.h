@@ -75,6 +75,5 @@ bool hasF1ScheduleLoaded();
 void drawF1SplashScreen();
 void updateF1SplashProgress();
 void playF1StartingLightsSequence();
-void playF1ThemeMelody();
 void stopF1Audio();
 void updateF1Audio();

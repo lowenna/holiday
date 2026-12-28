@@ -138,7 +138,6 @@ static void storeCachedRoundResults(int seasonYear, int roundNum, const F1RaceRe
 }
 
 
-static String gLastF1DebugStatus = "";
 
 static uint16_t teamIdToColor(const char *teamId)
 {
@@ -715,7 +714,6 @@ static bool fetchJolpicaUrl(WiFiClientSecure &secClient, const char *path, Strin
 
   if (!http.begin(secClient, url))
   {
-    gLastF1DebugStatus = "TLS begin failed";
     Serial.println("[F1] TLS begin failed");
     return false;
   }
@@ -728,12 +726,9 @@ static bool fetchJolpicaUrl(WiFiClientSecure &secClient, const char *path, Strin
     readHttpStreamToString(http, outBody, 24000);
     ok = (outBody.indexOf("\"MRData\"") >= 0);
     Serial.printf("[F1] HTTP 200 len=%d ok=%d\n", outBody.length(), ok ? 1 : 0);
-    if (!ok)
-      gLastF1DebugStatus = "Invalid JSON";
-  }
+    }
   else
   {
-    gLastF1DebugStatus = "HTTP " + String(code) + " (" + String(path) + ")";
     Serial.printf("[F1] HTTP ERR %d for %s\n", code, path);
   }
   http.end();
@@ -3050,10 +3045,6 @@ void playF1StartingLightsSequence()
   startF1AudioSequence(F1_SEQ_LIGHTS);
 }
 
-void playF1ThemeMelody()
-{
-  startF1AudioSequence(F1_SEQ_THEME);
-}
 
 void stopF1Audio()
 {

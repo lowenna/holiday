@@ -23,7 +23,6 @@ extern void drawModernButton(int16_t x, int16_t y, int16_t w, int16_t h,
                              const String &label, uint16_t fillCol, uint16_t borderCol, uint16_t textCol = TFT_WHITE);
 extern bool getTouchPixel(uint16_t &x, uint16_t &y);
 
-bool triggerOpenIssFromWeb = false;
 
 static constexpr uint16_t ISS_BG         = 0x0000;
 static constexpr uint16_t ISS_CARD       = 0x18E3;
