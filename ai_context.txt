@@ -3622,572 +3622,6 @@ void updateF1Audio()
 
   gF1StepEndMs = now + seq[gF1SeqIndex].durMs;
 }
-===== FILE: src\google-ai-main.cpp =====
-#include <WiFiManager.h>
-#include <WiFiMulti.h>
-#include <Preferences.h>
-#include <LittleFS.h>
-#include <WebServer.h>
-#include <time.h>
-#include <SPI.h>
-#include <TFT_eSPI.h>
-#include <TJpg_Decoder.h>
-#include <XPT2046_Touchscreen.h>
-#include <vector>
-#include "audio.h"
-#include "iss.h"
-#include "planets.h"
-#include "fw_version.h"
-#include "ota_updater.h"
-#include "f1.h"
-#include "gpiopins.h"
-#include "ui_widgets.h"
-#include "nvs_config.h"
-#include "touch_backlight.h"
-#include "web_portal.h"
-#include "holiday_ui.h"
-#include "boot_wifi.h"
-
-SET_LOOP_TASK_STACK_SIZE(16384);
-
-constexpr int16_t TOUCH_MIN_Z = 250;
-extern bool gHasValidFlashBg;
-volatile bool gSettingsUpdatedRedraw = false;
-
-WebServer otaServer(80);
-
-extern void drawWeatherBadge();
-extern void startBackgroundWeatherFetch();
-extern volatile bool weatherFetchInProgress;
-extern volatile bool weatherReadyToDraw;
-extern bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty);
-extern void closeWeatherDetailPopup(bool isArrived);
-extern bool isWeatherPopupOpen;
-extern bool isForecastPillVisible;
-extern unsigned long forecastPillShownMs;
-extern void hideForecastPill();
-extern unsigned long weatherPopupOpenedMs;
-extern String weatherTempStr;
-extern bool weatherGeoFailed;
-extern long destUtcOffsetSec;
-extern bool hasDestUtcOffset;
-extern unsigned long WEATHER_INTERVAL_MS;
-extern unsigned long lastWeatherFetchMs;
-
-extern int gSelectedF1Round;
-extern time_t getSelectedF1TargetEpoch(time_t nowUtc);
-extern bool stepSelectedF1Round(int delta);
-extern bool hasF1CalendarLoaded();
-
-constexpr int16_t SCREEN_W = 320;
-constexpr int16_t COUNTDOWN_Y = 169;
-constexpr int16_t COUNTDOWN_H = 48;
-const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
-
-TFT_eSPI tft = TFT_eSPI();
-TFT_eSprite topTimeSprite(&tft);
-TFT_eSprite countdownFgSprite(&tft);
-Preferences prefs;
-
-bool holidayCelebrated = false;
-bool touchWasDown = false;
-unsigned long lastInteractionMillis = 0;
-
-char gHour[3] = "10";
-char gMins[3] = "00";
-char gDay[3] = "05";
-char gMonth[3] = "12";
-char gYear[5] = "2026";
-char gWhere[21] = "Horubadhoo";
-char gHomeWhere[21] = "Croydon";
-char gClockHex[8] = "#06143a";
-uint16_t gClockColor565 = TFT_NAVY;
-bool gClockColorIsBright = false;
-
-bool gSoundEnabled = true;
-bool gWeatherEnabled = true;
-bool gDimmerEnabled = true;
-bool gIslandPlusOne = false;
-bool gRainAsPercent = false;
-bool gUsedHttpTimeFallback = false;
-time_t rawhol = 0;
-
-// Plays a short UI feedback tone when audio is enabled
-void playBeep(uint16_t freq, uint16_t durMs)
-{
-  if (gSoundEnabled) tone(AZTOUCH_BEEPER, freq, durMs);
-}
-
-// Returns effective destination timezone offset including optional +1h resort shift
-long getEffectiveDestOffsetSec()
-{
-  return destUtcOffsetSec + (gIslandPlusOne ? 3600L : 0L);
-}
-
-
-// Plays the celebratory ascending chime sequence when holiday arrival time is reached
-void playHolidayFanfare()
-{
-  if (!gSoundEnabled) return;
-  LcarsAudio::beepBoot();
-  unsigned long start = millis();
-  while (millis() - start < 450) LcarsAudio::update();
-
-  const int notes[] = {523, 659, 784, 1047};
-  const int durations[] = {140, 140, 140, 420};
-  for (int i = 0; i < 4; i++)
-  {
-    tone(AZTOUCH_BEEPER, notes[i], durations[i]);
-    delay(durations[i] + 40);
-  }
-  noTone(AZTOUCH_BEEPER);
-}
-
-// Converts a broken-down UTC struct tm into Unix epoch seconds
-time_t utcTmToEpoch(const struct tm &t)
-{
-  int year = t.tm_year + 1900, month = t.tm_mon + 1, day = t.tm_mday;
-  if (month <= 2) { year -= 1; month += 12; }
-  long days = 365L * year + year / 4 - year / 100 + year / 400 + (153 * (month - 3) + 2) / 5 + day - 719469L;
-  return (time_t)(days * 86400L + t.tm_hour * 3600L + t.tm_min * 60L + t.tm_sec);
-}
-
-
-
-// Configures ILI9341 display registers to eliminate dark-slate panel shimmer
-static void initDisplayHardware()
-{
-  tft.init();
-  initBacklightPWM();
-  tft.setRotation(1);
-  tft.fillScreen(TFT_BLACK);
-  tft.setSwapBytes(true);
-
-  tft.startWrite();
-  tft.writecommand(0xB1); tft.writedata(0x00); tft.writedata(0x1B);
-  tft.writecommand(0xC5); tft.writedata(0x31); tft.writedata(0x3C);
-  tft.writecommand(0xC7); tft.writedata(0xC0);
-  tft.endWrite();
-}
-
-// Connects to saved Wi-Fi networks or launches the captive setup portal
-static void connectWifiOnBoot(WiFiMulti &wifiMulti, int savedWifiCount, const String &savedLabel, bool &triggerTouchCal)
-{
-  bool wifiConnected = false;
-  if (savedWifiCount > 0)
-  {
-    WiFi.setHostname(otaHostname);
-    unsigned long wifiStartMs = millis(), lastDotMs = 0;
-    int dotStep = 0;
-    while (WiFi.status() != WL_CONNECTED && (millis() - wifiStartMs < 15000UL))
-    {
-      wifiMulti.run(1500);
-      if (!triggerTouchCal && touch.touched() && touch.getPoint().z > TOUCH_MIN_Z)
-      {
-        triggerTouchCal = true;
-        notifyStartupCalibrationQueued();
-      }
-      if (millis() - lastDotMs >= 300UL)
-      {
-        lastDotMs = millis();
-        dotStep = (dotStep % 3) + 1;
-        String dots = (dotStep == 1) ? "." : ((dotStep == 2) ? ".." : "...");
-        updateBootStepRow(0, BOOT_STEP_ACTIVE, "Connecting to Wi-Fi" + dots, savedLabel);
-      }
-      delay(20);
-    }
-    wifiConnected = (WiFi.status() == WL_CONNECTED);
-  }
-
-  if (!wifiConnected)
-  {
-    WiFi.disconnect(true);
-    delay(200);
-    WiFi.mode(WIFI_AP_STA);
-    WiFiManager wifiManager;
-    wifiManager.setDebugOutput(false);
-    std::vector<const char *> wmMenu = {"wifi", "exit"};
-    wifiManager.setMenu(wmMenu);
-    wifiManager.setAPCallback(configModeCallback);
-    wifiManager.setBreakAfterConfig(true);
-    wifiManager.setConfigPortalTimeout(600);
-    wifiManager.setConfigPortalBlocking(false);
-    if (!wifiManager.getConfigPortalActive()) wifiManager.startConfigPortal(otaHostname);
-
-    bool portalCancelled = false;
-    bool timedOut = runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
-    if (WiFi.status() != WL_CONNECTED)
-    {
-      showScreenError("WI-FI ERROR", timedOut ? "Setup portal timed out.\nRestarting in 5s..." : "Wi-Fi setup cancelled.\nRestarting in 5s...", true, 5000);
-      ESP.restart();
-    }
-    saveWifiSlot(WiFi.SSID(), WiFi.psk());
-  }
-  updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
-}
-
-// Synchronizes system clock via NTP with automatic HTTPS Date header fallback
-static void syncClockOnBoot(bool &triggerTouchCal)
-{
-  configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
-  struct tm timeinfo;
-  unsigned long ntpStartMs = millis(), lastNtpDotMs = 0, lastHttpFallbackMs = 0;
-  int ntpDotStep = 0;
-  bool usedHttpFallback = false;
-
-  while (true)
-  {
-    otaServer.handleClient();
-    if (!triggerTouchCal && touch.touched() && touch.getPoint().z > TOUCH_MIN_Z)
-    {
-      triggerTouchCal = true;
-      notifyStartupCalibrationQueued();
-    }
-    if (getLocalTime(&timeinfo, 50) && (timeinfo.tm_year + 1900) >= 2024) break;
-
-    unsigned long now = millis();
-    if ((now - ntpStartMs >= 8000UL) && (now - lastHttpFallbackMs >= 8000UL))
-    {
-      lastHttpFallbackMs = now;
-      updateBootStepRow(1, BOOT_STEP_WARN, "NTP blocked, trying HTTPS...", "Fetching web time");
-      if (syncTimeFromHttpHeader() && getLocalTime(&timeinfo, 50) && (timeinfo.tm_year + 1900) >= 2024)
-      {
-        usedHttpFallback = true;
-        break;
-      }
-      configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
-    }
-
-    if (now - lastNtpDotMs >= 300UL)
-    {
-      lastNtpDotMs = now;
-      ntpDotStep = (ntpDotStep % 3) + 1;
-      String dots = (ntpDotStep == 1) ? "." : ((ntpDotStep == 2) ? ".." : "...");
-      if (now - ntpStartMs < 8000UL)
-        updateBootStepRow(1, BOOT_STEP_ACTIVE, "Getting Internet time" + dots, "Syncing UK clock (GMT/BST)");
-      else
-        updateBootStepRow(1, BOOT_STEP_WARN, "Retrying time sync" + dots, "NTP + HTTPS (" + String((now - ntpStartMs) / 1000UL) + "s)");
-    }
-    delay(20);
-  }
-
-  gUsedHttpTimeFallback = usedHttpFallback;
-  char tBuf[24];
-  snprintf(tBuf, sizeof(tBuf), "%s%02d:%02d:%02d", usedHttpFallback ? "HTTPS: " : "Synced: ", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
-  updateBootStepRow(1, BOOT_STEP_DONE, "Internet time synced", String(tBuf));
-  delay(650);
-}
-
-// Draws the active primary screen (Formula 1 or Holiday Countdown)
-static void renderActiveHomeScreen(bool isArrived)
-{
-  if (gF1ModeEnabled)
-  {
-    if (hasF1ScheduleLoaded()) drawF1MainStatic();
-    else drawF1SplashScreen();
-  }
-  else
-  {
-    tft.fillScreen(TFT_BLACK);
-    displaySSIDAndWhen();
-    drawStaticBackgroundImage();
-    drawWhere(isArrived);
-    if (gWeatherEnabled) drawWeatherBadge();
-  }
-}
-
-void setup()
-{
-  Serial.begin(115200);
-  delay(150);
-  initDisplayHardware();
-  purgeLegacyNvsNamespaces();
-  initHostname();
-  initCpuTelemetry();
-
-  WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);
-  WiFi.setAutoReconnect(true);
-  WiFi.setTxPower(WIFI_POWER_19_5dBm);
-
-  WiFiMulti wifiMulti;
-  String savedLabel = "";
-  int savedWifiCount = loadSavedWifiSlots(wifiMulti, savedLabel);
-  drawBootWelcomeScreen(savedLabel);
-
-  LcarsAudio::begin(AZTOUCH_BEEPER);
-  initTouchscreen();
-  readPreferences();
-  LcarsAudio::setEnabled(gSoundEnabled);
-
-  bool triggerTouchCal = false;
-  connectWifiOnBoot(wifiMulti, savedWifiCount, savedLabel, triggerTouchCal);
-
-  if (strcmp(gBgSetting, "builtin") != 0 && strcmp(gBgSetting, "custom") != 0 && !gHasValidFlashBg)
-    if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
-
-  gMdnsOk = setupOTA();
-  checkAndPromptFirmwareUpdate();
-  syncClockOnBoot(triggerTouchCal);
-
-  if (triggerTouchCal) runTouchCalibration();
-  tft.fillScreen(TFT_BLACK);
-
-  struct tm holtimeinfo = {};
-  holtimeinfo.tm_hour = atoi(gHour); holtimeinfo.tm_min = atoi(gMins);
-  holtimeinfo.tm_mday = atoi(gDay);  holtimeinfo.tm_mon = atoi(gMonth) - 1;
-  holtimeinfo.tm_year = atoi(gYear) - 1900; holtimeinfo.tm_isdst = -1;
-  rawhol = mktime(&holtimeinfo);
-  if (rawhol == (time_t)-1)
-    showScreenError("DATE ERROR", "Could not parse holiday target date.\nPlease re-run setup.", true, 4000);
-
-  initSprites();
-  renderActiveHomeScreen(false);
-  lastWeatherFetchMs = millis();
-  startBackgroundWeatherFetch();
-  if (gF1ModeEnabled) startBackgroundF1Fetch(true);
-
-  lastInteractionMillis = millis();
-  lastBacklightBoostMs = millis();
-}
-
-// Processes background F1 and weather fetches and redraws when new data arrives
-static void updateBackgroundFetches(bool isArrived, bool &lastF1ModeState, unsigned long &lastF1FetchMs, unsigned long &lastF1SplashTickMs, time_t &lastRenderedSec)
-{
-  if (gF1ModeEnabled)
-  {
-    if (!lastF1ModeState)
-    {
-      gSelectedF1Round = -1;
-      renderActiveHomeScreen(isArrived);
-      lastRenderedSec = 0;
-    }
-    if (f1FetchInProgress && !gF1MainScreenDrawn && !inDimClockMode && (millis() - lastF1SplashTickMs >= 250UL))
-    {
-      lastF1SplashTickMs = millis();
-      updateF1SplashProgress();
-    }
-
-    bool calReady = hasF1CalendarLoaded();
-    unsigned long f1Interval = calReady ? WEATHER_INTERVAL_MS : 10000UL;
-    if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= f1Interval))))
-    {
-      lastF1FetchMs = millis();
-      if (!calReady) { topTimeSprite.deleteSprite(); countdownFgSprite.deleteSprite(); }
-      startBackgroundF1Fetch(true);
-    }
-
-    if (f1ReadyToDraw)
-    {
-      f1ReadyToDraw = false;
-      initSprites();
-      static bool testedF1AudioOnce = false;
-      if (hasF1ScheduleLoaded() && !testedF1AudioOnce) { testedF1AudioOnce = true; playF1StartingLightsSequence(); }
-      if (!inDimClockMode) { renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
-    }
-  }
-  else if (lastF1ModeState && !inDimClockMode)
-  {
-    renderActiveHomeScreen(isArrived);
-    lastRenderedSec = 0;
-  }
-  lastF1ModeState = gF1ModeEnabled;
-
-  unsigned long wxInterval = (weatherTempStr.length() == 0 && !weatherGeoFailed) ? 120000UL : WEATHER_INTERVAL_MS;
-  if (!weatherFetchInProgress && (millis() - lastWeatherFetchMs >= wxInterval))
-  {
-    lastWeatherFetchMs = millis();
-    startBackgroundWeatherFetch();
-  }
-  if (weatherReadyToDraw)
-  {
-    weatherReadyToDraw = false;
-    if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen) drawWeatherBadge();
-  }
-}
-
-// Handles all touchscreen interactions on the primary Holiday and Formula 1 screens
-static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool isArrived, bool blinkState, time_t rawlocal, time_t nowUtc, time_t &lastRenderedSec)
-{
-  if (!freshTap) return;
-  gTotalTaps++;
-  lastInteractionMillis = millis();
-  lastBacklightBoostMs = millis();
-
-  if (inDimClockMode)
-  {
-    isClockModePillVisible = false; isForecastPillVisible = false;
-    if (gF1ModeEnabled) gSelectedF1Round = -1;
-    wakeFromDimClockMode(isArrived);
-    lastRenderedSec = 0;
-    return;
-  }
-
-  if (!isWeatherPopupOpen && ty <= 40)
-  {
-    if (tx <= 45)
-    {
-      isClockModePillVisible = false; isForecastPillVisible = false;
-      openWifiSetupDirect(isArrived);
-      lastRenderedSec = 0;
-      return;
-    }
-    if (tx >= 230)
-    {
-      isClockModePillVisible = false; isForecastPillVisible = false;
-      playBeep(880, 60);
-      openInAppSetup();
-      if (gF1ModeEnabled) { gSelectedF1Round = -1; renderActiveHomeScreen(isArrived); }
-      lastRenderedSec = 0;
-      return;
-    }
-  }
-
-  if (gF1ModeEnabled && ty >= 110 && ty <= 162 && hasF1ScheduleLoaded())
-  {
-    int delta = (tx <= 46) ? -1 : ((tx >= 274) ? 1 : 0);
-    if (delta != 0 && stepSelectedF1Round(delta))
-    {
-      playBeep((delta < 0) ? 880 : 1047, 40);
-      time_t targetEp = getSelectedF1TargetEpoch(nowUtc);
-      int totalSecs = (targetEp > nowUtc) ? (int)difftime(targetEp, nowUtc) : 0;
-      drawF1MainCountdown(totalSecs / 86400, (totalSecs % 86400) / 3600, (totalSecs % 3600) / 60, totalSecs % 60, blinkState, rawlocal);
-      drawF1RoundPanel();
-      lastRenderedSec = rawlocal;
-    }
-    return;
-  }
-
-  if (gF1ModeEnabled && ty >= 166 && ty <= 236 && hasF1ScheduleLoaded())
-  {
-    playBeep(1047, 50);
-    openF1HubScreen();
-    renderActiveHomeScreen(isArrived);
-    lastInteractionMillis = millis(); lastBacklightBoostMs = millis(); lastRenderedSec = 0;
-    return;
-  }
-
-  if (!gF1ModeEnabled && handleWeatherForecastTouch(tx, ty))
-  {
-    if (isWeatherPopupOpen) isClockModePillVisible = false; else hideClockModePill();
-    playBeep(880, 45);
-    lastRenderedSec = 0;
-    return;
-  }
-
-  if (!gF1ModeEnabled && !isWeatherPopupOpen && ty >= COUNTDOWN_Y && ty <= (COUNTDOWN_Y + COUNTDOWN_H))
-  {
-    cycleCountdownClockMode(isArrived);
-    lastRenderedSec = 0;
-  }
-}
-
-void loop()
-{
-  static time_t lastRenderedSec = 0;
-  static bool blinkState = false;
-  static unsigned long lastWifiCheckMs = 0, lastF1FetchMs = 0, lastF1SplashTickMs = 0;
-  static bool firstLoopInit = true, lastF1ModeState = false;
-
-  if (firstLoopInit)
-  {
-    firstLoopInit = false;
-    lastF1ModeState = gF1ModeEnabled;
-    if (gF1ModeEnabled) lastF1FetchMs = millis();
-  }
-
-  unsigned long loopStartMs = millis();
-  gLoopCount++;
-  updateTelemetry();
-  otaServer.handleClient();
-  if (otaInProgress) return;
-
-  LcarsAudio::update();
-  updateF1Audio();
-
-  if (WiFi.status() != WL_CONNECTED && (millis() - lastWifiCheckMs >= 30000UL))
-  {
-    lastWifiCheckMs = millis();
-    WiFi.reconnect();
-  }
-
-  struct tm timeinfo;
-  if (!getLocalTime(&timeinfo, 100)) { delay(200); return; }
-
-  time_t rawlocal = mktime(&timeinfo), nowUtc = time(nullptr);
-  double diffSecs = difftime(rawhol, rawlocal);
-  bool isArrived = !gF1ModeEnabled && (diffSecs <= 0) && (rawlocal > 1700000000L);
-  if (gF1ModeEnabled)
-  {
-    time_t targetEp = getSelectedF1TargetEpoch(nowUtc);
-    diffSecs = (targetEp > nowUtc) ? difftime(targetEp, nowUtc) : 0;
-  }
-
-  uint16_t tx, ty;
-  bool touching = getTouchPixel(tx, ty);
-  bool freshTap = touching && !touchWasDown;
-  touchWasDown = touching;
-
-  if (isClockModePillVisible && (millis() - clockModePillShownMs >= 2500UL))
-  {
-    if (!gF1ModeEnabled && !isWeatherPopupOpen) hideClockModePill(); else isClockModePillVisible = false;
-  }
-  if (isForecastPillVisible && (millis() - forecastPillShownMs >= 2500UL))
-  {
-    if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen) hideForecastPill(); else isForecastPillVisible = false;
-  }
-  if (pendingCloudOtaUrl.length() > 0) { String url = pendingCloudOtaUrl; pendingCloudOtaUrl = ""; triggerCloudOTAFromWeb(url); }
-
-  if (gSettingsUpdatedRedraw)
-  {
-    gSettingsUpdatedRedraw = false;
-    lastInteractionMillis = millis(); lastBacklightBoostMs = millis();
-    isClockModePillVisible = false; isForecastPillVisible = false; isWeatherPopupOpen = false; inDimClockMode = false;
-    LcarsAudio::beepConfirm();
-    initSprites();
-    renderActiveHomeScreen(isArrived);
-    lastRenderedSec = 0;
-  }
-
-  updateAutoBacklight(isArrived);
-  updateBackgroundFetches(isArrived, lastF1ModeState, lastF1FetchMs, lastF1SplashTickMs, lastRenderedSec);
-
-  if (isWeatherPopupOpen && (millis() - weatherPopupOpenedMs >= 15000UL)) { closeWeatherDetailPopup(isArrived); lastRenderedSec = 0; }
-  handleMainScreenTouch(tx, ty, freshTap, isArrived, blinkState, rawlocal, nowUtc, lastRenderedSec);
-
-  if (rawlocal != lastRenderedSec)
-  {
-    lastRenderedSec = rawlocal;
-    blinkState = !blinkState;
-    if (isArrived)
-    {
-      diffSecs = 0;
-      if (!holidayCelebrated)
-      {
-        holidayCelebrated = true;
-        isClockModePillVisible = false; isForecastPillVisible = false; isWeatherPopupOpen = false;
-        if (inDimClockMode) wakeFromDimClockMode(true); else { drawWhere(true); drawWeatherBadge(); }
-        playHolidayFanfare();
-      }
-    }
-
-    int totalSecs = (int)diffSecs;
-    int dDays = totalSecs / 86400, dHrs = (totalSecs % 86400) / 3600, dMins = (totalSecs % 3600) / 60, rSecs = totalSecs % 60;
-    if (gF1ModeEnabled && !inDimClockMode)
-    {
-      if (hasF1ScheduleLoaded() && gF1MainScreenDrawn) drawF1MainCountdown(dDays, dHrs, dMins, rSecs, blinkState, rawlocal);
-    }
-    else if (!isWeatherPopupOpen)
-    {
-      drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
-    }
-    if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
-  }
-
-  uint32_t elapsedMs = millis() - loopStartMs;
-  if (elapsedMs > gMaxLoopMs) gMaxLoopMs = elapsedMs;
-  delay(25);
-}
 ===== FILE: src\holiday_ui.cpp =====
 #include "holiday_ui.h"
 #include "ui_widgets.h"
@@ -6055,6 +5489,572 @@ void openIssTrackerScreen()
   }
 
   initSprites();
+}
+===== FILE: src\main.cpp =====
+#include <WiFiManager.h>
+#include <WiFiMulti.h>
+#include <Preferences.h>
+#include <LittleFS.h>
+#include <WebServer.h>
+#include <time.h>
+#include <SPI.h>
+#include <TFT_eSPI.h>
+#include <TJpg_Decoder.h>
+#include <XPT2046_Touchscreen.h>
+#include <vector>
+#include "audio.h"
+#include "iss.h"
+#include "planets.h"
+#include "fw_version.h"
+#include "ota_updater.h"
+#include "f1.h"
+#include "gpiopins.h"
+#include "ui_widgets.h"
+#include "nvs_config.h"
+#include "touch_backlight.h"
+#include "web_portal.h"
+#include "holiday_ui.h"
+#include "boot_wifi.h"
+
+SET_LOOP_TASK_STACK_SIZE(16384);
+
+constexpr int16_t TOUCH_MIN_Z = 250;
+extern bool gHasValidFlashBg;
+volatile bool gSettingsUpdatedRedraw = false;
+
+WebServer otaServer(80);
+
+extern void drawWeatherBadge();
+extern void startBackgroundWeatherFetch();
+extern volatile bool weatherFetchInProgress;
+extern volatile bool weatherReadyToDraw;
+extern bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty);
+extern void closeWeatherDetailPopup(bool isArrived);
+extern bool isWeatherPopupOpen;
+extern bool isForecastPillVisible;
+extern unsigned long forecastPillShownMs;
+extern void hideForecastPill();
+extern unsigned long weatherPopupOpenedMs;
+extern String weatherTempStr;
+extern bool weatherGeoFailed;
+extern long destUtcOffsetSec;
+extern bool hasDestUtcOffset;
+extern unsigned long WEATHER_INTERVAL_MS;
+extern unsigned long lastWeatherFetchMs;
+
+extern int gSelectedF1Round;
+extern time_t getSelectedF1TargetEpoch(time_t nowUtc);
+extern bool stepSelectedF1Round(int delta);
+extern bool hasF1CalendarLoaded();
+
+constexpr int16_t SCREEN_W = 320;
+constexpr int16_t COUNTDOWN_Y = 169;
+constexpr int16_t COUNTDOWN_H = 48;
+const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
+
+TFT_eSPI tft = TFT_eSPI();
+TFT_eSprite topTimeSprite(&tft);
+TFT_eSprite countdownFgSprite(&tft);
+Preferences prefs;
+
+bool holidayCelebrated = false;
+bool touchWasDown = false;
+unsigned long lastInteractionMillis = 0;
+
+char gHour[3] = "10";
+char gMins[3] = "00";
+char gDay[3] = "05";
+char gMonth[3] = "12";
+char gYear[5] = "2026";
+char gWhere[21] = "Horubadhoo";
+char gHomeWhere[21] = "Croydon";
+char gClockHex[8] = "#06143a";
+uint16_t gClockColor565 = TFT_NAVY;
+bool gClockColorIsBright = false;
+
+bool gSoundEnabled = true;
+bool gWeatherEnabled = true;
+bool gDimmerEnabled = true;
+bool gIslandPlusOne = false;
+bool gRainAsPercent = false;
+bool gUsedHttpTimeFallback = false;
+time_t rawhol = 0;
+
+// Plays a short UI feedback tone when audio is enabled
+void playBeep(uint16_t freq, uint16_t durMs)
+{
+  if (gSoundEnabled) tone(AZTOUCH_BEEPER, freq, durMs);
+}
+
+// Returns effective destination timezone offset including optional +1h resort shift
+long getEffectiveDestOffsetSec()
+{
+  return destUtcOffsetSec + (gIslandPlusOne ? 3600L : 0L);
+}
+
+
+// Plays the celebratory ascending chime sequence when holiday arrival time is reached
+void playHolidayFanfare()
+{
+  if (!gSoundEnabled) return;
+  LcarsAudio::beepBoot();
+  unsigned long start = millis();
+  while (millis() - start < 450) LcarsAudio::update();
+
+  const int notes[] = {523, 659, 784, 1047};
+  const int durations[] = {140, 140, 140, 420};
+  for (int i = 0; i < 4; i++)
+  {
+    tone(AZTOUCH_BEEPER, notes[i], durations[i]);
+    delay(durations[i] + 40);
+  }
+  noTone(AZTOUCH_BEEPER);
+}
+
+// Converts a broken-down UTC struct tm into Unix epoch seconds
+time_t utcTmToEpoch(const struct tm &t)
+{
+  int year = t.tm_year + 1900, month = t.tm_mon + 1, day = t.tm_mday;
+  if (month <= 2) { year -= 1; month += 12; }
+  long days = 365L * year + year / 4 - year / 100 + year / 400 + (153 * (month - 3) + 2) / 5 + day - 719469L;
+  return (time_t)(days * 86400L + t.tm_hour * 3600L + t.tm_min * 60L + t.tm_sec);
+}
+
+
+
+// Configures ILI9341 display registers to eliminate dark-slate panel shimmer
+static void initDisplayHardware()
+{
+  tft.init();
+  initBacklightPWM();
+  tft.setRotation(1);
+  tft.fillScreen(TFT_BLACK);
+  tft.setSwapBytes(true);
+
+  tft.startWrite();
+  tft.writecommand(0xB1); tft.writedata(0x00); tft.writedata(0x1B);
+  tft.writecommand(0xC5); tft.writedata(0x31); tft.writedata(0x3C);
+  tft.writecommand(0xC7); tft.writedata(0xC0);
+  tft.endWrite();
+}
+
+// Connects to saved Wi-Fi networks or launches the captive setup portal
+static void connectWifiOnBoot(WiFiMulti &wifiMulti, int savedWifiCount, const String &savedLabel, bool &triggerTouchCal)
+{
+  bool wifiConnected = false;
+  if (savedWifiCount > 0)
+  {
+    WiFi.setHostname(otaHostname);
+    unsigned long wifiStartMs = millis(), lastDotMs = 0;
+    int dotStep = 0;
+    while (WiFi.status() != WL_CONNECTED && (millis() - wifiStartMs < 15000UL))
+    {
+      wifiMulti.run(1500);
+      if (!triggerTouchCal && touch.touched() && touch.getPoint().z > TOUCH_MIN_Z)
+      {
+        triggerTouchCal = true;
+        notifyStartupCalibrationQueued();
+      }
+      if (millis() - lastDotMs >= 300UL)
+      {
+        lastDotMs = millis();
+        dotStep = (dotStep % 3) + 1;
+        String dots = (dotStep == 1) ? "." : ((dotStep == 2) ? ".." : "...");
+        updateBootStepRow(0, BOOT_STEP_ACTIVE, "Connecting to Wi-Fi" + dots, savedLabel);
+      }
+      delay(20);
+    }
+    wifiConnected = (WiFi.status() == WL_CONNECTED);
+  }
+
+  if (!wifiConnected)
+  {
+    WiFi.disconnect(true);
+    delay(200);
+    WiFi.mode(WIFI_AP_STA);
+    WiFiManager wifiManager;
+    wifiManager.setDebugOutput(false);
+    std::vector<const char *> wmMenu = {"wifi", "exit"};
+    wifiManager.setMenu(wmMenu);
+    wifiManager.setAPCallback(configModeCallback);
+    wifiManager.setBreakAfterConfig(true);
+    wifiManager.setConfigPortalTimeout(600);
+    wifiManager.setConfigPortalBlocking(false);
+    if (!wifiManager.getConfigPortalActive()) wifiManager.startConfigPortal(otaHostname);
+
+    bool portalCancelled = false;
+    bool timedOut = runNonBlockingPortal(wifiManager, 600000UL, &portalCancelled);
+    if (WiFi.status() != WL_CONNECTED)
+    {
+      showScreenError("WI-FI ERROR", timedOut ? "Setup portal timed out.\nRestarting in 5s..." : "Wi-Fi setup cancelled.\nRestarting in 5s...", true, 5000);
+      ESP.restart();
+    }
+    saveWifiSlot(WiFi.SSID(), WiFi.psk());
+  }
+  updateBootStepRow(0, BOOT_STEP_DONE, "Connected to Wi-Fi", WiFi.SSID());
+}
+
+// Synchronizes system clock via NTP with automatic HTTPS Date header fallback
+static void syncClockOnBoot(bool &triggerTouchCal)
+{
+  configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
+  struct tm timeinfo;
+  unsigned long ntpStartMs = millis(), lastNtpDotMs = 0, lastHttpFallbackMs = 0;
+  int ntpDotStep = 0;
+  bool usedHttpFallback = false;
+
+  while (true)
+  {
+    otaServer.handleClient();
+    if (!triggerTouchCal && touch.touched() && touch.getPoint().z > TOUCH_MIN_Z)
+    {
+      triggerTouchCal = true;
+      notifyStartupCalibrationQueued();
+    }
+    if (getLocalTime(&timeinfo, 50) && (timeinfo.tm_year + 1900) >= 2024) break;
+
+    unsigned long now = millis();
+    if ((now - ntpStartMs >= 8000UL) && (now - lastHttpFallbackMs >= 8000UL))
+    {
+      lastHttpFallbackMs = now;
+      updateBootStepRow(1, BOOT_STEP_WARN, "NTP blocked, trying HTTPS...", "Fetching web time");
+      if (syncTimeFromHttpHeader() && getLocalTime(&timeinfo, 50) && (timeinfo.tm_year + 1900) >= 2024)
+      {
+        usedHttpFallback = true;
+        break;
+      }
+      configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
+    }
+
+    if (now - lastNtpDotMs >= 300UL)
+    {
+      lastNtpDotMs = now;
+      ntpDotStep = (ntpDotStep % 3) + 1;
+      String dots = (ntpDotStep == 1) ? "." : ((ntpDotStep == 2) ? ".." : "...");
+      if (now - ntpStartMs < 8000UL)
+        updateBootStepRow(1, BOOT_STEP_ACTIVE, "Getting Internet time" + dots, "Syncing UK clock (GMT/BST)");
+      else
+        updateBootStepRow(1, BOOT_STEP_WARN, "Retrying time sync" + dots, "NTP + HTTPS (" + String((now - ntpStartMs) / 1000UL) + "s)");
+    }
+    delay(20);
+  }
+
+  gUsedHttpTimeFallback = usedHttpFallback;
+  char tBuf[24];
+  snprintf(tBuf, sizeof(tBuf), "%s%02d:%02d:%02d", usedHttpFallback ? "HTTPS: " : "Synced: ", timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
+  updateBootStepRow(1, BOOT_STEP_DONE, "Internet time synced", String(tBuf));
+  delay(650);
+}
+
+// Draws the active primary screen (Formula 1 or Holiday Countdown)
+static void renderActiveHomeScreen(bool isArrived)
+{
+  if (gF1ModeEnabled)
+  {
+    if (hasF1ScheduleLoaded()) drawF1MainStatic();
+    else drawF1SplashScreen();
+  }
+  else
+  {
+    tft.fillScreen(TFT_BLACK);
+    displaySSIDAndWhen();
+    drawStaticBackgroundImage();
+    drawWhere(isArrived);
+    if (gWeatherEnabled) drawWeatherBadge();
+  }
+}
+
+void setup()
+{
+  Serial.begin(115200);
+  delay(150);
+  initDisplayHardware();
+  purgeLegacyNvsNamespaces();
+  initHostname();
+  initCpuTelemetry();
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
+
+  WiFiMulti wifiMulti;
+  String savedLabel = "";
+  int savedWifiCount = loadSavedWifiSlots(wifiMulti, savedLabel);
+  drawBootWelcomeScreen(savedLabel);
+
+  LcarsAudio::begin(AZTOUCH_BEEPER);
+  initTouchscreen();
+  readPreferences();
+  LcarsAudio::setEnabled(gSoundEnabled);
+
+  bool triggerTouchCal = false;
+  connectWifiOnBoot(wifiMulti, savedWifiCount, savedLabel, triggerTouchCal);
+
+  if (strcmp(gBgSetting, "builtin") != 0 && strcmp(gBgSetting, "custom") != 0 && !gHasValidFlashBg)
+    if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
+
+  gMdnsOk = setupOTA();
+  checkAndPromptFirmwareUpdate();
+  syncClockOnBoot(triggerTouchCal);
+
+  if (triggerTouchCal) runTouchCalibration();
+  tft.fillScreen(TFT_BLACK);
+
+  struct tm holtimeinfo = {};
+  holtimeinfo.tm_hour = atoi(gHour); holtimeinfo.tm_min = atoi(gMins);
+  holtimeinfo.tm_mday = atoi(gDay);  holtimeinfo.tm_mon = atoi(gMonth) - 1;
+  holtimeinfo.tm_year = atoi(gYear) - 1900; holtimeinfo.tm_isdst = -1;
+  rawhol = mktime(&holtimeinfo);
+  if (rawhol == (time_t)-1)
+    showScreenError("DATE ERROR", "Could not parse holiday target date.\nPlease re-run setup.", true, 4000);
+
+  initSprites();
+  renderActiveHomeScreen(false);
+  lastWeatherFetchMs = millis();
+  startBackgroundWeatherFetch();
+  if (gF1ModeEnabled) startBackgroundF1Fetch(true);
+
+  lastInteractionMillis = millis();
+  lastBacklightBoostMs = millis();
+}
+
+// Processes background F1 and weather fetches and redraws when new data arrives
+static void updateBackgroundFetches(bool isArrived, bool &lastF1ModeState, unsigned long &lastF1FetchMs, unsigned long &lastF1SplashTickMs, time_t &lastRenderedSec)
+{
+  if (gF1ModeEnabled)
+  {
+    if (!lastF1ModeState)
+    {
+      gSelectedF1Round = -1;
+      renderActiveHomeScreen(isArrived);
+      lastRenderedSec = 0;
+    }
+    if (f1FetchInProgress && !gF1MainScreenDrawn && !inDimClockMode && (millis() - lastF1SplashTickMs >= 250UL))
+    {
+      lastF1SplashTickMs = millis();
+      updateF1SplashProgress();
+    }
+
+    bool calReady = hasF1CalendarLoaded();
+    unsigned long f1Interval = calReady ? WEATHER_INTERVAL_MS : 10000UL;
+    if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= f1Interval))))
+    {
+      lastF1FetchMs = millis();
+      if (!calReady) { topTimeSprite.deleteSprite(); countdownFgSprite.deleteSprite(); }
+      startBackgroundF1Fetch(true);
+    }
+
+    if (f1ReadyToDraw)
+    {
+      f1ReadyToDraw = false;
+      initSprites();
+      static bool testedF1AudioOnce = false;
+      if (hasF1ScheduleLoaded() && !testedF1AudioOnce) { testedF1AudioOnce = true; playF1StartingLightsSequence(); }
+      if (!inDimClockMode) { renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
+    }
+  }
+  else if (lastF1ModeState && !inDimClockMode)
+  {
+    renderActiveHomeScreen(isArrived);
+    lastRenderedSec = 0;
+  }
+  lastF1ModeState = gF1ModeEnabled;
+
+  unsigned long wxInterval = (weatherTempStr.length() == 0 && !weatherGeoFailed) ? 120000UL : WEATHER_INTERVAL_MS;
+  if (!weatherFetchInProgress && (millis() - lastWeatherFetchMs >= wxInterval))
+  {
+    lastWeatherFetchMs = millis();
+    startBackgroundWeatherFetch();
+  }
+  if (weatherReadyToDraw)
+  {
+    weatherReadyToDraw = false;
+    if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen) drawWeatherBadge();
+  }
+}
+
+// Handles all touchscreen interactions on the primary Holiday and Formula 1 screens
+static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool isArrived, bool blinkState, time_t rawlocal, time_t nowUtc, time_t &lastRenderedSec)
+{
+  if (!freshTap) return;
+  gTotalTaps++;
+  lastInteractionMillis = millis();
+  lastBacklightBoostMs = millis();
+
+  if (inDimClockMode)
+  {
+    isClockModePillVisible = false; isForecastPillVisible = false;
+    if (gF1ModeEnabled) gSelectedF1Round = -1;
+    wakeFromDimClockMode(isArrived);
+    lastRenderedSec = 0;
+    return;
+  }
+
+  if (!isWeatherPopupOpen && ty <= 40)
+  {
+    if (tx <= 45)
+    {
+      isClockModePillVisible = false; isForecastPillVisible = false;
+      openWifiSetupDirect(isArrived);
+      lastRenderedSec = 0;
+      return;
+    }
+    if (tx >= 230)
+    {
+      isClockModePillVisible = false; isForecastPillVisible = false;
+      playBeep(880, 60);
+      openInAppSetup();
+      if (gF1ModeEnabled) { gSelectedF1Round = -1; renderActiveHomeScreen(isArrived); }
+      lastRenderedSec = 0;
+      return;
+    }
+  }
+
+  if (gF1ModeEnabled && ty >= 110 && ty <= 162 && hasF1ScheduleLoaded())
+  {
+    int delta = (tx <= 46) ? -1 : ((tx >= 274) ? 1 : 0);
+    if (delta != 0 && stepSelectedF1Round(delta))
+    {
+      playBeep((delta < 0) ? 880 : 1047, 40);
+      time_t targetEp = getSelectedF1TargetEpoch(nowUtc);
+      int totalSecs = (targetEp > nowUtc) ? (int)difftime(targetEp, nowUtc) : 0;
+      drawF1MainCountdown(totalSecs / 86400, (totalSecs % 86400) / 3600, (totalSecs % 3600) / 60, totalSecs % 60, blinkState, rawlocal);
+      drawF1RoundPanel();
+      lastRenderedSec = rawlocal;
+    }
+    return;
+  }
+
+  if (gF1ModeEnabled && ty >= 166 && ty <= 236 && hasF1ScheduleLoaded())
+  {
+    playBeep(1047, 50);
+    openF1HubScreen();
+    renderActiveHomeScreen(isArrived);
+    lastInteractionMillis = millis(); lastBacklightBoostMs = millis(); lastRenderedSec = 0;
+    return;
+  }
+
+  if (!gF1ModeEnabled && handleWeatherForecastTouch(tx, ty))
+  {
+    if (isWeatherPopupOpen) isClockModePillVisible = false; else hideClockModePill();
+    playBeep(880, 45);
+    lastRenderedSec = 0;
+    return;
+  }
+
+  if (!gF1ModeEnabled && !isWeatherPopupOpen && ty >= COUNTDOWN_Y && ty <= (COUNTDOWN_Y + COUNTDOWN_H))
+  {
+    cycleCountdownClockMode(isArrived);
+    lastRenderedSec = 0;
+  }
+}
+
+void loop()
+{
+  static time_t lastRenderedSec = 0;
+  static bool blinkState = false;
+  static unsigned long lastWifiCheckMs = 0, lastF1FetchMs = 0, lastF1SplashTickMs = 0;
+  static bool firstLoopInit = true, lastF1ModeState = false;
+
+  if (firstLoopInit)
+  {
+    firstLoopInit = false;
+    lastF1ModeState = gF1ModeEnabled;
+    if (gF1ModeEnabled) lastF1FetchMs = millis();
+  }
+
+  unsigned long loopStartMs = millis();
+  gLoopCount++;
+  updateTelemetry();
+  otaServer.handleClient();
+  if (otaInProgress) return;
+
+  LcarsAudio::update();
+  updateF1Audio();
+
+  if (WiFi.status() != WL_CONNECTED && (millis() - lastWifiCheckMs >= 30000UL))
+  {
+    lastWifiCheckMs = millis();
+    WiFi.reconnect();
+  }
+
+  struct tm timeinfo;
+  if (!getLocalTime(&timeinfo, 100)) { delay(200); return; }
+
+  time_t rawlocal = mktime(&timeinfo), nowUtc = time(nullptr);
+  double diffSecs = difftime(rawhol, rawlocal);
+  bool isArrived = !gF1ModeEnabled && (diffSecs <= 0) && (rawlocal > 1700000000L);
+  if (gF1ModeEnabled)
+  {
+    time_t targetEp = getSelectedF1TargetEpoch(nowUtc);
+    diffSecs = (targetEp > nowUtc) ? difftime(targetEp, nowUtc) : 0;
+  }
+
+  uint16_t tx, ty;
+  bool touching = getTouchPixel(tx, ty);
+  bool freshTap = touching && !touchWasDown;
+  touchWasDown = touching;
+
+  if (isClockModePillVisible && (millis() - clockModePillShownMs >= 2500UL))
+  {
+    if (!gF1ModeEnabled && !isWeatherPopupOpen) hideClockModePill(); else isClockModePillVisible = false;
+  }
+  if (isForecastPillVisible && (millis() - forecastPillShownMs >= 2500UL))
+  {
+    if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen) hideForecastPill(); else isForecastPillVisible = false;
+  }
+  if (pendingCloudOtaUrl.length() > 0) { String url = pendingCloudOtaUrl; pendingCloudOtaUrl = ""; triggerCloudOTAFromWeb(url); }
+
+  if (gSettingsUpdatedRedraw)
+  {
+    gSettingsUpdatedRedraw = false;
+    lastInteractionMillis = millis(); lastBacklightBoostMs = millis();
+    isClockModePillVisible = false; isForecastPillVisible = false; isWeatherPopupOpen = false; inDimClockMode = false;
+    LcarsAudio::beepConfirm();
+    initSprites();
+    renderActiveHomeScreen(isArrived);
+    lastRenderedSec = 0;
+  }
+
+  updateAutoBacklight(isArrived);
+  updateBackgroundFetches(isArrived, lastF1ModeState, lastF1FetchMs, lastF1SplashTickMs, lastRenderedSec);
+
+  if (isWeatherPopupOpen && (millis() - weatherPopupOpenedMs >= 15000UL)) { closeWeatherDetailPopup(isArrived); lastRenderedSec = 0; }
+  handleMainScreenTouch(tx, ty, freshTap, isArrived, blinkState, rawlocal, nowUtc, lastRenderedSec);
+
+  if (rawlocal != lastRenderedSec)
+  {
+    lastRenderedSec = rawlocal;
+    blinkState = !blinkState;
+    if (isArrived)
+    {
+      diffSecs = 0;
+      if (!holidayCelebrated)
+      {
+        holidayCelebrated = true;
+        isClockModePillVisible = false; isForecastPillVisible = false; isWeatherPopupOpen = false;
+        if (inDimClockMode) wakeFromDimClockMode(true); else { drawWhere(true); drawWeatherBadge(); }
+        playHolidayFanfare();
+      }
+    }
+
+    int totalSecs = (int)diffSecs;
+    int dDays = totalSecs / 86400, dHrs = (totalSecs % 86400) / 3600, dMins = (totalSecs % 3600) / 60, rSecs = totalSecs % 60;
+    if (gF1ModeEnabled && !inDimClockMode)
+    {
+      if (hasF1ScheduleLoaded() && gF1MainScreenDrawn) drawF1MainCountdown(dDays, dHrs, dMins, rSecs, blinkState, rawlocal);
+    }
+    else if (!isWeatherPopupOpen)
+    {
+      drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
+    }
+    if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
+  }
+
+  uint32_t elapsedMs = millis() - loopStartMs;
+  if (elapsedMs > gMaxLoopMs) gMaxLoopMs = elapsedMs;
+  delay(25);
 }
 ===== FILE: src\nvs_config.cpp =====
 #include "nvs_config.h"
