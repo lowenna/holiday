@@ -1,4 +1,5 @@
 #include "boot_wifi.h"
+#include "display_config.h"
 #include "ui_widgets.h"
 #include "nvs_config.h"
 #include "touch_backlight.h"
@@ -145,11 +146,16 @@ static void drawBootClockIcon(int cx, int cy, uint16_t col)
 // Updates a boot progress row (0 = Wi-Fi, 1 = Time Sync) without full-card flicker
 void updateBootStepRow(int rowIndex, BootStepState state, const String &line1, const String &line2)
 {
-  const int16_t cardX = 10, cardW = 300, cardH = 66;
-  const int16_t cardY = (rowIndex == 0) ? 38 : 114;
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t cardX = big ? 40 : 10;
+  const int16_t cardW = DISP_W - (cardX * 2);
+  const int16_t cardH = big ? 120 : 66;
+  const int16_t cardY = big ? ((rowIndex == 0) ? 76 : 216) : ((rowIndex == 0) ? 38 : 114);
   const int16_t rowCenterY = cardY + (cardH / 2);
-  const int16_t iconX = 44, textX = 78;
-  const int16_t maxTextW = (cardX + cardW) - textX - 10;
+  const int16_t iconX = cardX + (big ? 54 : 34);
+  const int16_t textX = cardX + (big ? 105 : 68);
+  const int16_t maxTextW = (cardX + cardW) - textX - 16;
 
   uint16_t cardBorder = UI_BORDER, iconCol = UI_TEXT_MUTED, titleCol = TFT_SILVER, subCol = UI_TEXT_MUTED;
   if (state == BOOT_STEP_ACTIVE) { cardBorder = UI_ACCENT_DK; iconCol = UI_ACCENT; titleCol = TFT_WHITE; subCol = UI_ACCENT; }
@@ -159,22 +165,23 @@ void updateBootStepRow(int rowIndex, BootStepState state, const String &line1, c
   if (rowIndex < 0 || rowIndex > 1 || gBootRowLastState[rowIndex] != state)
   {
     if (rowIndex >= 0 && rowIndex <= 1) gBootRowLastState[rowIndex] = state;
-    tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, UI_CARD);
-    tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, cardBorder);
+    tft.fillRoundRect(cardX, cardY, cardW, cardH, 10, UI_CARD);
+    tft.drawRoundRect(cardX, cardY, cardW, cardH, 10, cardBorder);
     if (rowIndex == 0) drawBootWifiIcon(iconX, rowCenterY, iconCol);
     else drawBootClockIcon(iconX, rowCenterY, iconCol);
   }
 
-  tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextSize(1);
+  tft.setFreeFont(nullptr); tft.setTextFont(fnt); tft.setTextSize(1);
   tft.setTextDatum(TL_DATUM); tft.setTextPadding(maxTextW);
+  const int16_t dy = big ? 26 : 17;
   if (line2.length() > 0)
   {
-    tft.setTextColor(titleCol, UI_CARD); tft.drawString(line1, textX, rowCenterY - 17, 2);
-    tft.setTextColor(subCol, UI_CARD); tft.drawString(line2, textX, rowCenterY + 3, 2);
+    tft.setTextColor(titleCol, UI_CARD); tft.drawString(line1, textX, rowCenterY - dy, fnt);
+    tft.setTextColor(subCol, UI_CARD); tft.drawString(line2, textX, rowCenterY + (big ? 6 : 3), fnt);
   }
   else
   {
-    tft.setTextColor(titleCol, UI_CARD); tft.drawString(line1, textX, rowCenterY - 8, 2);
+    tft.setTextColor(titleCol, UI_CARD); tft.drawString(line1, textX, rowCenterY - (big ? 12 : 8), fnt);
   }
   tft.setTextPadding(0);
 }
@@ -182,13 +189,16 @@ void updateBootStepRow(int rowIndex, BootStepState state, const String &line1, c
 // Draws the initial Startup screen with firmware badge and calibration hint
 void drawBootWelcomeScreen(const String &savedSsid)
 {
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t hdrH = big ? 48 : 28;
   gBootRowLastState[0] = (BootStepState)-1;
   gBootRowLastState[1] = (BootStepState)-1;
   drawModernHeader("Startup");
 
-  tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextSize(1);
+  tft.setFreeFont(nullptr); tft.setTextFont(fnt); tft.setTextSize(1);
   tft.setTextDatum(MR_DATUM); tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("v" + String(FW_VERSION), 310, 14, 2);
+  tft.drawString("v" + String(FW_VERSION), DISP_W - 14, hdrH / 2, fnt);
   tft.setTextDatum(TL_DATUM);
 
   if (savedSsid.length() > 0)
@@ -197,9 +207,9 @@ void drawBootWelcomeScreen(const String &savedSsid)
     updateBootStepRow(0, BOOT_STEP_WARN, "No saved Wi-Fi", "Starting " + String(otaHostname) + "...");
 
   updateBootStepRow(1, BOOT_STEP_PENDING, "Waiting for network...", "Time sync pending");
-  tft.drawFastHLine(10, 192, 300, UI_BORDER);
+  tft.drawFastHLine(big ? 40 : 10, DISP_H - (big ? 86 : 48), DISP_W - (big ? 80 : 20), UI_BORDER);
   tft.setTextDatum(MC_DATUM); tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-  tft.drawString("Tap screen to calibrate touch", 160, 214, 2);
+  tft.drawString(big ? "ESP32-S3 Ready" : "Tap screen to calibrate touch", DISP_W / 2, DISP_H - (big ? 44 : 26), fnt);
   tft.setTextDatum(TL_DATUM);
 }
 

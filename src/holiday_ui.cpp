@@ -46,9 +46,9 @@ extern bool isForecastPillVisible;
 extern void hideForecastPill();
 extern int16_t WHERE_Y;
 
-constexpr int16_t SCREEN_W = 320;
-constexpr int16_t SCREEN_H = 240;
-constexpr int16_t TOP_BAR_H = 24;
+constexpr int16_t SCREEN_W = DISP_W;
+constexpr int16_t SCREEN_H = DISP_H;
+constexpr int16_t TOP_BAR_H = (DISP_W >= 600) ? 44 : 24;
 
 int countdownClockMode = 0;
 bool isClockModePillVisible = false;
@@ -330,8 +330,8 @@ void drawWhere(bool isArrived)
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
 {
   if (gF1ModeEnabled && !inDimClockMode) return;
-  const int16_t boxH = 52;
-  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : 164;
+  const int16_t boxH = (DISP_W >= 600) ? 104 : 52;
+  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : ((DISP_W >= 600) ? 330 : 164);
   const int16_t halfH = boxH / 2;
 
   if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
@@ -429,7 +429,7 @@ void showClockModePill(bool isArrived)
   String label = (activeMode == 1 && hasDestUtcOffset) ? (String(gWhere) + " Time")
                : ((activeMode == 1 || activeMode == 2) ? "UK Time" : "Countdown");
 
-  int16_t stripY = inDimClockMode ? 152 : 218;
+  int16_t stripY = inDimClockMode ? (SCREEN_H / 2 + 40) : (SCREEN_H - 26);
   int16_t stripH = inDimClockMode ? 24 : (SCREEN_H - stripY);
   int16_t pillY = inDimClockMode ? 3 : 2, pillH = 20;
 

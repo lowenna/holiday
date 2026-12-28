@@ -1,4 +1,6 @@
 #include "ui_widgets.h"
+#include "display_config.h"
+#include "display_config.h"
 #include "gpiopins.h"
 #include <WiFi.h>
 #include <WebServer.h>
@@ -18,27 +20,29 @@ extern void updateCpuAndLoopStats(uint32_t localLoops, uint32_t localPeakMs);
 void showScreenError(const char *title, const char *detail, bool fullScreen, unsigned long pauseMs)
 {
   Serial.printf("[ERROR] %s: %s\n", title, detail);
+  const uint8_t fnt = (DISP_W >= 600) ? 4 : 2;
+  const int16_t hdrH = (DISP_W >= 600) ? 44 : 24;
 
   if (fullScreen)
   {
     tft.fillScreen(TFT_BLACK);
-    tft.fillRect(0, 0, 320, 24, TFT_RED);
+    tft.fillRect(0, 0, DISP_W, hdrH, TFT_RED);
     tft.setTextColor(TFT_WHITE, TFT_RED);
     tft.setTextDatum(MC_DATUM);
-    tft.drawString(title, 160, 12, 2);
+    tft.drawString(title, DISP_W / 2, hdrH / 2, fnt);
 
     tft.setTextColor(TFT_YELLOW, TFT_BLACK);
     tft.setTextDatum(TL_DATUM);
-    tft.setTextFont(2);
+    tft.setTextFont(fnt);
     tft.setTextSize(1);
-    tft.setCursor(8, 36);
+    tft.setCursor(16, hdrH + 16);
     tft.println(detail);
   }
   else
   {
     topTimeSprite.fillSprite(TFT_RED);
     topTimeSprite.setTextColor(TFT_WHITE, TFT_RED);
-    topTimeSprite.drawCentreString(detail, 160, 0, 2);
+    topTimeSprite.drawCentreString(detail, DISP_W / 2, 2, fnt);
     topTimeSprite.pushSprite(0, 0);
   }
 
@@ -49,23 +53,26 @@ void showScreenError(const char *title, const char *detail, bool fullScreen, uns
 // Draws the unified top header bar with cyan accent pill and optional right badge
 void drawModernHeader(const char *title, const char *badgeText)
 {
+  const int16_t hdrH = (DISP_W >= 600) ? 48 : 28;
+  const uint8_t fnt = (DISP_W >= 600) ? 4 : 2;
+
   tft.fillScreen(UI_BG);
-  tft.fillRect(0, 0, 320, 28, UI_CARD);
-  tft.drawFastHLine(0, 28, 320, UI_BORDER);
-  tft.fillRoundRect(8, 6, 4, 16, 2, UI_ACCENT);
+  tft.fillRect(0, 0, DISP_W, hdrH, UI_CARD);
+  tft.drawFastHLine(0, hdrH, DISP_W, UI_BORDER);
+  tft.fillRoundRect(10, (hdrH - 22) / 2, 5, (DISP_W >= 600) ? 26 : 16, 2, UI_ACCENT);
 
   tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
+  tft.setTextFont(fnt);
   tft.setTextSize(1);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString(title, 18, 14, 2);
+  tft.drawString(title, 22, hdrH / 2, fnt);
 
   if (badgeText != nullptr && badgeText[0] != '\0')
   {
     tft.setTextDatum(MR_DATUM);
     tft.setTextColor(UI_ACCENT, UI_CARD);
-    tft.drawString(badgeText, 310, 14, 2);
+    tft.drawString(badgeText, DISP_W - 14, hdrH / 2, fnt);
   }
   tft.setTextDatum(TL_DATUM);
 }
@@ -74,14 +81,15 @@ void drawModernHeader(const char *title, const char *badgeText)
 void drawModernButton(int16_t x, int16_t y, int16_t w, int16_t h,
                       const String &label, uint16_t fillCol, uint16_t borderCol, uint16_t textCol)
 {
-  tft.fillRoundRect(x, y, w, h, 7, fillCol);
-  tft.drawRoundRect(x, y, w, h, 7, borderCol);
+  const uint8_t fnt = (h >= 44) ? 4 : 2;
+  tft.fillRoundRect(x, y, w, h, 8, fillCol);
+  tft.drawRoundRect(x, y, w, h, 8, borderCol);
   tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
+  tft.setTextFont(fnt);
   tft.setTextSize(1);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(textCol, fillCol);
-  tft.drawString(label, x + (w / 2), y + (h / 2), 2);
+  tft.drawString(label, x + (w / 2), y + (h / 2), fnt);
   tft.setTextDatum(TL_DATUM);
 }
 
@@ -158,19 +166,27 @@ void showSystemMonitorScreen()
   const esp_partition_t *runPart = esp_ota_get_running_partition();
   String slotBadge = (runPart ? String(runPart->label) : String("app0")) + " | " + String(temperatureRead(), 0) + "C";
 
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t footY = DISP_H - (big ? 74 : 51);
+  const int16_t backW = big ? 160 : 86;
+  const int16_t backH = big ? 52 : 34;
+  const int16_t backX = DISP_W - backW - (big ? 20 : 10);
+  const int16_t backY = footY + (big ? 12 : 8);
+
   tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
+  tft.setTextFont(fnt);
   tft.setTextSize(1);
   tft.setTextDatum(MR_DATUM);
   tft.setTextColor(UI_ACCENT, UI_CARD);
-  tft.drawString(slotBadge, 310, 14, 2);
+  tft.drawString(slotBadge, DISP_W - 14, hdrH / 2, fnt);
   tft.setTextDatum(ML_DATUM);
-  tft.drawFastHLine(10, 189, 300, UI_BORDER);
+  tft.drawFastHLine(12, footY, DISP_W - 24, UI_BORDER);
   tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-  tft.drawString("Live Telemetry", 12, 214, 2);
+  tft.drawString("Live Telemetry", 16, backY + (backH / 2), fnt);
   tft.setTextDatum(TL_DATUM);
 
-  const int16_t backX = 224, backY = 197, backW = 86, backH = 34;
   drawModernButton(backX, backY, backW, backH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
 
   constexpr int CAP = 36;
@@ -181,6 +197,12 @@ void showSystemMonitorScreen()
   float localPeakMs = 0.0f;
   bool wasTouching = true;
   uint16_t tx, ty;
+
+  const int16_t pad = big ? 20 : 10;
+  const int16_t gap = big ? 16 : 8;
+  const int16_t cW = (DISP_W - (pad * 2) - gap) / 2;
+  const int16_t topY = hdrH + (big ? 16 : 7);
+  const int16_t cH = ((footY - topY - (big ? 16 : 8)) - gap) / 2;
 
   while (true)
   {
@@ -215,13 +237,14 @@ void showSystemMonitorScreen()
       head = (head + 1) % CAP;
       if (count < CAP) count++;
 
-      drawMiniSparkCard(10, 35, 146, 70, "CORE 0 (WiFi)", String(gCpuLoad0Pct) + "%", UI_ACCENT, hCpu0, count, head, CAP);
-      drawMiniSparkCard(164, 35, 146, 70, "CORE 1 (App)", String(gCpuLoad1Pct) + "%", TFT_GOLD, hCpu1, count, head, CAP);
-      drawMiniSparkCard(10, 111, 146, 70, "FREE HEAP", String(heapFree / 1024) + " KB", UI_SUCCESS, hHeap, count, head, CAP);
-      drawMiniSparkCard(164, 111, 146, 70, "WI-FI RSSI", String(rssi) + " dBm", TFT_MAGENTA, hRssi, count, head, CAP);
+      drawMiniSparkCard(pad, topY, cW, cH, "CORE 0 (WiFi)", String(gCpuLoad0Pct) + "%", UI_ACCENT, hCpu0, count, head, CAP);
+      drawMiniSparkCard(pad + cW + gap, topY, cW, cH, "CORE 1 (App)", String(gCpuLoad1Pct) + "%", TFT_GOLD, hCpu1, count, head, CAP);
+      drawMiniSparkCard(pad, topY + cH + gap, cW, cH, "FREE HEAP", String(heapFree / 1024) + " KB", UI_SUCCESS, hHeap, count, head, CAP);
+      drawMiniSparkCard(pad + cW + gap, topY + cH + gap, cW, cH, "WI-FI RSSI", String(rssi) + " dBm", TFT_MAGENTA, hRssi, count, head, CAP);
     }
     delay(15);
     localLoops++;
     localPeakMs = max(localPeakMs, (float)(micros() - loopStartUs) / 1000.0f);
   }
 }
+
