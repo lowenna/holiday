@@ -185,15 +185,14 @@ void runTouchCalibration()
   Preferences p;
   if (p.begin("touch", false))
   {
-    p.putBool("ccal", true);
-    p.putShort("tlx", gCalTLX);
-    p.putShort("tly", gCalTLY);
-    p.putShort("trx", gCalTRX);
-    p.putShort("try", gCalTRY);
-    p.putShort("brx", gCalBRX);
-    p.putShort("bry", gCalBRY);
-    p.putShort("blx", gCalBLX);
-    p.putShort("bly", gCalBLY);
+    p.putInt("tl_x", gCalTLX);
+    p.putInt("tl_y", gCalTLY);
+    p.putInt("tr_x", gCalTRX);
+    p.putInt("tr_y", gCalTRY);
+    p.putInt("br_x", gCalBRX);
+    p.putInt("br_y", gCalBRY);
+    p.putInt("bl_x", gCalBLX);
+    p.putInt("bl_y", gCalBLY);
     p.end();
   }
 
