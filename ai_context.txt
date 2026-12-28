@@ -9818,7 +9818,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.28.1344"
+#define FW_VERSION "2026.12.28.1352"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11147,6 +11147,30 @@ void freeCustomBgBuffer();
 
 // Registers all HTTP endpoints and starts the port 80 WebServer
 bool setupOTA();
+===== FILE: scripts\make_commit_msg.py =====
+import re
+import subprocess
+import sys
+
+with open("include/fw_version.h", "r", encoding="utf-8") as f:
+    m = re.search(r'"([^"]+)"', f.read())
+ver = m.group(1) if m else "unknown"
+
+out = subprocess.check_output(["git", "diff", "--cached", "--name-only"], text=True)
+ignore_prefixes = ("firmware/", "ai_context.txt", "include/fw_version.h")
+changed = [line.strip() for line in out.splitlines() if line.strip() and not line.strip().startswith(ignore_prefixes)]
+
+if changed:
+    summary = ", ".join(changed[:4])
+    if len(changed) > 4:
+        summary += f" +{len(changed) - 4} more"
+    msg = f"Release v{ver}: {summary}"
+else:
+    msg = f"Release v{ver}"
+
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    f.write(msg)
+===== FILE: scripts\make_commit_msg.py.py =====
 ===== FILE: scripts\publish_firmware.py =====
 Import("env")
 import os
