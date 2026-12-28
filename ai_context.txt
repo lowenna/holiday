@@ -9852,7 +9852,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.28.1445"
+#define FW_VERSION "2026.12.28.1449"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
