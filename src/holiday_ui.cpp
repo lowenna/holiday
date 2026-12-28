@@ -1210,3 +1210,14 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
   return false;
 }
 #endif
+
+#ifdef BOARD_WAVESHARE_43C
+void drawWaveshareHomeButton()
+{
+  tft.fillRoundRect(16, 12, 110, 38, 10, 0x1824);
+  tft.drawRoundRect(16, 12, 110, 38, 10, TFT_CYAN);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, 0x1824);
+  tft.drawString("< Home", 71, 31, 2);
+}
+#endif

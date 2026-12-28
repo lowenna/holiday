@@ -450,3 +450,45 @@ static void drawWaveshareFlowBoot(int pct, const String &subText)
   tft.fillRoundRect(barX, barY, fillW, 12, 6, 0x07FF);
 }
 #endif
+
+#ifdef BOARD_WAVESHARE_43C
+#include <WiFi.h>
+void openWaveshareOnScreenWifi()
+{
+  tft.fillScreen(TFT_BLACK);
+  tft.fillRect(0, 0, DISP_W, 56, 0x10A2);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TFT_CYAN, 0x10A2);
+  tft.drawString("Select Wi-Fi Network", 24, 28, 4);
+
+  tft.fillRoundRect(DISP_W - 136, 10, 116, 36, 8, 0x2104);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, 0x2104);
+  tft.drawString("< Back", DISP_W - 78, 28, 2);
+
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.drawString("Scanning nearby networks...", DISP_W / 2, DISP_H / 2, 4);
+
+  int n = WiFi.scanNetworks();
+  tft.fillRect(0, 56, DISP_W, DISP_H - 56, TFT_BLACK);
+  if (n <= 0)
+  {
+    tft.drawString("No Wi-Fi networks found", DISP_W / 2, DISP_H / 2, 4);
+    return;
+  }
+  int shown = (n > 6) ? 6 : n;
+  for (int i = 0; i < shown; i++)
+  {
+    int16_t y = 70 + i * 64;
+    tft.fillRoundRect(24, y, DISP_W - 48, 54, 10, 0x18E3);
+    tft.drawRoundRect(24, y, DISP_W - 48, 54, 10, 0x39E7);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(TFT_WHITE, 0x18E3);
+    tft.drawString(WiFi.SSID(i), 44, y + 27, 4);
+    tft.setTextDatum(MR_DATUM);
+    tft.setTextColor(TFT_CYAN, 0x18E3);
+    tft.drawString(String(WiFi.RSSI(i)) + " dBm", DISP_W - 44, y + 27, 2);
+  }
+}
+#endif

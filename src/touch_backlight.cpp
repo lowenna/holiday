@@ -265,3 +265,49 @@ void wakeFromDimClockMode(bool redrawScreen)
 #endif
   (void)redrawScreen;
 }
+
+
+#ifdef BOARD_WAVESHARE_43C
+static bool sWsTouchActive = false;
+static uint16_t sWsStartX = 0, sWsStartY = 0;
+static uint16_t sWsCurrX = 0, sWsCurrY = 0;
+static int8_t sWsSwipeDir = 0; // 1=Down, 2=Up, 3=Left, 4=Right
+
+int8_t consumeWaveshareSwipe()
+{
+  int8_t d = sWsSwipeDir;
+  sWsSwipeDir = 0;
+  return d;
+}
+
+void updateWaveshareGestures()
+{
+  uint16_t tx = 0, ty = 0;
+  if (tft.getTouch(&tx, &ty))
+  {
+    if (!sWsTouchActive)
+    {
+      sWsTouchActive = true;
+      sWsStartX = tx;
+      sWsStartY = ty;
+    }
+    sWsCurrX = tx;
+    sWsCurrY = ty;
+  }
+  else if (sWsTouchActive)
+  {
+    sWsTouchActive = false;
+    int16_t dx = (int16_t)sWsCurrX - (int16_t)sWsStartX;
+    int16_t dy = (int16_t)sWsCurrY - (int16_t)sWsStartY;
+    if (abs(dy) > 55 && abs(dy) > abs(dx))
+    {
+      if (dy > 0 && sWsStartY < 90) sWsSwipeDir = 1;
+      else if (dy < 0 && sWsStartY > 360) sWsSwipeDir = 2;
+    }
+    else if (abs(dx) > 90 && abs(dx) > abs(dy))
+    {
+      sWsSwipeDir = (dx < 0) ? 3 : 4;
+    }
+  }
+}
+#endif
