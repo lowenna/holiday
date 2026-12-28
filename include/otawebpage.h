@@ -340,7 +340,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       img.onload = function() {
         ctx.clearRect(0, 0, 320, 240);
         ctx.drawImage(img, 0, 0, 320, 240);
-        document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG (320x240)';
+        document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG';
       };
       img.onerror = function() {
         document.getElementById('bgSizeInfo').textContent = 'Could not load built-in preview';

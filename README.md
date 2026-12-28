@@ -72,3 +72,32 @@ Classic ESP32 has **no PSRAM** and ~320 KB DRAM, requiring strict memory discipl
 ### 4. Known Limitations & Planned Features
 * **Waveshare 4.3C Display/Touch/Audio**: Currently headless (`include/waveshare_43c_hal.h`). Next hardware step: wire `ESP32_Display_Panel` or `LovyanGFX` (`800x480` ST7262 RGB), `GT911` I2C touch (`SDA=8, SCL=9`), `CH422G` backlight control, and `ES8311` I2S audio.
 * **Planned Feature — Holiday End / Return Date & Time (UK)**: Add `end_year`, `end_month`, `end_day`, `end_hour`, and `end_minute` to `"holiday"` NVS and the Web Portal Settings tab so `isCurrentlyOnHoliday()` automatically reverts F1 session times, top-bar clock/weather, and banners back to UK Home mode after the return timestamp.
+
+## ESP32-S3 / Waveshare 4.3C Port Status & Architecture
+
+### Supported Hardware Targets
+1. **AZ-Touch MOD (`az-delivery-devkit-v4-com3` / `az-delivery-devkit-v4-ota`)**
+   * **MCU**: ESP32-D0WDQ6 (4 MB Flash, 520 KB SRAM, no PSRAM)
+   * **Display & Touch**: 320x240 ILI9341 SPI + XPT2046 resistive touch (`TFT_eSPI`), GPIO 21 passive piezo beeper, LEDC PWM backlight
+   * **OTA Binary**: `firmware/firmware-aztouch.bin` (chip ID `0x0000`)
+2. **Waveshare ESP32-S3-Touch-LCD-4.3C & Headless DevKitC-1 N16R8 (`waveshare-43c-usb` / `waveshare-43c-ota`)**
+   * **MCU**: ESP32-S3-WROOM-1-N16R8 (16 MB QIO Flash via `default_16MB.csv`, 8 MB OPI PSRAM via `qio_opi`)
+   * **Display & Touch HAL (`include/waveshare_43c_hal.h`)**: LovyanGFX `Bus_RGB` + `Panel_RGB` (800x480 ST7262 16-bit RGB565 framebuffer in OPI PSRAM) + `Touch_GT911` (I2C `SDA=8, SCL=9`, `0x5D`/`0x14`) + CH422G I2C IO expander (`0x24`/`0x38`) for backlight & speaker PA
+   * **Headless S3 DevKitC-1 Safe Mode**: `waveshare_43c_hal.h` probes I2C (`0x24` CH422G, `0x5D`/`0x14` GT911) and `src/audio.cpp` probes `0x18` (ES8311) once at boot. When absent (e.g., on a bare ESP32-S3-DevKitC-1 N16R8), I2C bus writes and touch polling short-circuit cleanly without NACK stalls while the 800x480 PSRAM framebuffer remains active for remote viewing via `/screen.bmp` and `/tap`.
+   * **OTA Binary**: `firmware/firmware-waveshare-43c.bin` (chip ID `0x0009`)
+
+### Completed 800x480 UI & Audio Features (`BOARD_WAVESHARE_43C`)
+* **Responsive Resolution (`include/display_config.h`)**: `DISP_W` (800 vs 320) and `DISP_H` (480 vs 240) scale all UI screens (`holiday_ui.cpp`, `weather.cpp`, `f1.cpp`, `iss.cpp`, `planets.cpp`, `ui_widgets.cpp`, `boot_wifi.cpp`) and touch hitboxes while preserving the exact 320x240 AZ-Touch layout.
+* **800x480 Typography & JPEG Stretching**: Main Holiday mode stretches 320x240 JPEG blocks (`2.5x` X, `2.0x` Y) to fill 800x480 in `holiday_ui.cpp`, renders the destination banner in `FreeSansBold24pt7b` (48px), and renders the 7-segment countdown in `2x Font7` (96px).
+* **Remote Web Portal Screen & Telemetry (`src/web_portal.cpp`, `include/otawebpage.h`)**: `/screen.bmp`, `/tap`, and `/sysinfo` dynamically adapt to `DISP_W x DISP_H` (`800x480` on S3, `320x240` on AZ-Touch) and expose live OPI PSRAM, Flash, CPU, NVS, and weather sync telemetry.
+* **ES8311 I2S Audio (`src/audio.cpp`)**: Uses ESP-IDF `driver/i2s.h` (`MCLK=16, BCLK=9, LRCK=45, DOUT=8, DIN=10`, 16 kHz stereo PCM sine generator) + ES8311 I2C (`0x18`) register init when ES8311 is detected on I2C, falling back to `tone()`/`noTone()` on AZ-Touch.
+
+### Build, Upload & Publish Scripts
+* `build.cmd`: Compiles both `az-delivery-devkit-v4-ota` and `waveshare-43c-ota` locally without modifying git or `ai_context.txt`.
+* `publish.cmd`: Builds both targets, updates `firmware/version.json` and `firmware/*.bin`, regenerates `ai_context.txt`, and commits/pushes to GitHub.
+* `upload.cmd`: Flashes either target over USB (`upload az com3`, `upload ws comX`) or Wi-Fi OTA (`upload az ota`, `upload ws ota` via `ota_push.py`).
+
+### Arrival Checklist for ESP32-S3-DevKitC-1 N16R8
+1. Connect USB-C cable to the **UART** port (not the native USB OTG port) and run `upload.cmd ws comX`.
+2. Join the `countdown-xxxx` SoftAP (password `holiday123`) to provision Wi-Fi, then open `http://countdown-xxxx.local`.
+3. Verify **Info** tab (`16.00 MB` Flash, `8 MB` OPI PSRAM, `6.25 MB` OTA slot) and **Screen** tab (`800x480` live framebuffer + click-to-tap navigation).

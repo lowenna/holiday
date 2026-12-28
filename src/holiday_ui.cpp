@@ -61,6 +61,28 @@ static int16_t gSliceMaxH = 0;
 static bool tftOutputMainBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
 {
   if (y >= SCREEN_H) return false;
+  #if defined(BOARD_WAVESHARE_43C)
+  if (DISP_W >= 600)
+  {
+    int16_t dx0 = (int16_t)((x * DISP_W) / 320);
+    int16_t dx1 = (int16_t)(((x + w) * DISP_W) / 320);
+    int16_t dy0 = (int16_t)((y * DISP_H) / 240);
+    int16_t dy1 = (int16_t)(((y + h) * DISP_H) / 240);
+    int16_t dw = dx1 - dx0;
+    int16_t dh = dy1 - dy0;
+    for (int16_t py = 0; py < dh; py++)
+    {
+      int16_t sy = (int16_t)((py * h) / dh);
+      const uint16_t *srcRow = bitmap + sy * w;
+      for (int16_t px = 0; px < dw; px++)
+      {
+        int16_t sx = (int16_t)((px * w) / dw);
+        tft.drawPixel(dx0 + px, dy0 + py, srcRow[sx]);
+      }
+    }
+  }
+  else
+#endif
   tft.pushImage(x, y, w, h, bitmap);
   return true;
 }
@@ -266,7 +288,10 @@ void drawWhere(bool isArrived)
   }
   if (labelText.length() == 0) labelText = "Holiday";
 
-  tft.loadFont(NotoSansBold36);
+  #if defined(BOARD_WAVESHARE_43C)
+    if (DISP_W >= 600) { tft.setFont(&fonts::FreeSansBold24pt7b); tft.setTextSize(1); } else
+#endif
+    tft.loadFont(NotoSansBold36);
   bool useSmooth = (tft.textWidth(labelText) <= 308);
   int16_t fontH = useSmooth ? tft.fontHeight() : 26;
   if (!useSmooth)
@@ -330,8 +355,8 @@ void drawWhere(bool isArrived)
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
 {
   if (gF1ModeEnabled && !inDimClockMode) return;
-  const int16_t boxH = (DISP_W >= 600) ? 104 : 52;
-  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : ((DISP_W >= 600) ? 330 : 164);
+  const int16_t boxH = (DISP_W >= 600) ? 116 : 52;
+  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : ((DISP_W >= 600) ? 324 : 164);
   const int16_t halfH = boxH / 2;
 
   if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
@@ -380,7 +405,10 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     uint16_t aaBg = inDimClockMode ? TFT_BLACK : countdownFgSprite.readPixel(SCREEN_W / 2, halfH / 2);
     uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg);
 
-    countdownFgSprite.loadFont(NotoSansBold48Digits);
+    #if defined(BOARD_WAVESHARE_43C)
+      if (DISP_W >= 600) { countdownFgSprite.setFont(&fonts::Font7); countdownFgSprite.setTextSize(2); } else
+#endif
+      countdownFgSprite.loadFont(NotoSansBold48Digits);
     countdownFgSprite.setTextDatum(MC_DATUM);
     int16_t cy = (boxH / 2) + 1 - yOff;
 
