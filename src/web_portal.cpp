@@ -24,8 +24,7 @@ extern TFT_eSPI tft;
 extern XPT2046_Touchscreen touch;
 extern Preferences prefs;
 extern WebServer otaServer;
-extern const unsigned char maldives__esp32__jpg[];
-extern const unsigned int maldives__esp32__jpg_len;
+extern void sendBuiltinBgJpg(WebServer &srv);
 
 extern char gWhere[21], gHomeWhere[21], gHour[3], gMins[3], gDay[3], gMonth[3], gYear[5], gClockHex[8];
 extern bool gSoundEnabled, gWeatherEnabled, gDimmerEnabled, gIslandPlusOne, gRainAsPercent, gUsedHttpTimeFallback;
@@ -334,7 +333,7 @@ bool setupOTA()
       File f = LittleFS.open("/bg.jpg", "r");
       if (f) { otaServer.streamFile(f, "image/jpeg"); f.close(); return; }
     }
-    otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, maldives__esp32__jpg_len);
+    sendBuiltinBgJpg(otaServer);
   });
 
   otaServer.on("/checkota", HTTP_GET, []() {

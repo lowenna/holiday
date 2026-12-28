@@ -34,9 +34,10 @@
 #include "nvs_config.h"
 #include "touch_backlight.h"
 #include "web_portal.h"
+char gClockHex[8] = "#06143a";
+uint16_t gClockColor565 = TFT_NAVY;
+bool gClockColorIsBright = false;
 extern bool gHasValidFlashBg;
-extern uint16_t gClockColor565;
-extern bool gClockColorIsBright;
 long getEffectiveDestOffsetSec();
 #include "gpiopins.h"
 
@@ -87,17 +88,8 @@ constexpr int16_t DEFAULT_TOUCH_MAX_X = 3700;
 constexpr int16_t DEFAULT_TOUCH_MAX_Y = 470;
 constexpr int16_t TOUCH_MIN_Z = 250;
 
-int16_t gTouchMinX = DEFAULT_TOUCH_MIN_X;
-int16_t gTouchMaxX = DEFAULT_TOUCH_MAX_X;
-int16_t gTouchMinY = DEFAULT_TOUCH_MIN_Y;
-int16_t gTouchMaxY = DEFAULT_TOUCH_MAX_Y;
 
 // 4-corner bilinear touch calibration bounds (at screen corners (0,0), (319,0), (319,239), (0,239))
-bool gHasCornerCal = false;
-int16_t gCalTLX = DEFAULT_TOUCH_MAX_X, gCalTLY = DEFAULT_TOUCH_MIN_Y;
-int16_t gCalTRX = DEFAULT_TOUCH_MIN_X, gCalTRY = DEFAULT_TOUCH_MIN_Y;
-int16_t gCalBRX = DEFAULT_TOUCH_MIN_X, gCalBRY = DEFAULT_TOUCH_MAX_Y;
-int16_t gCalBLX = DEFAULT_TOUCH_MAX_X, gCalBLY = DEFAULT_TOUCH_MAX_Y;
 
 // Screen layout coordinates (320x240 landscape)
 constexpr int16_t SCREEN_W = 320;
@@ -129,7 +121,6 @@ const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
 // Global Objects & State
 // ============================================================================
 //XPT2046_Touchscreen touch(AZTOUCH_TOUCH_CS, AZTOUCH_TOUCH_IRQ);
-XPT2046_Touchscreen touch(AZTOUCH_TOUCH_CS);
 
 TFT_eSPI tft = TFT_eSPI();
 // WebServer otaServer(80);
@@ -187,9 +178,6 @@ uint32_t gLoopCount = 0;
 uint32_t gLoopHz = 0;
 uint32_t gMaxLoopMs = 0;
 uint32_t gTotalTaps = 0;
-int16_t gLastTouchX = -1;
-int16_t gLastTouchY = -1;
-int16_t gLastTouchZ = 0;
 
 void idleTaskCore0(void *pvParameters)
 {
@@ -302,6 +290,13 @@ bool tftOutputMainBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bit
 long getEffectiveDestOffsetSec()
 {
   return destUtcOffsetSec + (gIslandPlusOne ? 3600L : 0L);
+}
+
+
+// Streams the built-in PROGMEM Maldives JPEG to the HTTP client
+void sendBuiltinBgJpg(WebServer &srv)
+{
+  srv.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
 }
 
 void drawStaticBackgroundImage()
@@ -2164,20 +2159,6 @@ void cycleCountdownClockMode(bool isArrived)
   const int beeps[] = {784, 1047, 1319};
   playBeep(beeps[countdownClockMode], 45);
   showClockModePill(isArrived);
-}
-
-
-void notifyStartupCalibrationQueued()
-{
-  playBeep(1047, 60);
-  tft.fillRect(10, 196, SCREEN_W - 20, 36, UI_BG);
-  tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
-  tft.setTextSize(1);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(UI_ACCENT, UI_BG);
-  tft.drawString("Touch calibration queued...", SCREEN_W / 2, 214, 2);
-  tft.setTextDatum(TL_DATUM);
 }
 
 

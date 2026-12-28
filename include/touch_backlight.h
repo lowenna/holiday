@@ -1,4 +1,6 @@
 #pragma once
+#include <XPT2046_Touchscreen.h>
+extern XPT2046_Touchscreen touch;
 #include <Arduino.h>
 
 extern uint8_t currentBacklightLevel;
