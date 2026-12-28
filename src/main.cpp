@@ -165,11 +165,13 @@ static void connectWifiOnBoot(WiFiMulti &wifiMulti, int savedWifiCount, const St
     while (WiFi.status() != WL_CONNECTED && (millis() - wifiStartMs < 15000UL))
     {
       wifiMulti.run(1500);
+#ifndef BOARD_WAVESHARE_43C
       if (!triggerTouchCal && touch.touched() && touch.getPoint().z > TOUCH_MIN_Z)
       {
         triggerTouchCal = true;
         notifyStartupCalibrationQueued();
       }
+#endif
       if (millis() - lastDotMs >= 300UL)
       {
         lastDotMs = millis();
@@ -221,11 +223,14 @@ static void syncClockOnBoot(bool &triggerTouchCal)
   while (true)
   {
     otaServer.handleClient();
+#ifndef BOARD_WAVESHARE_43C
     if (!triggerTouchCal && touch.touched() && touch.getPoint().z > TOUCH_MIN_Z)
     {
       triggerTouchCal = true;
       notifyStartupCalibrationQueued();
     }
+#endif
+
     if (getLocalTime(&timeinfo, 50) && (timeinfo.tm_year + 1900) >= 2024) break;
 
     unsigned long now = millis();

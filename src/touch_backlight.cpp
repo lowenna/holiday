@@ -1,245 +1,256 @@
 #include "touch_backlight.h"
-#include "ui_widgets.h"
-#include "gpiopins.h"
-#include <SPI.h>
+#include "display_config.h"
+#include "nvs_config.h"
+#include <Arduino.h>
+#include <Preferences.h>
+
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
+extern LGFX_Waveshare43C tft;
 #else
+#include <SPI.h>
 #include <TFT_eSPI.h>
-#endif
-#include <Preferences.h>
-#include <WebServer.h>
-
+constexpr int8_t AZTOUCH_TOUCH_CS  = 14;
+constexpr int8_t AZTOUCH_TOUCH_IRQ = 27;
+constexpr int8_t AZTOUCH_BL_PIN    = 15;
+XPT2046_Touchscreen touch(AZTOUCH_TOUCH_CS, AZTOUCH_TOUCH_IRQ);
 extern TFT_eSPI tft;
-extern Preferences prefs;
-extern WebServer otaServer;
-extern bool gDimmerEnabled;
-extern bool gF1ModeEnabled;
-extern bool gWeatherEnabled;
-extern bool isWeatherPopupOpen;
-extern bool isForecastPillVisible;
-extern bool isClockModePillVisible;
-extern void playBeep(uint16_t freq, uint16_t durMs);
-extern void displaySSIDAndWhen();
-extern void drawStaticBackgroundImage();
-extern void drawWhere(bool isArrived);
-extern void drawWeatherBadge();
-extern void drawF1MainStatic();
-extern void drawF1SplashScreen();
-extern bool hasF1ScheduleLoaded();
+#endif
 
-XPT2046_Touchscreen touch(AZTOUCH_TOUCH_CS);
-
-int16_t gTouchMinX = 370, gTouchMaxX = 3700, gTouchMinY = 3600, gTouchMaxY = 470;
+int16_t gTouchMinX = 260, gTouchMaxX = 3820;
+int16_t gTouchMinY = 260, gTouchMaxY = 3820;
 bool gHasCornerCal = false;
-int16_t gCalTLX = 3700, gCalTLY = 3600, gCalTRX = 370, gCalTRY = 3600;
-int16_t gCalBRX = 370, gCalBRY = 470, gCalBLX = 3700, gCalBLY = 470;
+int16_t gCalTLX = 0, gCalTLY = 0, gCalTRX = 0, gCalTRY = 0;
+int16_t gCalBRX = 0, gCalBRY = 0, gCalBLX = 0, gCalBLY = 0;
+int16_t gLastTouchX = -1, gLastTouchY = -1, gLastTouchZ = -1;
 
-int16_t gLastTouchX = -1, gLastTouchY = -1, gLastTouchZ = 0;
 volatile bool gVirtualTapPending = false;
-volatile uint16_t gVirtualTapX = 0, gVirtualTapY = 0;
+volatile uint16_t gVirtualTapX = 0;
+volatile uint16_t gVirtualTapY = 0;
 
-constexpr uint8_t BL_PWM_CHANNEL = 6;
-constexpr uint8_t BL_BRIGHT_DAY = 0;
-constexpr uint8_t BL_BRIGHT_NIGHT = 170;
-uint8_t currentBacklightLevel = BL_BRIGHT_DAY;
 bool inDimClockMode = false;
+uint8_t currentBacklightLevel = 255;
+uint8_t gBacklightMode = 0;
 unsigned long lastBacklightBoostMs = 0;
 
-// Initializes XPT2046 SPI touchscreen
+static constexpr uint8_t BL_BRIGHT_DAY   = 255;
+static constexpr uint8_t BL_BRIGHT_EVNG  = 140;
+static constexpr uint8_t BL_BRIGHT_NIGHT = 35;
+
+/**
+ * @brief Initializes the board-specific touchscreen controller (XPT2046 SPI or GT911 I2C).
+ */
 void initTouchscreen()
 {
-#ifndef BOARD_WAVESHARE_43C
+#ifdef BOARD_WAVESHARE_43C
+  // GT911 is initialized inside tft.init() via LovyanGFX
+#else
   pinMode(AZTOUCH_TOUCH_CS, OUTPUT);
   digitalWrite(AZTOUCH_TOUCH_CS, HIGH);
-  SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI);
   touch.begin();
   touch.setRotation(1);
 #endif
 }
 
-// Reads a calibrated touch coordinate (supports virtual taps and 4-corner bilinear mapping)
-bool getTouchPixel(uint16_t &x, uint16_t &y)
+/**
+ * @brief Draws a confirmation banner on the boot screen when touch calibration is queued.
+ */
+void notifyStartupCalibrationQueued()
+{
+  tft.fillRoundRect(20, 198, DISP_W - 40, 28, 8, 0x0386);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, 0x0386);
+  tft.drawString("Touch calibration queued...", DISP_W / 2, 212, 2);
+}
+
+/**
+ * @brief Reads a single touch event (or pending web /tap coordinate) in display pixels.
+ */
+bool getTouchPixel(uint16_t &px, uint16_t &py)
 {
   if (gVirtualTapPending)
   {
+    px = gVirtualTapX;
+    py = gVirtualTapY;
     gVirtualTapPending = false;
-    x = constrain(gVirtualTapX, (uint16_t)0, (uint16_t)319);
-    y = constrain(gVirtualTapY, (uint16_t)0, (uint16_t)239);
-    gLastTouchX = x; gLastTouchY = y; gLastTouchZ = 1000;
+    lastBacklightBoostMs = millis();
     return true;
   }
+
+#ifdef BOARD_WAVESHARE_43C
+  uint16_t tx = 0, ty = 0;
+  if (tft.getTouch(&tx, &ty))
+  {
+    if (tx >= DISP_W) tx = DISP_W - 1;
+    if (ty >= DISP_H) ty = DISP_H - 1;
+    px = tx;
+    py = ty;
+    gLastTouchX = tx;
+    gLastTouchY = ty;
+    gLastTouchZ = 100;
+    lastBacklightBoostMs = millis();
+    return true;
+  }
+  return false;
+#else
   if (!touch.touched()) return false;
   TS_Point p = touch.getPoint();
-  if (p.z <= 250) return false;
+  if (p.z < 250) return false;
+  gLastTouchX = p.x;
+  gLastTouchY = p.y;
+  gLastTouchZ = p.z;
 
-  long px = 0, py = 0;
+  long mx = 0, my = 0;
   if (gHasCornerCal)
   {
-    float avgTopY = 0.5f * (float)(gCalTLY + gCalTRY);
-    float avgBotY = 0.5f * (float)(gCalBLY + gCalBRY);
-    float vFrac = (fabsf(avgBotY - avgTopY) > 100.0f) ? constrain(((float)p.y - avgTopY) / (avgBotY - avgTopY), 0.0f, 1.0f) : 0.0f;
-    float leftX = (float)gCalTLX + vFrac * (float)(gCalBLX - gCalTLX);
-    float rightX = (float)gCalTRX + vFrac * (float)(gCalBRX - gCalTRX);
-    float uFrac = (fabsf(rightX - leftX) > 100.0f) ? constrain(((float)p.x - leftX) / (rightX - leftX), 0.0f, 1.0f) : 0.0f;
-    float topY = (float)gCalTLY + uFrac * (float)(gCalTRY - gCalTLY);
-    float botY = (float)gCalBLY + uFrac * (float)(gCalBRY - gCalBLY);
-    if (fabsf(botY - topY) > 100.0f) vFrac = constrain(((float)p.y - topY) / (botY - topY), 0.0f, 1.0f);
-    px = (long)roundf(uFrac * 319.0f);
-    py = (long)roundf(vFrac * 239.0f);
+    float fx = (float)(p.x - gCalTLX) / (float)max(1, (int)(gCalTRX - gCalTLX));
+    float fy = (float)(p.y - gCalTLY) / (float)max(1, (int)(gCalBLY - gCalTLY));
+    mx = lroundf(20.0f + fx * (float)(DISP_W - 40));
+    my = lroundf(20.0f + fy * (float)(DISP_H - 40));
   }
   else
   {
-    px = map((long)p.x, gTouchMinX, gTouchMaxX, 320, 0);
-    py = map((long)p.y, gTouchMinY, gTouchMaxY, 240, 0);
+    mx = map(p.x, gTouchMinX, gTouchMaxX, 0, DISP_W - 1);
+    my = map(p.y, gTouchMinY, gTouchMaxY, 0, DISP_H - 1);
   }
-  x = (uint16_t)constrain(px, 0L, 319L);
-  y = (uint16_t)constrain(py, 0L, 239L);
-  gLastTouchX = x; gLastTouchY = y; gLastTouchZ = p.z;
+  if (mx < 0) mx = 0;
+  if (mx >= DISP_W) mx = DISP_W - 1;
+  if (my < 0) my = 0;
+  if (my >= DISP_H) my = DISP_H - 1;
+  px = (uint16_t)mx;
+  py = (uint16_t)my;
+  lastBacklightBoostMs = millis();
   return true;
+#endif
 }
 
-// Displays feedback banner when startup calibration is queued
-void notifyStartupCalibrationQueued()
-{
-  playBeep(1047, 60);
-  tft.fillRect(10, 196, 300, 36, UI_BG);
-  tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(UI_ACCENT, UI_BG);
-  tft.drawString("Touch calibration queued...", 160, 214, 2);
-  tft.setTextDatum(TL_DATUM);
-}
-
-// Runs interactive 4-corner crosshair touch calibration and saves to NVS
+/**
+ * @brief Runs interactive 4-corner resistive touch calibration on AZ-Touch (no-op on GT911).
+ */
 void runTouchCalibration()
 {
-  const int16_t margin = 24;
-  const int16_t targets[4][2] = {{24, 24}, {295, 24}, {295, 215}, {24, 215}};
-  long rawX[4] = {}, rawY[4] = {};
+#ifdef BOARD_WAVESHARE_43C
+  return;
+#else
+  const int16_t cx[4] = {20, DISP_W - 20, DISP_W - 20, 20};
+  const int16_t cy[4] = {20, 20, DISP_H - 20, DISP_H - 20};
+  int16_t rx[4] = {0}, ry[4] = {0};
 
-  unsigned long liftWait = millis();
-  while (touch.touched() && (millis() - liftWait < 2000UL)) { otaServer.handleClient(); delay(20); }
-
-  for (int step = 0; step < 4; step++)
+  for (int i = 0; i < 4; i++)
   {
-    drawModernHeader("Touch Calibration", (String(step + 1) + " / 4").c_str());
-    tft.fillRoundRect(46, 86, 228, 68, 8, UI_CARD);
-    tft.drawRoundRect(46, 86, 228, 68, 8, UI_BORDER);
-    tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_WHITE, UI_CARD);
-    tft.drawString("Tap center of crosshair", 160, 108, 2);
-    tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-    tft.drawString("Use fingernail or stylus", 160, 130, 2);
-    tft.setTextDatum(TL_DATUM);
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_CYAN, TFT_BLACK);
+    tft.drawString("TOUCH CALIBRATION", DISP_W / 2, DISP_H / 2 - 14, 4);
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawString("Tap the yellow crosshair", DISP_W / 2, DISP_H / 2 + 16, 2);
+    tft.drawCircle(cx[i], cy[i], 12, TFT_YELLOW);
+    tft.drawLine(cx[i] - 16, cy[i], cx[i] + 16, cy[i], TFT_RED);
+    tft.drawLine(cx[i], cy[i] - 16, cx[i], cy[i] + 16, TFT_RED);
 
-    int16_t cx = targets[step][0], cy = targets[step][1];
-    auto drawCross = [&](uint16_t col) {
-      tft.drawCircle(cx, cy, 13, col); tft.drawCircle(cx, cy, 7, col);
-      tft.drawFastHLine(cx - 17, cy, 35, col); tft.drawFastVLine(cx, cy - 17, 35, col);
-      tft.fillCircle(cx, cy, 3, TFT_WHITE);
-    };
-    drawCross(UI_ACCENT);
-
-    bool captured = false;
-    while (!captured)
+    while (touch.touched()) delay(20);
+    while (true)
     {
-      otaServer.handleClient();
-      if (touch.touched() && touch.getPoint().z > 250)
+      if (touch.touched())
       {
-        long sx = 0, sy = 0; int cnt = 0;
-        for (int s = 0; s < 10; s++)
+        TS_Point p = touch.getPoint();
+        if (p.z > 300)
         {
-          if (touch.touched()) { TS_Point sp = touch.getPoint(); if (sp.z > 250) { sx += sp.x; sy += sp.y; cnt++; } }
-          delay(12);
+          rx[i] = p.x;
+          ry[i] = p.y;
+          break;
         }
-        if (cnt >= 4) { rawX[step] = sx / cnt; rawY[step] = sy / cnt; captured = true; drawCross(UI_SUCCESS); playBeep(1047, 55); }
       }
       delay(15);
     }
-    while (touch.touched()) { otaServer.handleClient(); delay(20); }
-    delay(180);
+    while (touch.touched()) delay(20);
   }
 
-  float spanX = 271.0f, spanY = 191.0f;
-  gCalTLX = (int16_t)roundf(rawX[0] + ((rawX[0] - rawX[1]) / spanX) * margin);
-  gCalTRX = (int16_t)roundf(rawX[1] - ((rawX[0] - rawX[1]) / spanX) * margin);
-  gCalBRX = (int16_t)roundf(rawX[2] - ((rawX[3] - rawX[2]) / spanX) * margin);
-  gCalBLX = (int16_t)roundf(rawX[3] + ((rawX[3] - rawX[2]) / spanX) * margin);
-  gCalTLY = (int16_t)roundf(rawY[0] - ((rawY[3] - rawY[0]) / spanY) * margin);
-  gCalTRY = (int16_t)roundf(rawY[1] - ((rawY[2] - rawY[1]) / spanY) * margin);
-  gCalBRY = (int16_t)roundf(rawY[2] + ((rawY[2] - rawY[1]) / spanY) * margin);
-  gCalBLY = (int16_t)roundf(rawY[3] + ((rawY[3] - rawY[0]) / spanY) * margin);
+  gCalTLX = rx[0]; gCalTLY = ry[0];
+  gCalTRX = rx[1]; gCalTRY = ry[1];
+  gCalBRX = rx[2]; gCalBRY = ry[2];
+  gCalBLX = rx[3]; gCalBLY = ry[3];
   gHasCornerCal = true;
+  Preferences p;
+  if (p.begin("touch", false))
+  {
+    p.putBool("ccal", true);
+    p.putShort("tlx", gCalTLX);
+    p.putShort("tly", gCalTLY);
+    p.putShort("trx", gCalTRX);
+    p.putShort("try", gCalTRY);
+    p.putShort("brx", gCalBRX);
+    p.putShort("bry", gCalBRY);
+    p.putShort("blx", gCalBLX);
+    p.putShort("bly", gCalBLY);
+    p.end();
+  }
 
-  prefs.begin("touch", false);
-  prefs.putInt("tl_x", gCalTLX); prefs.putInt("tl_y", gCalTLY);
-  prefs.putInt("tr_x", gCalTRX); prefs.putInt("tr_y", gCalTRY);
-  prefs.putInt("br_x", gCalBRX); prefs.putInt("br_y", gCalBRY);
-  prefs.putInt("bl_x", gCalBLX); prefs.putInt("bl_y", gCalBLY);
-  prefs.end();
-  playBeep(1319, 90);
-}
-
-// Writes PWM brightness on AZ-Touch or updates state on Waveshare S3
-static void applyBacklightDuty(uint8_t level)
-{
-  currentBacklightLevel = level;
-#ifndef BOARD_WAVESHARE_43C
-  ledcWrite(BL_PWM_CHANNEL, level);
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_GREEN, TFT_BLACK);
+  tft.drawString("Calibration Saved!", DISP_W / 2, DISP_H / 2, 4);
+  delay(600);
 #endif
 }
 
-// Initializes 5 kHz active-LOW PWM backlight on GPIO 15
+/**
+ * @brief Initializes PWM backlight control (AZ-Touch GPIO 15) or CH422G backlight enable (Waveshare 4.3C).
+ */
 void initBacklightPWM()
 {
-#ifndef BOARD_WAVESHARE_43C
-  ledcSetup(BL_PWM_CHANNEL, 5000, 8);
-  ledcAttachPin(AZTOUCH_BL_PIN, BL_PWM_CHANNEL);
+  currentBacklightLevel = 255;
+#ifdef BOARD_WAVESHARE_43C
+  ws43cSetBacklight(true);
+#else
+  ledcSetup(0, 5000, 8);
+  ledcAttachPin(AZTOUCH_BL_PIN, 0);
+  ledcWrite(0, 255);
 #endif
-  applyBacklightDuty(BL_BRIGHT_DAY);
 }
 
-// Restores full UI when waking from dim night clock mode
-void wakeFromDimClockMode(bool isArrived)
+/**
+ * @brief Adjusts backlight brightness based on time of day, idle boost timer, or manual override.
+ */
+void updateAutoBacklight(bool hasValidTime)
 {
-  if (!inDimClockMode) return;
-  inDimClockMode = false;
-  if (gF1ModeEnabled) { hasF1ScheduleLoaded() ? drawF1MainStatic() : drawF1SplashScreen(); return; }
-  tft.fillScreen(TFT_BLACK);
-  displaySSIDAndWhen();
-  drawStaticBackgroundImage();
-  drawWhere(isArrived);
-  if (gWeatherEnabled) drawWeatherBadge();
-}
-
-// Manages automatic backlight fade and transition to dim clock mode
-void updateAutoBacklight(bool isArrived)
-{
-  if (!gDimmerEnabled)
+  uint8_t target = BL_BRIGHT_DAY;
+  if (inDimClockMode) target = BL_BRIGHT_NIGHT;
+  else if (gBacklightMode == 1) target = BL_BRIGHT_DAY;
+  else if (gBacklightMode == 2) target = BL_BRIGHT_NIGHT;
+  else if (hasValidTime && (millis() - lastBacklightBoostMs > 15000UL))
   {
-    if (inDimClockMode) wakeFromDimClockMode(isArrived);
-    if (currentBacklightLevel != BL_BRIGHT_DAY) applyBacklightDuty(BL_BRIGHT_DAY);
-    return;
-  }
-  unsigned long sinceTouch = millis() - lastBacklightBoostMs;
-  if (sinceTouch < 15000UL)
-  {
-    if (inDimClockMode) wakeFromDimClockMode(isArrived);
-    if (currentBacklightLevel != BL_BRIGHT_DAY) applyBacklightDuty(BL_BRIGHT_DAY);
-  }
-  else if (sinceTouch < 45000UL)
-  {
-    if (inDimClockMode) wakeFromDimClockMode(isArrived);
-    uint8_t target = (uint8_t)(((uint32_t)BL_BRIGHT_NIGHT * (sinceTouch - 15000UL)) / 30000UL);
-    if (abs((int)target - (int)currentBacklightLevel) >= 2) applyBacklightDuty(target);
-  }
-  else
-  {
-    if (currentBacklightLevel != BL_BRIGHT_NIGHT) applyBacklightDuty(BL_BRIGHT_NIGHT);
-    if (!inDimClockMode && !isWeatherPopupOpen && sinceTouch >= 390000UL)
+    struct tm ti;
+    if (getLocalTime(&ti, 5))
     {
-      inDimClockMode = true; isClockModePillVisible = false; isForecastPillVisible = false;
-      tft.fillScreen(TFT_BLACK);
+      if (ti.tm_hour >= 23 || ti.tm_hour < 6) target = BL_BRIGHT_NIGHT;
+      else if (ti.tm_hour >= 20) target = BL_BRIGHT_EVNG;
     }
   }
+
+  if (abs((int)target - (int)currentBacklightLevel) >= 2)
+  {
+    currentBacklightLevel = target;
+#ifdef BOARD_WAVESHARE_43C
+    ws43cSetBacklight(currentBacklightLevel > 10);
+#else
+    ledcWrite(0, currentBacklightLevel);
+#endif
+  }
+}
+
+/**
+ * @brief Exits dim clock mode and restores daytime backlight brightness.
+ */
+void wakeFromDimClockMode(bool redrawScreen)
+{
+  inDimClockMode = false;
+  lastBacklightBoostMs = millis();
+  currentBacklightLevel = BL_BRIGHT_DAY;
+#ifdef BOARD_WAVESHARE_43C
+  ws43cSetBacklight(true);
+#else
+  ledcWrite(0, BL_BRIGHT_DAY);
+#endif
+  (void)redrawScreen;
 }

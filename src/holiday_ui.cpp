@@ -1,3 +1,4 @@
+#include "display_config.h"
 #include "holiday_ui.h"
 #include "ui_widgets.h"
 #include "nvs_config.h"

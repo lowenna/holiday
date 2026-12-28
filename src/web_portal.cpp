@@ -1,4 +1,5 @@
 #include "web_portal.h"
+#include "display_config.h"
 #include "nvs_config.h"
 #include "ota_updater.h"
 #include "otawebpage.h"
@@ -27,7 +28,9 @@
 #include <esp_ota_ops.h>
 
 extern TFT_eSPI tft;
+#ifndef BOARD_WAVESHARE_43C
 extern XPT2046_Touchscreen touch;
+#endif
 extern Preferences prefs;
 extern WebServer otaServer;
 extern void sendBuiltinBgJpg(WebServer &srv);

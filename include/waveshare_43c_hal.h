@@ -1,168 +1,297 @@
 #pragma once
+#ifdef BOARD_WAVESHARE_43C
+
 #include <Arduino.h>
-#include <FS.h>
-#include <stddef.h>
-#include <stdint.h>
+#include <Wire.h>
+#include <LittleFS.h>
+#include <LovyanGFX.hpp>
+#include <lgfx/v1/platforms/esp32s3/Panel_RGB.hpp>
+#include <lgfx/v1/platforms/esp32s3/Bus_RGB.hpp>
+#include <lgfx/v1/touch/Touch_GT911.hpp>
 
-// Standard RGB565 color definitions normally provided by TFT_eSPI
-#ifndef TFT_BLACK
-#define TFT_BLACK       0x0000
-#define TFT_NAVY        0x000F
-#define TFT_DARKGREEN   0x03E0
-#define TFT_DARKCYAN    0x03EF
-#define TFT_MAROON      0x7800
-#define TFT_PURPLE      0x780F
-#define TFT_OLIVE       0x7BE0
-#define TFT_LIGHTGREY   0xD69A
-#define TFT_DARKGREY    0x7BEF
-#define TFT_BLUE        0x001F
-#define TFT_GREEN       0x07E0
-#define TFT_CYAN        0x07FF
-#define TFT_RED         0xF800
-#define TFT_MAGENTA     0xF81F
-#define TFT_YELLOW      0xFFE0
-#define TFT_WHITE       0xFFFF
-#define TFT_ORANGE      0xFDA0
-#define TFT_GREENYELLOW 0xB7E0
-#define TFT_PINK        0xFE19
-#define TFT_BROWN       0x9A60
-#define TFT_GOLD        0xFEA0
-#define TFT_SILVER      0xC618
-#define TFT_SKYBLUE     0x867D
-#define TFT_VIOLET      0x915C
-#endif
-
-// Text alignment datums
-#ifndef TL_DATUM
-#define TL_DATUM 0
-#define TC_DATUM 1
-#define TR_DATUM 2
-#define ML_DATUM 3
-#define MC_DATUM 4
-#define MR_DATUM 5
-#define BL_DATUM 6
-#define BC_DATUM 7
-#define BR_DATUM 8
-#endif
-
-// Stub font descriptors
-struct GFXfont {};
-extern GFXfont FreeSansBold12pt7b;
-
-// Headless stub for TFT_eSPI on Waveshare ESP32-S3-Touch-LCD-4.3C-BOX
-class TFT_eSPI
+class LGFX_Waveshare43C : public lgfx::LGFX_Device
 {
+  lgfx::Bus_RGB     _bus_instance;
+  lgfx::Panel_RGB   _panel_instance;
+  lgfx::Touch_GT911 _touch_instance;
+
 public:
-  void init() {}
-  void setRotation(uint8_t) {}
-  void fillScreen(uint32_t) {}
-  void setSwapBytes(bool) {}
-  void startWrite() {}
-  void endWrite() {}
-  void writecommand(uint8_t) {}
-  void writedata(uint8_t) {}
-  void setViewport(int32_t, int32_t, int32_t, int32_t, bool = true) {}
-  void resetViewport() {}
-  void setFreeFont(const GFXfont * = nullptr) {}
-  void setTextFont(uint8_t) {}
-  void setTextSize(uint8_t) {}
-  void setTextDatum(uint8_t) {}
-  void setTextPadding(uint16_t) {}
-  void setTextColor(uint16_t, uint16_t = 0) {}
-  void setCursor(int16_t, int16_t) {}
-  void println(const char *) {}
-  void println(const String &) {}
-  void loadFont(const uint8_t *) {}
-  void unloadFont() {}
-  int16_t fontHeight() { return 24; }
-  int16_t textWidth(const String &s, uint8_t = 1) { return (int16_t)(s.length() * 8); }
-  int16_t textWidth(const char *s, uint8_t = 1) { return s ? (int16_t)(strlen(s) * 8) : 0; }
-  void drawString(const String &, int32_t, int32_t, uint8_t = 1) {}
-  void drawString(const char *, int32_t, int32_t, uint8_t = 1) {}
-  void drawCentreString(const String &, int32_t, int32_t, uint8_t = 1) {}
-  void drawCentreString(const char *, int32_t, int32_t, uint8_t = 1) {}
-  void drawPixel(int32_t, int32_t, uint32_t) {}
-  void drawLine(int32_t, int32_t, int32_t, int32_t, uint32_t) {}
-  void drawFastHLine(int32_t, int32_t, int32_t, uint32_t) {}
-  void drawFastVLine(int32_t, int32_t, int32_t, uint32_t) {}
-  void drawRect(int32_t, int32_t, int32_t, int32_t, uint32_t) {}
-  void fillRect(int32_t, int32_t, int32_t, int32_t, uint32_t) {}
-  void drawRoundRect(int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t) {}
-  void fillRoundRect(int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t) {}
-  void drawCircle(int32_t, int32_t, int32_t, uint32_t) {}
-  void fillCircle(int32_t, int32_t, int32_t, uint32_t) {}
-  void drawEllipse(int16_t, int16_t, int32_t, int32_t, uint16_t) {}
-  void fillEllipse(int16_t, int16_t, int32_t, int32_t, uint16_t) {}
-  void drawTriangle(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t) {}
-  void fillTriangle(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t) {}
-  void drawArc(int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, uint32_t, uint32_t, bool = true) {}
-  void pushImage(int32_t, int32_t, int32_t, int32_t, uint16_t *) {}
-  void readRectRGB(int32_t, int32_t, int32_t, int32_t, uint8_t *buf)
+  LGFX_Waveshare43C(void)
   {
-    if (buf) memset(buf, 0x18, 320 * 3);
+    {
+      auto cfg = _bus_instance.config();
+      cfg.panel = &_panel_instance;
+
+      // Blue (B0..B4)
+      cfg.pin_d0  = 14;
+      cfg.pin_d1  = 38;
+      cfg.pin_d2  = 18;
+      cfg.pin_d3  = 17;
+      cfg.pin_d4  = 10;
+
+      // Green (G0..G5)
+      cfg.pin_d5  = 39;
+      cfg.pin_d6  = 0;
+      cfg.pin_d7  = 45;
+      cfg.pin_d8  = 48;
+      cfg.pin_d9  = 47;
+      cfg.pin_d10 = 21;
+
+      // Red (R0..R4)
+      cfg.pin_d11 = 1;
+      cfg.pin_d12 = 2;
+      cfg.pin_d13 = 42;
+      cfg.pin_d14 = 41;
+      cfg.pin_d15 = 40;
+
+      cfg.pin_henable = 5;
+      cfg.pin_vsync   = 3;
+      cfg.pin_hsync   = 46;
+      cfg.pin_pclk    = 7;
+      cfg.freq_write  = 14000000;
+
+      cfg.hsync_polarity    = 0;
+      cfg.hsync_front_porch = 8;
+      cfg.hsync_pulse_width = 4;
+      cfg.hsync_back_porch  = 8;
+
+      cfg.vsync_polarity    = 0;
+      cfg.vsync_front_porch = 8;
+      cfg.vsync_pulse_width = 4;
+      cfg.vsync_back_porch  = 8;
+
+      cfg.pclk_active_neg   = 1;
+      cfg.de_idle_high      = 0;
+      cfg.pclk_idle_high    = 0;
+
+      _bus_instance.config(cfg);
+      _panel_instance.setBus(&_bus_instance);
+    }
+
+    {
+      auto cfg = _panel_instance.config();
+      cfg.memory_width  = 800;
+      cfg.memory_height = 480;
+      cfg.panel_width   = 800;
+      cfg.panel_height  = 480;
+      cfg.offset_x      = 0;
+      cfg.offset_y      = 0;
+      _panel_instance.config(cfg);
+    }
+
+    {
+      auto cfg = _touch_instance.config();
+      cfg.x_min      = 0;
+      cfg.x_max      = 799;
+      cfg.y_min      = 0;
+      cfg.y_max      = 479;
+      cfg.pin_int    = 4;
+      cfg.pin_rst    = -1; // Reset via CH422G EXIO1
+      cfg.bus_shared = false;
+      cfg.offset_rotation = 0;
+      cfg.i2c_port   = 0;
+      cfg.pin_sda    = 8;
+      cfg.pin_scl    = 9;
+      cfg.freq       = 400000;
+      cfg.i2c_addr   = 0x5D;
+      _touch_instance.config(cfg);
+      _panel_instance.setTouch(&_touch_instance);
+    }
+
+    setPanel(&_panel_instance);
   }
-  uint16_t color565(uint8_t r, uint8_t g, uint8_t b)
-  {
-    return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
-  }
+
+  // TFT_eSPI compatibility shims
   uint16_t alphaBlend(uint8_t alpha, uint16_t fgc, uint16_t bgc)
   {
-    return (alpha > 128) ? fgc : bgc;
+    uint32_t fg = (fgc | (fgc << 16)) & 0x07E0F81FUL;
+    uint32_t bg = (bgc | (bgc << 16)) & 0x07E0F81FUL;
+    uint32_t res = ((((fg - bg) * (alpha >> 3)) >> 5) + bg) & 0x07E0F81FUL;
+    return (uint16_t)((res >> 16) | res);
+  }
+
+  void drawArc(int32_t x, int32_t y, int32_t r, int32_t ir,
+               float startAngle, float endAngle,
+               uint32_t fg_color, uint32_t bg_color, bool smooth = true)
+  {
+    (void)bg_color;
+    (void)smooth;
+    lgfx::LGFX_Device::drawArc(x, y, r, ir, startAngle, endAngle, fg_color);
+  }
+
+  void setViewport(int32_t x, int32_t y, int32_t w, int32_t h, bool vpDatum = true)
+  {
+    (void)vpDatum;
+    setClipRect(x, y, w, h);
+  }
+
+  void resetViewport()
+  {
+    clearClipRect();
+  }
+
+  void setTextFont(uint8_t font)
+  {
+    if (font < 8) setFont(lgfx::v1::fontdata[font]);
+  }
+
+  using lgfx::LGFX_Device::setFreeFont;
+  void setFreeFont(int font)
+  {
+    setFont((font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);
+  }
+
+  using lgfx::LGFX_Device::drawString;
+  size_t drawString(const char *string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string, x, y, _text_style.datum, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+  size_t drawString(const String &string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string.c_str(), x, y, _text_style.datum, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+
+  using lgfx::LGFX_Device::drawCentreString;
+  size_t drawCentreString(const char *string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string, x, y, lgfx::v1::textdatum_t::top_center, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+  size_t drawCentreString(const String &string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string.c_str(), x, y, lgfx::v1::textdatum_t::top_center, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+
+  using lgfx::LGFX_Device::drawRightString;
+  size_t drawRightString(const char *string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string, x, y, lgfx::v1::textdatum_t::top_right, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+  size_t drawRightString(const String &string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string.c_str(), x, y, lgfx::v1::textdatum_t::top_right, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+
+  using lgfx::LGFX_Device::textWidth;
+  int32_t textWidth(const char *string, int font)
+  {
+    return lgfx::LGFX_Device::textWidth(string, (font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);
+  }
+  int32_t textWidth(const String &string, int font)
+  {
+    return lgfx::LGFX_Device::textWidth(string, (font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);
   }
 };
 
-// Headless stub for TFT_eSprite
-class TFT_eSprite : public TFT_eSPI
+using TFT_eSPI = LGFX_Waveshare43C;
+extern LGFX_Waveshare43C tft;
+
+class TFT_eSprite : public lgfx::LGFX_Sprite
 {
 public:
-  explicit TFT_eSprite(TFT_eSPI *) {}
-  void setColorDepth(int8_t) {}
-  void *createSprite(int16_t w, int16_t h, uint8_t = 1)
+  explicit TFT_eSprite(lgfx::LovyanGFX *parent) : lgfx::LGFX_Sprite(parent)
   {
-    _w = w;
-    _h = h;
-    return this;
+    setPsram(true);
   }
-  void deleteSprite()
+
+  using lgfx::LGFX_Sprite::pushSprite;
+  void pushSprite(int32_t tx, int32_t ty, int32_t sx, int32_t sy, int32_t sw, int32_t sh)
   {
-    _w = 0;
-    _h = 0;
+    auto *dst = getParent();
+    if (!dst) return;
+    dst->setClipRect(tx, ty, sw, sh);
+    lgfx::LGFX_Sprite::pushSprite(tx - sx, ty - sy);
+    dst->clearClipRect();
   }
-  int16_t width() { return _w; }
-  int16_t height() { return _h; }
-  void fillSprite(uint32_t) {}
-  uint16_t readPixel(int32_t, int32_t) { return 0x18E3; }
-  void pushSprite(int32_t, int32_t) {}
-  void pushSprite(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t) {}
-private:
-  int16_t _w = 0;
-  int16_t _h = 0;
+
+  uint16_t alphaBlend(uint8_t alpha, uint16_t fgc, uint16_t bgc)
+  {
+    uint32_t fg = (fgc | (fgc << 16)) & 0x07E0F81FUL;
+    uint32_t bg = (bgc | (bgc << 16)) & 0x07E0F81FUL;
+    uint32_t res = ((((fg - bg) * (alpha >> 3)) >> 5) + bg) & 0x07E0F81FUL;
+    return (uint16_t)((res >> 16) | res);
+  }
+
+  void setTextFont(uint8_t font)
+  {
+    if (font < 8) setFont(lgfx::v1::fontdata[font]);
+  }
+
+  using lgfx::LGFX_Sprite::setFreeFont;
+  void setFreeFont(int font)
+  {
+    setFont((font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);
+  }
+
+  using lgfx::LGFX_Sprite::drawString;
+  size_t drawString(const char *string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string, x, y, _text_style.datum, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+  size_t drawString(const String &string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string.c_str(), x, y, _text_style.datum, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+
+  using lgfx::LGFX_Sprite::drawCentreString;
+  size_t drawCentreString(const char *string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string, x, y, lgfx::v1::textdatum_t::top_center, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+  size_t drawCentreString(const String &string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string.c_str(), x, y, lgfx::v1::textdatum_t::top_center, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+
+  using lgfx::LGFX_Sprite::drawRightString;
+  size_t drawRightString(const char *string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string, x, y, lgfx::v1::textdatum_t::top_right, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+  size_t drawRightString(const String &string, int32_t x, int32_t y, uint8_t font)
+  {
+    return draw_string(string.c_str(), x, y, lgfx::v1::textdatum_t::top_right, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+  }
+
+  using lgfx::LGFX_Sprite::textWidth;
+  int32_t textWidth(const char *string, int font)
+  {
+    return lgfx::LGFX_Sprite::textWidth(string, (font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);
+  }
+  int32_t textWidth(const String &string, int font)
+  {
+    return lgfx::LGFX_Sprite::textWidth(string, (font >= 0 && font < 8) ? lgfx::v1::fontdata[font] : nullptr);
+  }
 };
 
-// Headless stub for TJpg_Decoder
-typedef bool (*SketchCallback)(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap);
-class TJpg_Decoder
+struct TJpgDecCompat
 {
-public:
+  typedef bool (*SketchCallback)(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap);
+  void setJpgScale(uint8_t) {}
+  void setSwapBytes(bool) {}
   void setCallback(SketchCallback) {}
-  uint16_t drawJpg(int32_t, int32_t, const uint8_t *, uint32_t) { return 0; }
-  uint16_t drawFsJpg(int32_t, int32_t, const char *, fs::FS &) { return 0; }
+  void drawJpg(int32_t x, int32_t y, const uint8_t *jpg_data, size_t jpg_len)
+  {
+    tft.drawJpg(jpg_data, jpg_len, x, y);
+  }
+  void drawFsJpg(int32_t x, int32_t y, const char *path, fs::FS &fs = LittleFS)
+  {
+    tft.drawJpgFile(fs, path, x, y);
+  }
 };
-extern TJpg_Decoder TJpgDec;
+static TJpgDecCompat TJpgDec;
 
-// Headless stub for XPT2046_Touchscreen
-class TS_Point
+inline void ws43cSetBacklight(bool on)
 {
-public:
-  int16_t x = 0, y = 0, z = 0;
-};
+  Wire.begin(8, 9);
+  Wire.beginTransmission(0x24);
+  Wire.write(0x01); // CH422G output mode
+  Wire.endTransmission();
 
-class XPT2046_Touchscreen
-{
-public:
-  explicit XPT2046_Touchscreen(uint8_t, uint8_t = 255) {}
-  bool begin() { return true; }
-  void setRotation(uint8_t) {}
-  bool touched() { return false; }
-  TS_Point getPoint() { return TS_Point{}; }
-};
+  Wire.beginTransmission(0x38);
+  // EXIO1 (Touch RST) = HIGH (bit 1), EXIO2 (Backlight) = bit 2, EXIO3 (LCD RST) = HIGH (bit 3)
+  uint8_t mask = (1 << 1) | (1 << 3) | (on ? (1 << 2) : 0);
+  Wire.write(mask);
+  Wire.endTransmission();
+}
+
+#endif // BOARD_WAVESHARE_43C

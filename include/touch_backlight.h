@@ -1,10 +1,13 @@
 #pragma once
+#include <Arduino.h>
+
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
 #else
 #include <XPT2046_Touchscreen.h>
-#endif
 extern XPT2046_Touchscreen touch;
+#endif
+
 #include <Arduino.h>
 
 extern uint8_t currentBacklightLevel;
