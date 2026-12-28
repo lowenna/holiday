@@ -432,9 +432,9 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     }
   }
 
-  if (gF1ModeEnabled && ty >= 110 && ty <= 162 && hasF1ScheduleLoaded())
+  if (gF1ModeEnabled && ty >= ((DISP_W >= 600) ? 220 : 110) && ty <= ((DISP_W >= 600) ? 324 : 162) && hasF1ScheduleLoaded())
   {
-    int delta = (tx <= 46) ? -1 : ((tx >= 274) ? 1 : 0);
+    int delta = (tx <= ((DISP_W >= 600) ? 90 : 46)) ? -1 : ((tx >= (DISP_W - ((DISP_W >= 600) ? 90 : 46))) ? 1 : 0);
     if (delta != 0 && stepSelectedF1Round(delta))
     {
       playBeep((delta < 0) ? 880 : 1047, 40);
@@ -447,7 +447,7 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     return;
   }
 
-  if (gF1ModeEnabled && ty >= 166 && ty <= 236 && hasF1ScheduleLoaded())
+  if (gF1ModeEnabled && ty >= ((DISP_W >= 600) ? 330 : 166) && ty <= (DISP_H - 4) && hasF1ScheduleLoaded())
   {
     playBeep(1047, 50);
     openF1HubScreen();

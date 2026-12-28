@@ -1,4 +1,5 @@
 #include "planets.h"
+#include "display_config.h"
 #include "audio.h"
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
@@ -257,14 +258,26 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
 
   int sel = constrain(selectedIdx, 0, 4);
 
-  // Top-Left Card: 180-deg Sky Horizon Radar (x = 10..158, y = 34..134)
-  const int16_t radCardX = 10, radCardY = 34, radCardW = 148, radCardH = 100;
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const uint8_t smFnt = big ? 2 : 1;
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t footY = DISP_H - (big ? 74 : 51);
+  const int16_t padX = big ? 20 : 10;
+  const int16_t gap = big ? 16 : 6;
+  const int16_t botCardH = big ? 92 : 46;
+  const int16_t botCardY = footY - botCardH - (big ? 10 : 5);
+  const int16_t topCardY = hdrH + (big ? 12 : 6);
+  const int16_t topCardH = botCardY - topCardY - (big ? 12 : 5);
+  const int16_t halfW = (DISP_W - (padX * 2) - gap) / 2;
+
+  const int16_t radCardX = padX, radCardY = topCardY, radCardW = halfW, radCardH = topCardH;
   tft.fillRoundRect(radCardX, radCardY, radCardW, radCardH, 7, PL_CARD_ALT);
   tft.drawRoundRect(radCardX, radCardY, radCardW, radCardH, 7, PL_BORDER);
 
   const int16_t cx = radCardX + (radCardW / 2);
   const int16_t cy = radCardY + (radCardH / 2);
-  const int16_t maxR = 38;
+  const int16_t maxR = big ? 84 : 38;
 
   tft.drawCircle(cx, cy, maxR, PL_BORDER);
   tft.drawCircle(cx, cy, maxR / 2, 0x18E3);
@@ -272,17 +285,17 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
   tft.drawFastVLine(cx, cy - maxR, maxR * 2, 0x18E3);
 
   tft.setFreeFont(nullptr);
-  tft.setTextFont(1);
+  tft.setTextFont(smFnt);
   tft.setTextSize(1);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(PL_ACCENT, PL_CARD_ALT);
-  tft.drawString("N", cx, cy - maxR - 5, 1);
+  int16_t cOff = big ? 12 : 6;
+  tft.drawString("N", cx, cy - maxR - cOff + 1, smFnt);
   tft.setTextColor(PL_TEXT_MUTED, PL_CARD_ALT);
-  tft.drawString("S", cx, cy + maxR + 6, 1);
-  tft.drawString("E", cx + maxR + 6, cy, 1);
-  tft.drawString("W", cx - maxR - 6, cy, 1);
+  tft.drawString("S", cx, cy + maxR + cOff, smFnt);
+  tft.drawString("E", cx + maxR + cOff, cy, smFnt);
+  tft.drawString("W", cx - maxR - cOff, cy, smFnt);
 
-  // Plot all visible planets on sky dome; highlight the selected one with a ring
   for (int i = 0; i < 5; i++)
   {
     const PlanetInfo &p = planets[i];
@@ -291,68 +304,70 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
 
     float rFrac = constrain((90.0f - p.elDeg) / 90.0f, 0.0f, 1.0f);
     float rad = (p.azDeg - 90.0f) * 0.01745329f;
-    int16_t px = cx + (int16_t)roundf(cosf(rad) * rFrac * (float)(maxR - 3));
-    int16_t py = cy + (int16_t)roundf(sinf(rad) * rFrac * (float)(maxR - 3));
+    int16_t px = cx + (int16_t)roundf(cosf(rad) * rFrac * (float)(maxR - 4));
+    int16_t py = cy + (int16_t)roundf(sinf(rad) * rFrac * (float)(maxR - 4));
 
     if (i == sel)
     {
-      tft.drawCircle(px, py, 6, TFT_WHITE);
+      tft.drawCircle(px, py, big ? 10 : 6, TFT_WHITE);
     }
-    tft.fillCircle(px, py, 3, p.color);
+    tft.fillCircle(px, py, big ? 5 : 3, p.color);
     tft.setTextColor(p.color, PL_CARD_ALT);
-    tft.drawString(p.shortName, px + 8, py - 4, 1);
+    tft.drawString(p.shortName, px + (big ? 14 : 8), py - (big ? 6 : 4), smFnt);
   }
 
-  // Top-Right Card: Sky Conditions & Moon Phase (x = 164..310, y = 34..134)
-  const int16_t infoX = 164, infoY = 34, infoW = 146, infoH = 100;
+  const int16_t infoX = padX + halfW + gap, infoY = topCardY, infoW = halfW, infoH = topCardH;
   tft.fillRoundRect(infoX, infoY, infoW, infoH, 7, PL_CARD);
   tft.drawRoundRect(infoX, infoY, infoW, infoH, 7, PL_BORDER);
 
   tft.setTextDatum(TL_DATUM);
-  tft.setTextFont(2);
+  tft.setTextFont(fnt);
   tft.setTextColor(PL_TEXT_MUTED, PL_CARD);
-  tft.drawString("Sky:", infoX + 8, infoY + 6, 2);
+  tft.drawString("Sky:", infoX + (big ? 16 : 8), infoY + (big ? 14 : 6), fnt);
 
   tft.setTextColor(skyDark ? PL_SUCCESS : TFT_GOLD, PL_CARD);
-  tft.drawString(skyDark ? "Dark (Ideal)" : "Daylight", infoX + 38, infoY + 6, 2);
+  tft.drawString(skyDark ? "Dark (Ideal)" : "Daylight", infoX + (big ? 74 : 38), infoY + (big ? 14 : 6), fnt);
 
   tft.setTextColor(PL_TEXT_MUTED, PL_CARD);
-  tft.drawString("Visible:", infoX + 8, infoY + 25, 2);
+  tft.drawString("Visible:", infoX + (big ? 16 : 8), infoY + (big ? 52 : 25), fnt);
   tft.setTextColor(TFT_WHITE, PL_CARD);
-  tft.drawString(String(visCount) + " of 5 planets", infoX + 58, infoY + 25, 2);
+  tft.drawString(String(visCount) + " of 5 planets", infoX + (big ? 114 : 58), infoY + (big ? 52 : 25), fnt);
 
-  tft.drawFastHLine(infoX + 8, infoY + 47, infoW - 16, PL_BORDER);
+  int16_t divY = infoY + (big ? 96 : 47);
+  tft.drawFastHLine(infoX + 12, divY, infoW - 24, PL_BORDER);
 
   float moonPhase = 0.0f;
   int moonIllum = 0;
   const char *moonName = "";
   calcMoonPhase(nowUtc, moonPhase, moonIllum, moonName);
 
-  drawMoonGraphic(infoX + 24, infoY + 73, 14, moonPhase);
-  tft.setTextFont(1);
+  int16_t moonR = big ? 28 : 14;
+  int16_t moonY = divY + ((infoY + infoH - divY) / 2);
+  drawMoonGraphic(infoX + (big ? 48 : 24), moonY, moonR, moonPhase);
+  tft.setTextFont(smFnt);
   tft.setTextColor(TFT_WHITE, PL_CARD);
-  tft.drawString(moonName, infoX + 46, infoY + 61, 1);
+  tft.drawString(moonName, infoX + (big ? 94 : 46), moonY - (big ? 20 : 12), smFnt);
   tft.setTextColor(PL_ACCENT, PL_CARD);
-  tft.drawString(String(moonIllum) + "% illuminated", infoX + 46, infoY + 75, 1);
+  tft.drawString(String(moonIllum) + "% illuminated", infoX + (big ? 94 : 46), moonY + (big ? 4 : 2), smFnt);
 
-  // Bottom Interactive Planet Card (y = 139..185)
   const PlanetInfo &sp = planets[sel];
-  tft.fillRoundRect(10, 139, 300, 46, 7, PL_CARD);
-  tft.drawRoundRect(10, 139, 300, 46, 7, sp.nakedEyeOk ? PL_ACCENT_DK : PL_BORDER);
+  const int16_t bW = DISP_W - (padX * 2);
+  tft.fillRoundRect(padX, botCardY, bW, botCardH, 7, PL_CARD);
+  tft.drawRoundRect(padX, botCardY, bW, botCardH, 7, sp.nakedEyeOk ? PL_ACCENT_DK : PL_BORDER);
 
-  // Row 1 Left: Planet dot + Name + (1/5) counter
-  tft.fillCircle(21, 151, 4, sp.color);
-  tft.setTextFont(2);
+  int16_t r1Y = botCardY + (big ? 10 : 4);
+  int16_t r2Y = botCardY + (big ? 50 : 24);
+  tft.fillCircle(padX + (big ? 18 : 11), r1Y + (big ? 13 : 8), big ? 6 : 4, sp.color);
+  tft.setTextFont(fnt);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(sp.color, PL_CARD);
-  tft.drawString(sp.name, 31, 143, 2);
+  tft.drawString(sp.name, padX + (big ? 34 : 21), r1Y, fnt);
 
-  int nameW = tft.textWidth(sp.name, 2);
-  tft.setTextFont(1);
+  int nameW = tft.textWidth(sp.name, fnt);
+  tft.setTextFont(smFnt);
   tft.setTextColor(PL_TEXT_MUTED, PL_CARD);
-  tft.drawString("(" + String(sel + 1) + "/5)", 36 + nameW, 147, 1);
+  tft.drawString("(" + String(sel + 1) + "/5)", padX + (big ? 44 : 26) + nameW, r1Y + (big ? 6 : 4), smFnt);
 
-  // Row 1 Right: Status badge
   String stTxt = "BELOW HORIZON";
   uint16_t stCol = PL_TEXT_MUTED;
   if (sp.nakedEyeOk && skyDark)
@@ -373,10 +388,9 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
 
   tft.setTextDatum(TR_DATUM);
   tft.setTextColor(stCol, PL_CARD);
-  tft.drawString(stTxt, 302, 146, 1);
+  tft.drawString(stTxt, padX + bW - (big ? 16 : 8), r1Y + (big ? 6 : 2), smFnt);
 
-  // Row 2 Left: Direction & Elevation (if above horizon) OR Next Rise Time (if below)
-  tft.setTextFont(2);
+  tft.setTextFont(fnt);
   if (sp.aboveHorizon)
   {
     int azR = ((int)roundf(sp.azDeg)) % 360;
@@ -387,14 +401,15 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
     uint16_t dirCol = (sp.nakedEyeOk && skyDark) ? PL_SUCCESS : TFT_GOLD;
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(dirCol, PL_CARD);
-    int preW = tft.textWidth(prefix, 2);
+    int preW = tft.textWidth(prefix, fnt);
 
-    tft.drawString(prefix, 18, 163, 2);
-    tft.drawCircle(18 + preW + 2, 166, 2, dirCol);
-    int sufX = 18 + preW + 6;
-    tft.drawString(suffix, sufX, 163, 2);
-    int sufW = tft.textWidth(suffix, 2);
-    tft.drawCircle(sufX + sufW + 2, 166, 2, dirCol);
+    int16_t dx = padX + (big ? 16 : 8);
+    tft.drawString(prefix, dx, r2Y, fnt);
+    tft.drawCircle(dx + preW + (big ? 4 : 2), r2Y + (big ? 5 : 3), big ? 3 : 2, dirCol);
+    int sufX = dx + preW + (big ? 10 : 6);
+    tft.drawString(suffix, sufX, r2Y, fnt);
+    int sufW = tft.textWidth(suffix, fnt);
+    tft.drawCircle(sufX + sufW + (big ? 4 : 2), r2Y + (big ? 5 : 3), big ? 3 : 2, dirCol);
   }
   else
   {
@@ -412,6 +427,7 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
 
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(PL_ACCENT, PL_CARD);
+    int16_t dx = padX + (big ? 16 : 8);
     if (riseUtc > 0)
     {
       struct tm rTm;
@@ -426,27 +442,27 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
       }
       char tBuf[12];
       snprintf(tBuf, sizeof(tBuf), "%02d:%02d", rTm.tm_hour, rTm.tm_min);
-      tft.drawString("Rises at " + String(tBuf), 18, 163, 2);
+      tft.drawString("Rises at " + String(tBuf), dx, r2Y, fnt);
     }
     else
     {
-      tft.drawString("Below horizon 24h", 18, 163, 2);
+      tft.drawString("Below horizon 24h", dx, r2Y, fnt);
     }
   }
 
-  // Row 2 Right: Distinct, high-contrast "Next planet" pill button
-  const int16_t npW = 84;
-  const int16_t npH = 21;
-  const int16_t npX = 304 - npW;
-  const int16_t npY = 160;
+  const int16_t npW = big ? 156 : 84;
+  const int16_t npH = big ? 36 : 21;
+  const int16_t npX = padX + bW - npW - (big ? 12 : 6);
+  const int16_t npY = r2Y - (big ? 4 : 3);
   tft.fillRoundRect(npX, npY, npW, npH, 5, PL_ACCENT_DK);
   tft.drawRoundRect(npX, npY, npW, npH, 5, PL_ACCENT);
-  tft.setTextFont(1);
+  tft.setTextFont(smFnt);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_WHITE, PL_ACCENT_DK);
-  tft.drawString("Next planet", npX + (npW / 2), npY + (npH / 2), 1);
+  tft.drawString("Next planet", npX + (npW / 2), npY + (npH / 2), smFnt);
   tft.setTextDatum(TL_DATUM);
 }
+
 void openPlanetsTrackerScreen()
 {
   topTimeSprite.deleteSprite();
@@ -454,12 +470,24 @@ void openPlanetsTrackerScreen()
 
   drawModernHeader("Planets & Moon");
 
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t footY = DISP_H - (big ? 74 : 51);
+  const int16_t focusX = big ? 20 : 10;
+  const int16_t backW = big ? 160 : 86;
+  const int16_t backX = DISP_W - backW - (big ? 20 : 10);
+  const int16_t focusW = backX - focusX - (big ? 16 : 8);
+  const int16_t btnY = footY + (big ? 12 : 8);
+  const int16_t btnH = big ? 52 : 34;
+  const int16_t botCardY = footY - (big ? 102 : 51);
+
   tft.setFreeFont(nullptr);
-  tft.setTextFont(2);
+  tft.setTextFont(fnt);
   tft.setTextSize(1);
   tft.setTextDatum(MR_DATUM);
   tft.setTextColor(PL_ACCENT, PL_CARD);
-  tft.drawString("Solar System", 310, 14, 2);
+  tft.drawString("Solar System", DISP_W - 14, hdrH / 2, fnt);
   tft.setTextDatum(TL_DATUM);
 
   if ((!hasCachedCoords || !hasHomeCoords) && WiFi.status() == WL_CONNECTED)
@@ -467,18 +495,11 @@ void openPlanetsTrackerScreen()
     fetchDestinationWeather();
   }
 
-  tft.drawFastHLine(10, 189, 300, PL_BORDER);
-  const int16_t focusX = 10;
-  const int16_t backX = 224;
-  const int16_t btnY = 197;
-  const int16_t focusW = 206;
-  const int16_t backW = 86;
-  const int16_t btnH = 34;
+  tft.drawFastHLine(12, footY, DISP_W - 24, PL_BORDER);
 
   String homeBtnLabel = " " + String(gHomeWhere);
   bool focusAbroad = hasCachedCoords;
 
-  // Auto-select the highest visible planet on open so user immediately sees an active one
   int selectedIdx = 0;
   {
     float obsLat = (focusAbroad && hasCachedCoords) ? cachedLat : homeLat;
@@ -525,21 +546,18 @@ void openPlanetsTrackerScreen()
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching && (now - lastTapMs >= 250UL))
     {
-      // Back button
       if (tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
       {
         LcarsAudio::beepLow();
         break;
       }
-      // Bottom Planet Card / "Next planet" pill (y = 137..187): Cycle through all 5 planets
-      if (ty >= 137 && ty <= 187)
+      if (ty >= (botCardY - 2) && ty <= (footY - 2))
       {
         lastTapMs = now;
         selectedIdx = (selectedIdx + 1) % 5;
         LcarsAudio::beepConfirm();
         renderPlanetsScreen(focusAbroad, selectedIdx);
       }
-      // Focus button ONLY: Toggle Horubadhoo vs Home
       else if (tx >= focusX && tx <= (focusX + focusW) && ty >= btnY && ty <= (btnY + btnH))
       {
         lastTapMs = now;
@@ -564,3 +582,4 @@ void openPlanetsTrackerScreen()
 
   initSprites();
 }
+

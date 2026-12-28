@@ -1,4 +1,5 @@
 #include "f1.h"
+#include "display_config.h"
 #include "audio.h"
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
@@ -965,16 +966,17 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
   }
   taskEXIT_CRITICAL(&gF1Mux);
 
-  const int16_t marginX = 6;
-  const int16_t gap = 5;
-  const int16_t cardW = (320 - (marginX * 2) - (gap * 4)) / 5;
+  const bool big = (DISP_W >= 600);
+  const int16_t marginX = big ? 16 : 6;
+  const int16_t gap = big ? 10 : 5;
+  const int16_t cardW = (DISP_W - (marginX * 2) - (gap * 4)) / 5;
   const int16_t halfH = stripH / 2;
 
-  if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < halfH)
+  if (countdownFgSprite.width() != DISP_W || countdownFgSprite.height() < halfH)
   {
     topTimeSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    if (countdownFgSprite.createSprite(320, 48) == nullptr)
+    if (countdownFgSprite.createSprite(DISP_W, big ? 80 : 48) == nullptr)
       return;
   }
 
@@ -1044,7 +1046,7 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
     };
 
     countdownFgSprite.setFreeFont(nullptr);
-    countdownFgSprite.setTextFont(2);
+    countdownFgSprite.setTextFont(big ? 4 : 2);
     countdownFgSprite.setTextSize(1);
     countdownFgSprite.setTextDatum(MC_DATUM);
 
@@ -1052,15 +1054,15 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
     {
       if (selRound == 0)
       {
-        drawCardGlassHalf(40, 240, false, true);
+        drawCardGlassHalf(big ? 100 : 40, DISP_W - (big ? 200 : 80), false, true);
         countdownFgSprite.setTextColor(F1_TEXT_MUTED);
-        countdownFgSprite.drawString("Pre-Season Testing Complete", 160, (stripH / 2) - yOff, 2);
+        countdownFgSprite.drawString("Pre-Season Testing Complete", DISP_W / 2, (stripH / 2) - yOff, big ? 4 : 2);
       }
       else if (resCount == 0)
       {
-        drawCardGlassHalf(40, 240, false, false);
+        drawCardGlassHalf(big ? 100 : 40, DISP_W - (big ? 200 : 80), false, false);
         countdownFgSprite.setTextColor(TFT_GOLD);
-        countdownFgSprite.drawString(f1FetchInProgress ? "Loading Race Results..." : "Tap for Race Results", 160, (stripH / 2) - yOff, 2);
+        countdownFgSprite.drawString(f1FetchInProgress ? "Loading Race Results..." : "Tap for Race Results", DISP_W / 2, (stripH / 2) - yOff, big ? 4 : 2);
       }
       else
       {
@@ -1158,7 +1160,7 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
       }
     }
 
-    countdownFgSprite.pushSprite(0, stripY + yOff, 0, 0, 320, halfH);
+    countdownFgSprite.pushSprite(0, stripY + yOff, 0, 0, DISP_W, halfH);
   }
 
   tft.setTextDatum(TL_DATUM);
@@ -1734,13 +1736,13 @@ static void fillCarbonFiberSlice(TFT_eSprite &spr, int16_t startY, int16_t slice
   for (int16_t y = 0; y < sliceH; y++)
   {
     int16_t screenY = startY + y;
-    float dy = ((float)screenY - 115.0f) / 135.0f;
+    float dy = ((float)screenY - (DISP_H * 0.48f)) / (DISP_H * 0.56f);
     float dy2 = dy * dy;
     uint8_t ty = (uint8_t)(screenY & 15);
 
-    for (int16_t x = 0; x < 320; x++)
+    for (int16_t x = 0; x < DISP_W; x++)
     {
-      float dx = ((float)x - 160.0f) / 185.0f;
+      float dx = ((float)x - (DISP_W * 0.5f)) / (DISP_W * 0.58f);
       float dist2 = dx * dx + dy2;
       int vignette = (int)(dist2 * 22.0f);
       int lum = (int)tileLum[ty][x & 15] - vignette;
@@ -1754,9 +1756,9 @@ static void fillCarbonFiberScreen(int16_t startY, int16_t height)
   const int16_t stripH = 24;
   TFT_eSprite strip(&tft);
   strip.setColorDepth(16);
-  if (strip.createSprite(320, stripH) == nullptr)
+  if (strip.createSprite(DISP_W, stripH) == nullptr)
   {
-    tft.fillRect(0, startY, 320, height, F1_SLATE_BG);
+    tft.fillRect(0, startY, DISP_W, height, F1_SLATE_BG);
     return;
   }
 
@@ -1764,7 +1766,7 @@ static void fillCarbonFiberScreen(int16_t startY, int16_t height)
   {
     int16_t h = min((int16_t)stripH, (int16_t)((startY + height) - y));
     fillCarbonFiberSlice(strip, y, h);
-    strip.pushSprite(0, y, 0, 0, 320, h);
+    strip.pushSprite(0, y, 0, 0, DISP_W, h);
   }
   strip.deleteSprite();
 }
@@ -1800,25 +1802,26 @@ static String toTitleCaseGp(String raw)
 
 void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon, time_t rawLocal)
 {
-  const int16_t topH = 24;
-  if (topTimeSprite.width() != 320 || topTimeSprite.height() != topH)
+  const bool big = (DISP_W >= 600);
+  const int16_t topH = big ? 44 : 24;
+  if (topTimeSprite.width() != DISP_W || topTimeSprite.height() != topH)
   {
     topTimeSprite.setColorDepth(16);
-    topTimeSprite.createSprite(320, topH);
+    topTimeSprite.createSprite(DISP_W, topH);
   }
 
-  if (topTimeSprite.width() == 320)
+  if (topTimeSprite.width() == DISP_W)
   {
     fillCarbonFiberSlice(topTimeSprite, 0, topH);
     for (int16_t y = 0; y < topH; y++)
     {
-      for (int16_t x = 0; x < 320; x++)
+      for (int16_t x = 0; x < DISP_W; x++)
       {
         uint16_t bgPix = topTimeSprite.readPixel(x, y);
         topTimeSprite.drawPixel(x, y, tft.alphaBlend(55, TFT_BLACK, bgPix));
       }
     }
-    topTimeSprite.drawFastHLine(0, topH - 1, 320, tft.alphaBlend(75, TFT_SILVER, topTimeSprite.readPixel(160, topH - 1)));
+    topTimeSprite.drawFastHLine(0, topH - 1, DISP_W, tft.alphaBlend(75, TFT_SILVER, topTimeSprite.readPixel(DISP_W / 2, topH - 1)));
 
     int rssi = WiFi.RSSI();
     int bars = (WiFi.status() != WL_CONNECTED) ? 0 : ((rssi > -60) ? 4 : ((rssi > -70) ? 3 : ((rssi > -80) ? 2 : 1)));
@@ -1855,7 +1858,7 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     topTimeSprite.setTextColor(TFT_WHITE);
     topTimeSprite.drawString(timeOnlyStr, 27, 12, 2);
 
-    const int16_t gx = 307, gy = 12;
+    const int16_t gx = DISP_W - (big ? 22 : 13), gy = topH / 2;
     topTimeSprite.drawCircle(gx, gy, 6, TFT_WHITE);
     topTimeSprite.drawCircle(gx, gy, 5, TFT_WHITE);
     topTimeSprite.drawCircle(gx, gy, 2, TFT_WHITE);
@@ -1874,13 +1877,13 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
   }
 
   // Render 7-segment LEDs in two 34px horizontal strips using pre-allocated countdownFgSprite (320x48 = 30.7 KB)
-  const int16_t boxY = 36;
-  const int16_t halfStripH = 34;
+  const int16_t boxY = big ? 68 : 36;
+  const int16_t halfStripH = big ? 66 : 34;
 
-  if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < halfStripH)
+  if (countdownFgSprite.width() != DISP_W || countdownFgSprite.height() < halfStripH)
   {
     countdownFgSprite.setColorDepth(16);
-    if (countdownFgSprite.createSprite(320, 48) == nullptr)
+    if (countdownFgSprite.createSprite(DISP_W, big ? 80 : 48) == nullptr)
       return;
   }
 
@@ -1892,18 +1895,18 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
   static const uint8_t segMap[10] = {
       0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
 
-  const int16_t dW = 26;
-  const int16_t dH = 42;
-  const int16_t dT = 4;
-  const int16_t pairGap = 5;
-  const int16_t colGap = 16;
+  const int16_t dW = big ? 58 : 26;
+  const int16_t dH = big ? 84 : 42;
+  const int16_t dT = big ? 8 : 4;
+  const int16_t pairGap = big ? 12 : 5;
+  const int16_t colGap = big ? 34 : 16;
 
   int numGroups = omitSecs ? 3 : 4;
   int numDigits = omitSecs ? 7 : 8;
   int numInnerGaps = 4;
   int numColons = numGroups - 1;
   const int16_t totalW = (dW * numDigits) + (pairGap * numInnerGaps) + (colGap * numColons);
-  const int16_t startX = (320 - totalW) / 2;
+  const int16_t startX = (DISP_W - totalW) / 2;
   const int16_t dy = 4;
 
   const int groupCounts[4] = {omitSecs ? 3 : 2, 2, 2, 2};
@@ -1942,7 +1945,7 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     };
 
     countdownFgSprite.setFreeFont(nullptr);
-    countdownFgSprite.setTextFont(2);
+    countdownFgSprite.setTextFont(big ? 4 : 2);
     countdownFgSprite.setTextSize(1);
     countdownFgSprite.setTextDatum(TC_DATUM);
 
@@ -1983,7 +1986,7 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
       }
     }
 
-    countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, 320, halfStripH);
+    countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, DISP_W, halfStripH);
   }
 }
 
@@ -2106,14 +2109,15 @@ void drawF1RoundPanel()
   bool canGoPrev = (activeCalIdx > 0);
   bool canGoNext = (activeCalIdx >= 0 && activeCalIdx < (calCount - 1));
 
-  const int16_t cardX = 8, cardY = 112, cardW = 304, cardH = 48;
+  const bool big = (DISP_W >= 600);
+  const int16_t cardX = big ? 20 : 8, cardY = big ? 224 : 112, cardW = DISP_W - (cardX * 2), cardH = big ? 92 : 48;
   const int16_t halfH = cardH / 2;
 
-  if (countdownFgSprite.width() != 320 || countdownFgSprite.height() < halfH)
+  if (countdownFgSprite.width() != DISP_W || countdownFgSprite.height() < halfH)
   {
     topTimeSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    if (countdownFgSprite.createSprite(320, 34) == nullptr)
+    if (countdownFgSprite.createSprite(DISP_W, big ? 64 : 34) == nullptr)
       return;
   }
 
@@ -2197,26 +2201,26 @@ void drawF1RoundPanel()
     }
 
     countdownFgSprite.setFreeFont(nullptr);
-    countdownFgSprite.setTextFont(2);
+    countdownFgSprite.setTextFont(big ? 4 : 2);
     countdownFgSprite.setTextSize(1);
     countdownFgSprite.setTextDatum(MC_DATUM);
     countdownFgSprite.setTextColor(TFT_WHITE);
-    countdownFgSprite.drawString(gpClean, 160, 15 - yOff, 2);
+    countdownFgSprite.drawString(gpClean, DISP_W / 2, (big ? 28 : 15) - yOff, big ? 4 : 2);
 
     countdownFgSprite.setTextColor(TFT_GOLD);
-    countdownFgSprite.drawString(subLine, 160, 33 - yOff, 2);
+    countdownFgSprite.drawString(subLine, DISP_W / 2, (big ? 62 : 33) - yOff, big ? 4 : 2);
 
-    countdownFgSprite.pushSprite(0, cardY + yOff, 0, 0, 320, halfH);
+    countdownFgSprite.pushSprite(0, cardY + yOff, 0, 0, DISP_W, halfH);
   }
 
   tft.setTextDatum(TL_DATUM);
-  drawF1WeekendStrip(168, 64, nowUtc);
+  drawF1WeekendStrip(big ? 332 : 168, big ? 132 : 64, nowUtc);
 }
 
 void drawF1MainStatic()
 {
   gF1MainScreenDrawn = true;
-  fillCarbonFiberScreen(0, 240);
+  fillCarbonFiberScreen(0, DISP_H);
   drawF1RoundPanel();
 }
 
@@ -2259,7 +2263,17 @@ time_t getSelectedF1TargetEpoch(time_t nowUtc)
 
 static void drawHubBottomBar(int activeTab, int pageOffset, int totalItems)
 {
-  tft.fillRect(0, 194, 320, 46, F1_BG);
+  const bool big = (DISP_W >= 600);
+  const int16_t footY = DISP_H - (big ? 74 : 46);
+  const int16_t btnY = footY + (big ? 12 : 4);
+  const int16_t btnH = big ? 52 : 34;
+  const int16_t pgW = big ? 110 : 64;
+  const int16_t padX = big ? 20 : 10;
+  const int16_t gap = big ? 16 : 8;
+  const int16_t backW = DISP_W - (padX * 2) - (pgW * 2) - (gap * 2);
+  const int16_t backX = padX + pgW + gap;
+  const int16_t nextX = backX + backW + gap;
+  tft.fillRect(0, footY, DISP_W, DISP_H - footY, F1_BG);
 
   int totalPages = (totalItems > 0) ? ((totalItems + 4) / 5) : 1;
   bool showPager = ((activeTab == 0 || activeTab == 3) && totalPages > 1);
@@ -2269,22 +2283,22 @@ static void drawHubBottomBar(int activeTab, int pageOffset, int totalItems)
     bool hasPrev = (pageOffset > 0);
     bool hasNext = (pageOffset < totalPages - 1);
 
-    drawModernButton(10, 198, 64, 34, "<",
+    drawModernButton(padX, btnY, pgW, btnH, "<",
                      hasPrev ? F1_CARD : F1_BG,
                      hasPrev ? F1_ACCENT : F1_BORDER,
                      hasPrev ? TFT_WHITE : F1_TEXT_MUTED);
 
-    drawModernButton(82, 198, 156, 34, "Back",
+    drawModernButton(backX, btnY, backW, btnH, "Back",
                      F1_CARD, F1_BORDER, TFT_WHITE);
 
-    drawModernButton(246, 198, 64, 34, ">",
+    drawModernButton(nextX, btnY, pgW, btnH, ">",
                      hasNext ? F1_CARD : F1_BG,
                      hasNext ? F1_ACCENT : F1_BORDER,
                      hasNext ? TFT_WHITE : F1_TEXT_MUTED);
   }
   else
   {
-    drawModernButton(82, 198, 156, 34, "Back", F1_CARD, F1_BORDER, TFT_WHITE);
+    drawModernButton(backX, btnY, backW, btnH, "Back", F1_CARD, F1_BORDER, TFT_WHITE);
   }
 }
 static void renderF1HubPage(int activeTab, int pageOffset)
@@ -2330,12 +2344,15 @@ static void renderF1HubPage(int activeTab, int pageOffset)
 
   drawModernHeader("Formula 1", headerBadge.c_str());
 
-  tft.fillRect(0, 32, 320, 162, F1_BG);
+  const bool big = (DISP_W >= 600);
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t footY = DISP_H - (big ? 74 : 46);
+  tft.fillRect(0, hdrH + 2, DISP_W, footY - hdrH - 2, F1_BG);
 
   const char *tabNames[] = {isPastRace ? "Results" : "Weekend", "Drivers", "Teams", "Calendar"};
-  const int16_t tabX = 10, tabY = 34, tabGap = 4;
-  const int16_t tabW = (300 - (tabGap * 3)) / 4;
-  const int16_t tabH = 26;
+  const int16_t tabX = big ? 20 : 10, tabY = hdrH + (big ? 10 : 6), tabGap = big ? 12 : 4;
+  const int16_t tabW = (DISP_W - (tabX * 2) - (tabGap * 3)) / 4;
+  const int16_t tabH = big ? 44 : 26;
 
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
@@ -2355,7 +2372,7 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     tft.drawString(tabNames[t], tx + (tabW / 2), tabY + (tabH / 2), 2);
   }
 
-  const int16_t cardX = 10, cardY = 65, cardW = 300, cardH = 122;
+  const int16_t cardX = tabX, cardY = tabY + tabH + (big ? 12 : 5), cardW = DISP_W - (tabX * 2), cardH = footY - cardY - (big ? 12 : 7);
   tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, F1_CARD);
   tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, F1_BORDER);
 
@@ -2723,11 +2740,15 @@ void openF1HubScreen()
     {
       openedMs = millis();
 
-      // Tab bar tap (y = 32..62)
-      if (ty >= 32 && ty <= 62)
+      const bool big = (DISP_W >= 600);
+      const int16_t hdrH = big ? 48 : 28;
+      const int16_t footY = DISP_H - (big ? 74 : 46);
+      const int16_t tabY0 = hdrH + (big ? 8 : 4);
+      const int16_t tabY1 = tabY0 + (big ? 48 : 30);
+      if (ty >= tabY0 && ty <= tabY1)
       {
-        const int16_t tabX = 10, tabGap = 4;
-        const int16_t tabW = (300 - (tabGap * 3)) / 4;
+        const int16_t tabX = big ? 20 : 10, tabGap = big ? 12 : 4;
+        const int16_t tabW = (DISP_W - (tabX * 2) - (tabGap * 3)) / 4;
         for (int t = 0; t < 4; t++)
         {
           int16_t x0 = tabX + t * (tabW + tabGap);
@@ -2744,8 +2765,7 @@ void openF1HubScreen()
           }
         }
       }
-      // Bottom button bar tap (y = 194..238)
-      else if (ty >= 194 && ty <= 238)
+      else if (ty >= footY && ty <= DISP_H)
       {
         int totalItems = 0;
         time_t nowUtc = time(nullptr);
@@ -2775,7 +2795,11 @@ void openF1HubScreen()
 
         int totalPages = (totalItems > 0) ? ((totalItems + 4) / 5) : 1;
 
-        if ((activeTab == 0 || activeTab == 3) && totalPages > 1 && tx >= 10 && tx <= 74)
+        const int16_t pgW = big ? 110 : 64, padX = big ? 20 : 10, gap = big ? 16 : 8;
+        const int16_t backW = DISP_W - (padX * 2) - (pgW * 2) - (gap * 2);
+        const int16_t backX = padX + pgW + gap;
+        const int16_t nextX = backX + backW + gap;
+        if ((activeTab == 0 || activeTab == 3) && totalPages > 1 && tx >= padX && tx <= (padX + pgW))
         {
           if (pageOffset > 0)
           {
@@ -2784,7 +2808,7 @@ void openF1HubScreen()
             renderF1HubPage(activeTab, pageOffset);
           }
         }
-        else if ((activeTab == 0 || activeTab == 3) && totalPages > 1 && tx >= 246 && tx <= 310)
+        else if ((activeTab == 0 || activeTab == 3) && totalPages > 1 && tx >= nextX && tx <= (nextX + pgW))
         {
           if (pageOffset < totalPages - 1)
           {
@@ -2793,7 +2817,7 @@ void openF1HubScreen()
             renderF1HubPage(activeTab, pageOffset);
           }
         }
-        else if (tx >= 80 && tx <= 240)
+        else if (tx >= backX && tx <= (backX + backW))
         {
           playBeep(880, 50);
           break;
@@ -2909,11 +2933,10 @@ void drawF1SplashScreen()
 {
   gF1MainScreenDrawn = false;
 
-  // 1. Fill background with 3D diagonal carbon-fiber weave
-  fillCarbonFiberScreen(0, 240);
-
-  // 2. Render translucent dark-glass center card in 24px strips (uses only 15 KB RAM)
-  const int16_t cardX = 34, cardY = 58, cardW = 252, cardH = 124;
+  fillCarbonFiberScreen(0, DISP_H);
+  const bool big = (DISP_W >= 600);
+  const int16_t cardW = big ? 480 : 252, cardH = big ? 220 : 124;
+  const int16_t cardX = (DISP_W - cardW) / 2, cardY = (DISP_H - cardH) / 2;
   TFT_eSprite strip(&tft);
   strip.setColorDepth(16);
   if (strip.createSprite(320, 24) != nullptr)
@@ -2939,8 +2962,7 @@ void drawF1SplashScreen()
 
   tft.drawRoundRect(cardX, cardY, cardW, cardH, 10, F1_DANGER);
 
-  // 3. Centered Red F1 Badge
-  int16_t bx = (320 / 2) - 24;
+  int16_t bx = (DISP_W / 2) - 24;
   int16_t by = cardY + 18;
   tft.fillRoundRect(bx, by, 48, 28, 5, 0xD800);
   tft.fillTriangle(bx + 6,  by + 22, bx + 12, by + 6,  bx + 11, by + 22, TFT_WHITE);
