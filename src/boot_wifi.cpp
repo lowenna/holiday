@@ -453,8 +453,11 @@ static void drawWaveshareFlowBoot(int pct, const String &subText)
 
 #ifdef BOARD_WAVESHARE_43C
 #include <WiFi.h>
-void openWaveshareOnScreenWifi()
-{
+void openWaveshareOnScreenWifi() {
+  if (false) {
+    Serial.println("[S3-DIAG] Headless S3 detected (no GT911) -> skipping on-screen Wi-Fi picker for SoftAP");
+    return;
+  }
   tft.fillScreen(TFT_BLACK);
   tft.fillRect(0, 0, DISP_W, 56, 0x10A2);
   tft.setTextDatum(ML_DATUM);

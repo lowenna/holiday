@@ -286,8 +286,30 @@ static void renderActiveHomeScreen(bool isArrived)
   }
 }
 
+#ifdef BOARD_WAVESHARE_43C
+static void logS3BootDiagnostics() {
+  Serial.println("==================================================");
+  Serial.printf("[S3-DIAG] Chip: %s Rev %d (%d cores @ %u MHz)\n",
+                ESP.getChipModel(), ESP.getChipRevision(),
+                ESP.getChipCores(), ESP.getCpuFreqMHz());
+  Serial.printf("[S3-DIAG] Flash: %u MB @ %u MHz (mode %d)\n",
+                ESP.getFlashChipSize() / (1024 * 1024),
+                ESP.getFlashChipSpeed() / 1000000,
+                (int)ESP.getFlashChipMode());
+  Serial.printf("[S3-DIAG] PSRAM: %u / %u bytes free\n",
+                ESP.getFreePsram(), ESP.getPsramSize());
+  Serial.printf("[S3-DIAG] Heap : %u / %u bytes free (min=%u)\n",
+                ESP.getFreeHeap(), ESP.getHeapSize(), ESP.getMinFreeHeap());
+  Serial.printf("[S3-DIAG] Display: %dx%d | Reset: %d\n",
+                DISP_W, DISP_H, (int)esp_reset_reason());
+  Serial.println("==================================================");
+}
+#endif
 void setup()
 {
+#ifdef BOARD_WAVESHARE_43C
+  logS3BootDiagnostics();
+#endif
   Serial.begin(115200);
   delay(150);
   initDisplayHardware();

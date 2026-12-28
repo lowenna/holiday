@@ -156,6 +156,10 @@ static void handleBgUpload()
 // Streams a 320x240 24-bit BMP screenshot of the ILI9341 framebuffer
 static void handleScreenBmp()
 {
+#ifdef BOARD_WAVESHARE_43C
+  unsigned long _bmpStartMs = millis();
+  Serial.printf("[S3-DIAG] /screen.bmp start (%dx%d, freeHeap=%u, freePsram=%u)\n", DISP_W, DISP_H, ESP.getFreeHeap(), ESP.getFreePsram());
+#endif
   if (gScreenCaptureBusy || otaInProgress) { otaServer.send(503, "text/plain", "Busy"); return; }
   WiFiClient client = otaServer.client();
   if (!client || !client.connected()) return;
@@ -340,6 +344,9 @@ bool setupOTA()
     gVirtualTapX = (uint16_t)constrain(otaServer.arg("x").toInt(), 0L, (long)(DISP_W - 1));
     gVirtualTapY = (uint16_t)constrain(otaServer.arg("y").toInt(), 0L, (long)(DISP_H - 1));
     gVirtualTapPending = true;
+#ifdef BOARD_WAVESHARE_43C
+    Serial.printf("[S3-DIAG] /tap x=%u y=%u\n", (unsigned)gVirtualTapX, (unsigned)gVirtualTapY);
+#endif
     otaServer.send(200, "text/plain", "OK");
   });
 
