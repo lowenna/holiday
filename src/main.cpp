@@ -1,3 +1,4 @@
+#include "display_config.h"
 #include <WiFiManager.h>
 #include <WiFiMulti.h>
 #include <Preferences.h>
@@ -62,9 +63,9 @@ extern time_t getSelectedF1TargetEpoch(time_t nowUtc);
 extern bool stepSelectedF1Round(int delta);
 extern bool hasF1CalendarLoaded();
 
-constexpr int16_t SCREEN_W = 320;
-constexpr int16_t COUNTDOWN_Y = 169;
-constexpr int16_t COUNTDOWN_H = 48;
+constexpr int16_t SCREEN_W = DISP_W;
+constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 330 : 169;
+constexpr int16_t COUNTDOWN_H = (DISP_W >= 600) ? 104 : 48;
 const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
 
 TFT_eSPI tft = TFT_eSPI();
@@ -411,16 +412,16 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     return;
   }
 
-  if (!isWeatherPopupOpen && ty <= 40)
+  if (!isWeatherPopupOpen && ty <= ((DISP_W >= 600) ? 64 : 40))
   {
-    if (tx <= 45)
+    if (tx <= ((DISP_W >= 600) ? 90 : 45))
     {
       isClockModePillVisible = false; isForecastPillVisible = false;
       openWifiSetupDirect(isArrived);
       lastRenderedSec = 0;
       return;
     }
-    if (tx >= 230)
+    if (tx >= (DISP_W - ((DISP_W >= 600) ? 110 : 90)))
     {
       isClockModePillVisible = false; isForecastPillVisible = false;
       playBeep(880, 60);

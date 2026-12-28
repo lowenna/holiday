@@ -4131,33 +4131,49 @@ void openSystemTelemetryScreen()
   countdownFgSprite.deleteSprite();
   drawModernHeader("System Stats");
 
-  const int16_t backX = 216, backW = 94, btnY = 197, btnH = 34;
-  tft.drawFastHLine(10, 191, 300, 0x3186);
-  drawModernButton(backX, btnY, backW, btnH, "Back", 0x6000, 0xF800, TFT_WHITE);
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t footY = DISP_H - (big ? 74 : 49);
+  const int16_t backW = big ? 160 : 94;
+  const int16_t backH = big ? 52 : 34;
+  const int16_t backX = DISP_W - backW - (big ? 20 : 10);
+  const int16_t btnY = footY + (big ? 12 : 6);
+
+  tft.drawFastHLine(12, footY, DISP_W - 24, 0x3186);
+  drawModernButton(backX, btnY, backW, backH, "Back", 0x6000, 0xF800, TFT_WHITE);
 
   auto renderStats = [&]() {
-    tft.fillRect(0, 26, 320, 163, TFT_BLACK);
-    const int16_t cardX = 10, cardW = 300;
-    tft.fillRoundRect(cardX, 30, cardW, 74, 8, 0x18E3);
-    tft.drawRoundRect(cardX, 30, cardW, 74, 8, 0x3186);
-    tft.fillRoundRect(cardX, 110, cardW, 74, 8, 0x18E3);
-    tft.drawRoundRect(cardX, 110, cardW, 74, 8, 0x3186);
+    tft.fillRect(0, hdrH + 2, DISP_W, footY - hdrH - 4, TFT_BLACK);
+    const int16_t cardX = big ? 24 : 10;
+    const int16_t cardW = DISP_W - (cardX * 2);
+    const int16_t gap = big ? 16 : 6;
+    const int16_t c1Y = hdrH + (big ? 16 : 4);
+    const int16_t cardH = ((footY - c1Y - (big ? 16 : 7)) - gap) / 2;
+    const int16_t c2Y = c1Y + cardH + gap;
+    const int16_t rStep = big ? 36 : 20;
+    const int16_t rOff = big ? 24 : 12;
 
-    tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextSize(1);
+    tft.fillRoundRect(cardX, c1Y, cardW, cardH, 8, 0x18E3);
+    tft.drawRoundRect(cardX, c1Y, cardW, cardH, 8, 0x3186);
+    tft.fillRoundRect(cardX, c2Y, cardW, cardH, 8, 0x18E3);
+    tft.drawRoundRect(cardX, c2Y, cardW, cardH, 8, 0x3186);
+
+    tft.setFreeFont(nullptr); tft.setTextFont(fnt); tft.setTextSize(1);
     unsigned long upSec = millis() / 1000UL;
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_GOLD, 0x18E3);
-    tft.drawString("Hardware & Memory", cardX + 10, 42, 2);
+    tft.drawString("Hardware & Memory", cardX + 14, c1Y + rOff, fnt);
     tft.setTextColor(TFT_SILVER, 0x18E3);
-    tft.drawString("Heap: " + String(ESP.getFreeHeap() / 1024) + " KB (Min " + String(ESP.getMinFreeHeap() / 1024) + " KB)", cardX + 10, 62, 2);
-    tft.drawString("PSRAM: " + String(ESP.getFreePsram() / 1024) + " KB  |  Up: " + String(upSec / 3600UL) + "h " + String((upSec % 3600UL) / 60UL) + "m", cardX + 10, 82, 2);
+    tft.drawString("Heap: " + String(ESP.getFreeHeap() / 1024) + " KB (Min " + String(ESP.getMinFreeHeap() / 1024) + " KB)", cardX + 14, c1Y + rOff + rStep, fnt);
+    tft.drawString("PSRAM: " + String(ESP.getFreePsram() / 1024) + " KB  |  Up: " + String(upSec / 3600UL) + "h " + String((upSec % 3600UL) / 60UL) + "m", cardX + 14, c1Y + rOff + (rStep * 2), fnt);
 
     tft.setTextColor(0x3E7F, 0x18E3);
-    tft.drawString("Network & Firmware", cardX + 10, 122, 2);
+    tft.drawString("Network & Firmware", cardX + 14, c2Y + rOff, fnt);
     tft.setTextColor(TFT_SILVER, 0x18E3);
     String wifiLine = (WiFi.status() == WL_CONNECTED) ? (WiFi.SSID() + " (" + String(WiFi.RSSI()) + " dBm)") : "Disconnected";
-    tft.drawString("Wi-Fi: " + wifiLine, cardX + 10, 142, 2);
-    tft.drawString("FW: " + String(FW_VERSION) + "  |  MaxLoop: " + String(gMaxLoopMs) + " ms", cardX + 10, 162, 2);
+    tft.drawString("Wi-Fi: " + wifiLine, cardX + 14, c2Y + rOff + rStep, fnt);
+    tft.drawString("FW: " + String(FW_VERSION) + "  |  MaxLoop: " + String(gMaxLoopMs) + " ms", cardX + 14, c2Y + rOff + (rStep * 2), fnt);
     tft.setTextDatum(TL_DATUM);
   };
 
@@ -4171,7 +4187,7 @@ void openSystemTelemetryScreen()
     LcarsAudio::update();
     if (millis() - lastRefreshMs >= 2000UL) { lastRefreshMs = millis(); renderStats(); }
     bool touching = getTouchPixel(tx, ty);
-    if (touching && !wasTouching && tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + btnH))
+    if (touching && !wasTouching && tx >= backX && tx <= (backX + backW) && ty >= btnY && ty <= (btnY + backH))
     {
       LcarsAudio::beepLow();
       break;
@@ -4186,30 +4202,41 @@ void openWebPortalScreen()
 {
   topTimeSprite.deleteSprite();
   countdownFgSprite.deleteSprite();
-  const int16_t infoX = 10, wifiX = 62, graphX = 114, iconBtnW = 46;
-  const int16_t backX = 216, backW = 94, btnY = 197, btnH = 34;
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t footY = DISP_H - (big ? 74 : 49);
+  const int16_t iconBtnW = big ? 76 : 46;
+  const int16_t iconGap = big ? 14 : 6;
+  const int16_t infoX = big ? 24 : 10;
+  const int16_t wifiX = infoX + iconBtnW + iconGap;
+  const int16_t graphX = wifiX + iconBtnW + iconGap;
+  const int16_t backW = big ? 160 : 94;
+  const int16_t backH = big ? 52 : 34;
+  const int16_t backX = DISP_W - backW - (big ? 24 : 10);
+  const int16_t btnY = footY + (big ? 12 : 6);
 
   auto drawSettingsQrPage = [&]() {
     drawModernHeader("Settings");
-    tft.drawFastHLine(10, 191, 300, 0x3186);
+    tft.drawFastHLine(12, footY, DISP_W - 24, 0x3186);
 
     for (int16_t bx : {infoX, wifiX, graphX})
     {
-      tft.fillRoundRect(bx, btnY, iconBtnW, btnH, 7, 0x18E3);
-      tft.drawRoundRect(bx, btnY, iconBtnW, btnH, 7, 0x4B95);
+      tft.fillRoundRect(bx, btnY, iconBtnW, backH, 7, 0x18E3);
+      tft.drawRoundRect(bx, btnY, iconBtnW, backH, 7, 0x4B95);
     }
-    int16_t icx = infoX + iconBtnW / 2, icy = btnY + btnH / 2;
+    int16_t icx = infoX + iconBtnW / 2, icy = btnY + backH / 2;
     tft.drawCircle(icx, icy, 9, 0x5E7F);
     tft.fillCircle(icx, icy - 4, 1, TFT_WHITE);
     tft.fillRect(icx - 1, icy - 1, 3, 6, TFT_WHITE);
 
-    int16_t wcx = wifiX + iconBtnW / 2, wcy = btnY + btnH / 2 + 6;
+    int16_t wcx = wifiX + iconBtnW / 2, wcy = btnY + backH / 2 + 6;
     tft.fillCircle(wcx, wcy, 2, TFT_WHITE);
     tft.drawArc(wcx, wcy, 6, 5, 135, 225, TFT_SILVER, 0x18E3);
     tft.drawArc(wcx, wcy, 10, 9, 135, 225, TFT_WHITE, 0x18E3);
     tft.drawArc(wcx, wcy, 14, 13, 135, 225, 0x5E7F, 0x18E3);
 
-    int16_t gcx = graphX + iconBtnW / 2, gcy = btnY + btnH / 2;
+    int16_t gcx = graphX + iconBtnW / 2, gcy = btnY + backH / 2;
     tft.drawRoundRect(gcx - 13, gcy - 9, 26, 18, 2, TFT_SILVER);
     tft.fillRect(gcx - 11, gcy - 7, 22, 14, 0x0922);
     tft.drawLine(gcx - 10, gcy + 1, gcx - 6, gcy + 1, 0x2F6B);
@@ -4218,30 +4245,36 @@ void openWebPortalScreen()
     tft.drawLine(gcx + 1, gcy + 5, gcx + 4, gcy - 1, 0x2F6B);
     tft.drawLine(gcx + 4, gcy - 1, gcx + 10, gcy - 1, 0x2F6B);
 
-    drawModernButton(backX, btnY, backW, btnH, "Back", 0x0A4F, 0x3E7F, TFT_WHITE);
+    drawModernButton(backX, btnY, backW, backH, "Back", 0x0A4F, 0x3E7F, TFT_WHITE);
 
-    const int16_t cardX = 10, cardY = 32, cardW = 300, cardH = 152;
+    const int16_t cardX = big ? 24 : 10;
+    const int16_t cardY = hdrH + (big ? 16 : 4);
+    const int16_t cardW = DISP_W - (cardX * 2);
+    const int16_t cardH = footY - cardY - (big ? 16 : 7);
     tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, 0x18E3);
     tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, 0x4B95);
 
     String ipUrl = "http://" + WiFi.localIP().toString();
     String mdnsUrl = "http://" + String(otaHostname) + ".local";
-    const int16_t qrBoxX = cardX + 12, qrBoxY = cardY + 18, qrBoxSize = 116;
+    const int16_t qrBoxSize = big ? 240 : 116;
+    const int16_t qrBoxX = cardX + (big ? 24 : 12);
+    const int16_t qrBoxY = cardY + ((cardH - qrBoxSize) / 2);
     drawQrCodeCard(qrBoxX, qrBoxY, qrBoxSize, ipUrl);
 
-    int16_t rx = qrBoxX + qrBoxSize + 10;
-    tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextSize(1); tft.setTextDatum(TL_DATUM);
+    int16_t rx = qrBoxX + qrBoxSize + (big ? 28 : 10);
+    int16_t maxTxtW = (cardX + cardW) - rx - 12;
+    tft.setFreeFont(nullptr); tft.setTextFont(fnt); tft.setTextSize(1); tft.setTextDatum(TL_DATUM);
     tft.setTextColor(TFT_WHITE, 0x18E3);
-    tft.drawString("Scan QR to change", rx, cardY + 14, 2);
-    tft.drawString("settings, or browse to:", rx, cardY + 31, 2);
-    tft.setTextColor(0x07E0, 0x18E3); tft.drawString(ipUrl, rx, cardY + 54, 2);
-    tft.setTextColor(0x5E7F, 0x18E3); tft.drawString(mdnsUrl, rx, cardY + 73, 2);
-    tft.setTextColor(TFT_GOLD, 0x18E3); tft.drawString("Must be on Wi-Fi:", rx, cardY + 102, 2);
+    tft.drawString("Scan QR to change", rx, cardY + (big ? 28 : 14), fnt);
+    tft.drawString("settings, or browse to:", rx, cardY + (big ? 58 : 31), fnt);
+    tft.setTextColor(0x07E0, 0x18E3); tft.drawString(ipUrl, rx, cardY + (big ? 104 : 54), fnt);
+    tft.setTextColor(0x5E7F, 0x18E3); tft.drawString(mdnsUrl, rx, cardY + (big ? 138 : 73), fnt);
+    tft.setTextColor(TFT_GOLD, 0x18E3); tft.drawString("Must be on Wi-Fi:", rx, cardY + (big ? 196 : 102), fnt);
 
     String ssidStr = (WiFi.status() == WL_CONNECTED) ? WiFi.SSID() : String("Not connected");
-    while (ssidStr.length() > 8 && tft.textWidth(ssidStr, 2) > 152) ssidStr.remove(ssidStr.length() - 1);
+    while (ssidStr.length() > 8 && tft.textWidth(ssidStr, fnt) > maxTxtW) ssidStr.remove(ssidStr.length() - 1);
     tft.setTextColor(TFT_SILVER, 0x18E3);
-    tft.drawString(ssidStr, rx, cardY + 119, 2);
+    tft.drawString(ssidStr, rx, cardY + (big ? 228 : 119), fnt);
   };
 
   drawSettingsQrPage();
@@ -4252,7 +4285,7 @@ void openWebPortalScreen()
     otaServer.handleClient();
     LcarsAudio::update();
     bool touching = getTouchPixel(tx, ty);
-    if (touching && !wasTouching && ty >= btnY && ty <= (btnY + btnH))
+    if (touching && !wasTouching && ty >= btnY && ty <= (btnY + backH))
     {
       if (tx >= infoX && tx <= (infoX + iconBtnW)) { LcarsAudio::beepHigh(); openSystemTelemetryScreen(); drawSettingsQrPage(); }
       else if (tx >= wifiX && tx <= (wifiX + iconBtnW)) { LcarsAudio::beepHigh(); openWifiSetupDirect(false); drawSettingsQrPage(); }
@@ -4267,8 +4300,23 @@ void openWebPortalScreen()
 // Draws the 2x2 main feature tiles and bottom toggles for the in-app Status menu
 static void drawInAppSetupLayout()
 {
-  const int16_t mainW = 149, mainH = 56, mainGapX = 8, mainGapY = 6, mainStartX = 7, mainStartY = 34;
-  const int16_t togW = 74, togH = 72, togGap = 6, botY = 160, startBtnX = 247, startBtnW = 66;
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t mainStartX = big ? 20 : 7;
+  const int16_t mainStartY = hdrH + (big ? 16 : 6);
+  const int16_t mainGapX = big ? 16 : 8;
+  const int16_t mainGapY = big ? 14 : 6;
+  const int16_t mainW = (DISP_W - (mainStartX * 2) - mainGapX) / 2;
+  const int16_t mainH = big ? 114 : 56;
+
+  const int16_t togGap = big ? 14 : 6;
+  const int16_t botY = mainStartY + (2 * (mainH + mainGapY)) + (big ? 8 : 2);
+  const int16_t togH = DISP_H - botY - (big ? 18 : 8);
+  const int16_t togW = (DISP_W - (mainStartX * 2) - (togGap * 3)) / 4;
+  const int16_t startBtnX = mainStartX + 3 * (togW + togGap);
+  const int16_t startBtnW = togW;
+
   const uint16_t BG_MAIN = 0x0841, TILE_BG = 0x18E3, TILE_BORDER = 0x4B95, TOG_BG = 0x3186, TOG_BORDER = 0x83A0;
 
   auto mainX = [&](int c) -> int16_t { return mainStartX + c * (mainW + mainGapX); };
@@ -4280,26 +4328,30 @@ static void drawInAppSetupLayout()
     tft.drawRoundRect(x, y, w, h, 8, bd);
   };
   auto drawLbl = [&](int16_t cx, int16_t y, const char *lbl, uint16_t bg, uint16_t col = TFT_WHITE) {
-    tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextSize(1); tft.setTextDatum(MC_DATUM);
+    tft.setFreeFont(nullptr); tft.setTextFont(fnt); tft.setTextSize(1); tft.setTextDatum(MC_DATUM);
     tft.setTextColor(col, bg);
-    tft.drawString(lbl, cx, y, 2);
+    tft.drawString(lbl, cx, y, fnt);
   };
 
   tft.fillScreen(BG_MAIN);
-  tft.fillRoundRect(10, 5, 4, 18, 2, 0x3E7F);
-  tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextSize(1); tft.setTextDatum(ML_DATUM);
+  tft.fillRoundRect(10, (hdrH - (big ? 26 : 18)) / 2, 5, big ? 26 : 18, 2, 0x3E7F);
+  tft.setFreeFont(nullptr); tft.setTextFont(fnt); tft.setTextSize(1); tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TFT_WHITE, BG_MAIN);
-  tft.drawString("Status", 20, 14, 2);
+  tft.drawString("Status", 22, hdrH / 2, fnt);
   tft.setTextDatum(MR_DATUM); tft.setTextColor(TFT_SILVER, BG_MAIN);
   String verStr = String(FW_VERSION);
   if (!verStr.startsWith("v")) verStr = "v" + verStr;
-  tft.drawString(verStr, 310, 14, 2);
-  tft.drawFastHLine(0, 28, 320, 0x2965);
+  tft.drawString(verStr, DISP_W - 14, hdrH / 2, fnt);
+  tft.drawFastHLine(0, hdrH, DISP_W, 0x2965);
+
+  const int16_t iconOffY = big ? 36 : 20;
+  const int16_t lblOffY  = big ? 88 : 44;
+  const int16_t togLblY  = botY + togH - (big ? 24 : 14);
 
   // Tile (0,0): Rain
   drawFrame(mainX(0), mainY(0), mainW, mainH, TILE_BG, TILE_BORDER);
   {
-    int16_t cx = mainX(0) + mainW / 2, cy = mainY(0) + 20, dcx = gWeatherEnabled ? (cx - 14) : cx;
+    int16_t cx = mainX(0) + mainW / 2, cy = mainY(0) + iconOffY, dcx = gWeatherEnabled ? (cx - 14) : cx;
     uint16_t dropCol = gWeatherEnabled ? 0x5E7F : TFT_DARKGREY, innerCol = gWeatherEnabled ? 0x1A68 : 0x2104;
     tft.fillCircle(dcx, cy + 3, 10, dropCol);
     tft.fillTriangle(dcx - 10, cy + 1, dcx + 10, cy + 1, dcx, cy - 13, dropCol);
@@ -4309,15 +4361,15 @@ static void drawInAppSetupLayout()
     if (gWeatherEnabled)
     {
       tft.setTextDatum(ML_DATUM); tft.setTextColor(TFT_WHITE, TILE_BG);
-      tft.drawString(gRainAsPercent ? "%" : "mm", dcx + 15, cy + 1, 2);
+      tft.drawString(gRainAsPercent ? "%" : "mm", dcx + 15, cy + 1, fnt);
     }
-    drawLbl(cx, mainY(0) + 44, "Rain", TILE_BG, gWeatherEnabled ? TFT_WHITE : TFT_SILVER);
+    drawLbl(cx, mainY(0) + lblOffY, "Rain", TILE_BG, gWeatherEnabled ? TFT_WHITE : TFT_SILVER);
   }
 
   // Tile (1,0): ISS
   drawFrame(mainX(1), mainY(0), mainW, mainH, TILE_BG, TILE_BORDER);
   {
-    int16_t cx = mainX(1) + mainW / 2, cy = mainY(0) + 19;
+    int16_t cx = mainX(1) + mainW / 2, cy = mainY(0) + iconOffY;
     tft.drawFastHLine(cx - 34, cy, 68, TFT_SILVER);
     for (int16_t wx : {(int16_t)(cx - 33), (int16_t)(cx + 16)})
       for (int16_t wy : {(int16_t)(cy - 12), (int16_t)(cy + 3)})
@@ -4326,36 +4378,36 @@ static void drawInAppSetupLayout()
       }
     tft.fillRoundRect(cx - 11, cy - 5, 22, 10, 3, TFT_WHITE);
     tft.fillRect(cx - 4, cy - 6, 8, 12, TFT_GOLD);
-    drawLbl(cx, mainY(0) + 44, "ISS", TILE_BG);
+    drawLbl(cx, mainY(0) + lblOffY, "ISS", TILE_BG);
   }
 
   // Tile (0,1): Planets
   drawFrame(mainX(0), mainY(1), mainW, mainH, TILE_BG, TILE_BORDER);
   {
-    int16_t cx = mainX(0) + mainW / 2, cy = mainY(1) + 19;
+    int16_t cx = mainX(0) + mainW / 2, cy = mainY(1) + iconOffY;
     tft.drawEllipse(cx, cy, 28, 7, 0xCE59);
     tft.fillCircle(cx, cy, 11, 0xE580);
     tft.fillCircle(cx - 3, cy - 3, 8, 0xFEA0);
-    drawLbl(cx, mainY(1) + 44, "Planets", TILE_BG);
+    drawLbl(cx, mainY(1) + lblOffY, "Planets", TILE_BG);
   }
 
   // Tile (1,1): Settings
   drawFrame(mainX(1), mainY(1), mainW, mainH, TILE_BG, TILE_BORDER);
   {
-    int16_t cx = mainX(1) + mainW / 2, cy = mainY(1) + 19;
+    int16_t cx = mainX(1) + mainW / 2, cy = mainY(1) + iconOffY;
     for (int a = 0; a < 8; a++)
     {
       float rad = a * 0.785398f;
       tft.fillCircle(cx + (int16_t)roundf(cosf(rad) * 11.5f), cy + (int16_t)roundf(sinf(rad) * 11.5f), 3, TFT_SILVER);
     }
     tft.fillCircle(cx, cy, 9, TFT_SILVER); tft.fillCircle(cx, cy, 4, TILE_BG);
-    drawLbl(cx, mainY(1) + 44, "Settings", TILE_BG);
+    drawLbl(cx, mainY(1) + lblOffY, "Settings", TILE_BG);
   }
 
   // Toggle 0: Audio
   drawFrame(togX(0), botY, togW, togH, TOG_BG, TOG_BORDER);
   {
-    int16_t cx = togX(0) + togW / 2, cy = gSoundEnabled ? (botY + togH / 2) : (botY + 27);
+    int16_t cx = togX(0) + togW / 2, cy = gSoundEnabled ? (botY + togH / 2) : (botY + (big ? 44 : 27));
     tft.fillRoundRect(cx - 18, cy - 6, 9, 13, 2, gSoundEnabled ? 0xCE59 : 0x5AEB);
     tft.fillTriangle(cx - 10, cy - 6, cx + 3, cy - 14, cx + 3, cy + 14, gSoundEnabled ? TFT_WHITE : 0x8410);
     if (gSoundEnabled)
@@ -4367,24 +4419,24 @@ static void drawInAppSetupLayout()
     {
       tft.drawLine(cx + 8, cy - 6, cx + 18, cy + 6, 0xF800);
       tft.drawLine(cx + 18, cy - 6, cx + 8, cy + 6, 0xF800);
-      drawLbl(cx, botY + 58, "Muted", TOG_BG, TFT_SILVER);
+      drawLbl(cx, togLblY, "Muted", TOG_BG, TFT_SILVER);
     }
   }
 
   // Toggle 1: Dim
   drawFrame(togX(1), botY, togW, togH, TOG_BG, TOG_BORDER);
   {
-    int16_t cx = togX(1) + togW / 2, cy = gDimmerEnabled ? (botY + 27) : (botY + togH / 2);
+    int16_t cx = togX(1) + togW / 2, cy = gDimmerEnabled ? (botY + (big ? 44 : 27)) : (botY + togH / 2);
     tft.fillCircle(cx, cy, 17, gDimmerEnabled ? 0x10A4 : 0x18E3);
     tft.fillCircle(cx - 3, cy + 1, 12, gDimmerEnabled ? 0xFD20 : 0x5AEB);
     tft.fillCircle(cx + 4, cy - 4, 10, gDimmerEnabled ? 0x10A4 : 0x18E3);
-    if (gDimmerEnabled) drawLbl(cx, botY + 58, "Dim On", TOG_BG, TFT_WHITE);
+    if (gDimmerEnabled) drawLbl(cx, togLblY, "Dim On", TOG_BG, TFT_WHITE);
   }
 
   // Toggle 2: Mode (Holiday / F1)
   drawFrame(togX(2), botY, togW, togH, TOG_BG, TOG_BORDER);
   {
-    int16_t cx = togX(2) + togW / 2, cy = botY + 27;
+    int16_t cx = togX(2) + togW / 2, cy = botY + (big ? 44 : 27);
     if (gF1ModeEnabled)
     {
       const uint16_t F1_RED = 0xE8E0;
@@ -4403,7 +4455,7 @@ static void drawInAppSetupLayout()
       tft.drawLine(cx - 3, cy - 5, cx - 17, cy - 9, 0x2F6B);
       tft.drawLine(cx - 3, cy - 5, cx + 11, cy - 9, 0x2F6B);
     }
-    drawLbl(cx, botY + 58, "Mode", TOG_BG, TFT_WHITE);
+    drawLbl(cx, togLblY, "Mode", TOG_BG, TFT_WHITE);
   }
 
   // Start / Resume Play button
@@ -4416,8 +4468,20 @@ static void drawInAppSetupLayout()
 // Opens the interactive 2x2 Status & Mode menu
 void openInAppSetup()
 {
-  const int16_t mainW = 149, mainH = 56, mainGapX = 8, mainGapY = 6, mainStartX = 7, mainStartY = 34;
-  const int16_t togW = 74, togH = 72, togGap = 6, botY = 160, startBtnX = 247;
+  const bool big = (DISP_W >= 600);
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t mainStartX = big ? 20 : 7;
+  const int16_t mainStartY = hdrH + (big ? 16 : 6);
+  const int16_t mainGapX = big ? 16 : 8;
+  const int16_t mainGapY = big ? 14 : 6;
+  const int16_t mainW = (DISP_W - (mainStartX * 2) - mainGapX) / 2;
+  const int16_t mainH = big ? 114 : 56;
+  const int16_t togGap = big ? 14 : 6;
+  const int16_t botY = mainStartY + (2 * (mainH + mainGapY)) + (big ? 8 : 2);
+  const int16_t togH = DISP_H - botY - (big ? 18 : 8);
+  const int16_t togW = (DISP_W - (mainStartX * 2) - (togGap * 3)) / 4;
+  const int16_t startBtnX = mainStartX + 3 * (togW + togGap);
+
   auto mainX = [&](int c) -> int16_t { return mainStartX + c * (mainW + mainGapX); };
   auto mainY = [&](int r) -> int16_t { return mainStartY + r * (mainH + mainGapY); };
   auto togX  = [&](int i) -> int16_t { return mainStartX + i * (togW + togGap); };
@@ -4494,6 +4558,7 @@ void openInAppSetup()
     if (gWeatherEnabled) { extern void drawWeatherBadge(); drawWeatherBadge(); }
   }
 }
+
 ===== FILE: src\iss.cpp =====
 #include "iss.h"
 #include "audio.h"
@@ -5516,6 +5581,7 @@ void openIssTrackerScreen()
   initSprites();
 }
 ===== FILE: src\main.cpp =====
+#include "display_config.h"
 #include <WiFiManager.h>
 #include <WiFiMulti.h>
 #include <Preferences.h>
@@ -5580,9 +5646,9 @@ extern time_t getSelectedF1TargetEpoch(time_t nowUtc);
 extern bool stepSelectedF1Round(int delta);
 extern bool hasF1CalendarLoaded();
 
-constexpr int16_t SCREEN_W = 320;
-constexpr int16_t COUNTDOWN_Y = 169;
-constexpr int16_t COUNTDOWN_H = 48;
+constexpr int16_t SCREEN_W = DISP_W;
+constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 330 : 169;
+constexpr int16_t COUNTDOWN_H = (DISP_W >= 600) ? 104 : 48;
 const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
 
 TFT_eSPI tft = TFT_eSPI();
@@ -5929,16 +5995,16 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     return;
   }
 
-  if (!isWeatherPopupOpen && ty <= 40)
+  if (!isWeatherPopupOpen && ty <= ((DISP_W >= 600) ? 64 : 40))
   {
-    if (tx <= 45)
+    if (tx <= ((DISP_W >= 600) ? 90 : 45))
     {
       isClockModePillVisible = false; isForecastPillVisible = false;
       openWifiSetupDirect(isArrived);
       lastRenderedSec = 0;
       return;
     }
-    if (tx >= 230)
+    if (tx >= (DISP_W - ((DISP_W >= 600) ? 110 : 90)))
     {
       isClockModePillVisible = false; isForecastPillVisible = false;
       playBeep(880, 60);
@@ -9886,7 +9952,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.28.1513"
+#define FW_VERSION "2026.12.28.1516"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
