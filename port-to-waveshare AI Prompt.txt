@@ -44,5 +44,20 @@ Files can be organised by logical function such as webportal.c, ota.c, f1-calend
 
 The readme and AI prompts in the project should be kept up to date and detailed, including user guides for end users with screenshots
 
-Give a description of what you think you could do.
+If there is an SD card in the device, you can use if for caching background images, or storing audio such as the iconic audio for the F1 theme by Bryan Tyler (not the F1 movie!!!!).
+
+Make extensive use of the hardware capabilities to be as sleek as possible
+
+During iterations, you should be able to use the web portal to see the screen and tap on it to test.
+
+Can you include something like you have on iPhone where you swipe down from the top to bring up settings?
+
+Can you build some slick iconography into it too
+
+For holiday countdown and while on holiday, I want to optionally be able to show the weather there too.
+
+For F1, I need constructor/driver boards and swipable to next/previous race.
+
+Give a description of what you think you could do with an interactive demo I can modify.
+
 

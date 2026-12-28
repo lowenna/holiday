@@ -683,16 +683,6 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         });
     });
 
-    function syncScreenRefresh() {
-      if (autoScreenTimer) {
-        clearInterval(autoScreenTimer);
-        autoScreenTimer = null;
-      }
-      if (document.getElementById('autoScreenChk').checked && document.getElementById('screenTab').classList.contains('active')) {
-        autoScreenTimer = setInterval(loadScreenShot, 5000);
-      }
-    }
-
     function buildCategorizedNvsHtml(entries, keepSysOpen) {
       const cats = [
         { ns: 'holiday',       title: 'Holiday Destination & Date' },

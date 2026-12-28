@@ -1,37 +1,31 @@
 #include "ota_updater.h"
+#include "touch_backlight.h"
+#include "ui_widgets.h"
 #include "fw_version.h"
+#include "gpiopins.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <WebServer.h>
 #include <Update.h>
 #include <TFT_eSPI.h>
 #include <array>
 
 extern TFT_eSPI tft;
-static constexpr uint8_t UPD_BEEPER = 21;
+extern WebServer otaServer;
+extern TFT_eSprite topTimeSprite;
+extern TFT_eSprite countdownFgSprite;
+extern void freeCustomBgBuffer();
+extern bool loadCustomBgFromFlash();
+extern void initSprites();
 
-extern bool otaInProgress;
-
-extern void drawModernHeader(const char *title, const char *badgeText = nullptr);
-extern void drawModernButton(int16_t x, int16_t y, int16_t w, int16_t h,
-                             const String &label, uint16_t fillCol, uint16_t borderCol, uint16_t textCol = TFT_WHITE);
-extern void drawOtaProgressScreen(const char *statusText, int percent);
-extern void showScreenError(const char *title, const char *detail, bool fullScreen = true, unsigned long pauseMs = 3000);
-extern bool getTouchPixel(uint16_t &x, uint16_t &y);
-
-// Shared Dark-Slate UI Palette
-static constexpr uint16_t UPD_BG         = 0x0000;
-static constexpr uint16_t UPD_CARD       = 0x18E3;
-static constexpr uint16_t UPD_BORDER     = 0x39E7;
-static constexpr uint16_t UPD_ACCENT     = 0x067F;
-static constexpr uint16_t UPD_ACCENT_DK  = 0x02B0;
-static constexpr uint16_t UPD_SUCCESS    = 0x07E8;
-static constexpr uint16_t UPD_SUCCESS_DK = 0x0386;
-static constexpr uint16_t UPD_TEXT_MUTED = 0x9CD3;
+bool otaInProgress = false;
+String pendingCloudOtaUrl = "";
 
 static const char *VERSION_JSON_URL =
     "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/version.json";
 
+// Extracts a string field value by key from a JSON response
 static String extractJsonString(const String &json, const String &key)
 {
   String token = String('"') + key + String('"');
@@ -50,18 +44,138 @@ static String extractJsonString(const String &json, const String &key)
   return json.substring(q1 + 1, q2);
 }
 
-extern TFT_eSprite topTimeSprite;
-extern TFT_eSprite countdownFgSprite;
-extern void freeCustomBgBuffer();
-extern bool loadCustomBgFromFlash();
-extern void initSprites();
+// Renders the firmware update progress bar screen
+void drawOtaProgressScreen(const char *statusText, int percent)
+{
+  static String lastStatus = "";
+  const int16_t barW = 264;
+  const int16_t barH = 22;
+  const int16_t barX = (320 - barW) / 2;
+  const int16_t barY = 96;
 
+  if (!otaInProgress)
+  {
+    otaInProgress = true;
+    lastStatus = "";
+    drawModernHeader("Firmware Update");
+
+    tft.fillRoundRect(10, 40, 300, 146, 8, UI_CARD);
+    tft.drawRoundRect(10, 40, 300, 146, 8, UI_ACCENT_DK);
+
+    tft.fillRoundRect(barX, barY, barW, barH, 6, UI_CARD_ALT);
+    tft.drawRoundRect(barX, barY, barW, barH, 6, UI_BORDER);
+
+    tft.drawFastHLine(10, 194, 300, UI_BORDER);
+    tft.setFreeFont(nullptr);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(UI_TEXT_MUTED, UI_BG);
+    tft.drawString("Do not power off device", 160, 214, 2);
+  }
+
+  tft.setFreeFont(nullptr);
+  tft.setTextDatum(MC_DATUM);
+
+  String curStatus = String(statusText);
+  if (curStatus != lastStatus)
+  {
+    lastStatus = curStatus;
+    tft.setTextPadding(280);
+    tft.setTextColor(UI_ACCENT, UI_CARD);
+    tft.drawString(curStatus, 160, 66, 2);
+    tft.setTextPadding(0);
+  }
+
+  int clampedPct = constrain(percent, 0, 100);
+  int fillW = map(clampedPct, 0, 100, 0, barW - 4);
+  if (fillW > 4)
+  {
+    tft.fillRoundRect(barX + 2, barY + 2, fillW, barH - 4, 4, UI_SUCCESS);
+  }
+
+  String pctStr = String(clampedPct) + "%";
+  tft.setTextPadding(120);
+  tft.setTextColor(TFT_WHITE, UI_CARD);
+  tft.drawString(pctStr, 160, 148, 4);
+  tft.setTextPadding(0);
+  tft.setTextDatum(TL_DATUM);
+}
+
+// Handles multipart HTTP firmware binary upload (/update)
+void handleOTAUpload()
+{
+  static size_t otaExpectedSize = 0;
+  static int lastOtaPct = -1;
+
+  HTTPUpload &upload = otaServer.upload();
+  if (upload.status == UPLOAD_FILE_START)
+  {
+    Serial.printf("OTA Update Start: %s\n", upload.filename.c_str());
+    otaInProgress = false;
+    lastOtaPct = -1;
+
+    if (otaServer.hasArg("size"))
+      otaExpectedSize = (size_t)otaServer.arg("size").toInt();
+    else if (otaServer.hasHeader("Content-Length"))
+      otaExpectedSize = (size_t)otaServer.header("Content-Length").toInt();
+    else
+      otaExpectedSize = 0;
+
+    topTimeSprite.deleteSprite();
+    countdownFgSprite.deleteSprite();
+    freeCustomBgBuffer();
+
+    drawOtaProgressScreen("Uploading firmware...", 0);
+    if (!Update.begin(otaExpectedSize > 0 ? otaExpectedSize : UPDATE_SIZE_UNKNOWN))
+      Update.printError(Serial);
+  }
+  else if (upload.status == UPLOAD_FILE_WRITE)
+  {
+    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize)
+    {
+      Update.printError(Serial);
+    }
+    else if (otaExpectedSize > 0)
+    {
+      int pct = (int)min(99UL, (unsigned long)((upload.totalSize * 100UL) / otaExpectedSize));
+      if (pct != lastOtaPct)
+      {
+        lastOtaPct = pct;
+        drawOtaProgressScreen("Updating...", pct);
+      }
+    }
+  }
+  else if (upload.status == UPLOAD_FILE_END)
+  {
+    if (Update.end(true))
+    {
+      Serial.printf("OTA Update Success: %u bytes\n", upload.totalSize);
+      drawOtaProgressScreen("Update complete! Rebooting...", 100);
+    }
+    else
+    {
+      Update.printError(Serial);
+      otaInProgress = false;
+      loadCustomBgFromFlash();
+      initSprites();
+      showScreenError("OTA FAILED", "Firmware flash failed!", true, 3000);
+    }
+  }
+  else if (upload.status == UPLOAD_FILE_ABORTED)
+  {
+    Update.end();
+    otaInProgress = false;
+    loadCustomBgFromFlash();
+    initSprites();
+    Serial.println("OTA Update Aborted");
+  }
+}
+
+// Downloads and flashes a firmware binary from GitHub over TLS
 static void performCloudOTA(const String &binUrl)
 {
-  otaInProgress = false; // Force drawOtaProgressScreen to draw header & card
+  otaInProgress = false;
   drawOtaProgressScreen("Connecting to GitHub...", 0);
 
-  // Free TFT sprites & custom background JPEG buffer so mbedTLS has >45 KB contiguous RAM
   topTimeSprite.deleteSprite();
   countdownFgSprite.deleteSprite();
   freeCustomBgBuffer();
@@ -95,23 +209,13 @@ static void performCloudOTA(const String &binUrl)
   }
 
   int totalLen = http.getSize();
-  if (totalLen <= 0)
+  if (totalLen <= 0 || !Update.begin((size_t)totalLen))
   {
     http.end();
     otaInProgress = false;
     loadCustomBgFromFlash();
     initSprites();
-    showScreenError("UPDATE ERROR", "Invalid firmware file size.", true, 3000);
-    return;
-  }
-
-  if (!Update.begin((size_t)totalLen))
-  {
-    http.end();
-    otaInProgress = false;
-    loadCustomBgFromFlash();
-    initSprites();
-    showScreenError("UPDATE ERROR", "Not enough flash space.", true, 3000);
+    showScreenError("UPDATE ERROR", totalLen <= 0 ? "Invalid firmware size." : "Not enough flash space.", true, 3000);
     return;
   }
 
@@ -126,14 +230,11 @@ static void performCloudOTA(const String &binUrl)
     size_t avail = stream->available();
     if (avail > 0)
     {
-      size_t toRead = min(avail, buff.size());
-      int c = stream->readBytes(buff.data(), toRead);
+      int c = stream->readBytes(buff.data(), min(avail, buff.size()));
       if (c > 0)
       {
         if (Update.write(buff.data(), c) != (size_t)c)
-        {
           break;
-        }
         written += c;
         lastDataMs = millis();
 
@@ -148,9 +249,7 @@ static void performCloudOTA(const String &binUrl)
     else
     {
       if (millis() - lastDataMs > 15000UL)
-      {
-        break; // Stall timeout
-      }
+        break;
       delay(5);
     }
   }
@@ -173,6 +272,7 @@ static void performCloudOTA(const String &binUrl)
   }
 }
 
+// Checks GitHub version.json on boot and prompts user to install if newer
 void checkAndPromptFirmwareUpdate()
 {
   if (WiFi.status() != WL_CONNECTED)
@@ -193,7 +293,6 @@ void checkAndPromptFirmwareUpdate()
   int code = http.GET();
   if (code != HTTP_CODE_OK)
   {
-    Serial.printf("[OTA] Version check HTTP %d\n", code);
     http.end();
     return;
   }
@@ -204,57 +303,40 @@ void checkAndPromptFirmwareUpdate()
   String remoteVer = extractJsonString(payload, "version");
   String binUrl = extractJsonString(payload, "url");
 
-  if (remoteVer.length() == 0 || binUrl.length() == 0)
+  if (remoteVer.length() == 0 || binUrl.length() == 0 || remoteVer <= String(FW_VERSION))
     return;
 
-  Serial.printf("[OTA] Remote version: %s\n", remoteVer.c_str());
-
-  // Fixed-width YYYY.MM.DD.HHMM strings compare lexicographically
-  if (remoteVer <= String(FW_VERSION))
-  {
-    Serial.println("[OTA] Firmware is up to date.");
-    return;
-  }
-
-  // Newer firmware found! Show sleek prompt screen
   drawModernHeader("Firmware Update");
-
-  tft.fillRoundRect(10, 38, 300, 142, 8, UPD_CARD);
-  tft.drawRoundRect(10, 38, 300, 142, 8, UPD_ACCENT_DK);
+  tft.fillRoundRect(10, 38, 300, 142, 8, UI_CARD);
+  tft.drawRoundRect(10, 38, 300, 142, 8, UI_ACCENT_DK);
 
   tft.setFreeFont(nullptr);
   tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(UPD_ACCENT, UPD_CARD);
+  tft.setTextColor(UI_ACCENT, UI_CARD);
   tft.drawString("A newer version is available!", 160, 58, 2);
-
-  tft.drawFastHLine(24, 76, 272, UPD_BORDER);
+  tft.drawFastHLine(24, 76, 272, UI_BORDER);
 
   tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(UPD_TEXT_MUTED, UPD_CARD);
+  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
   tft.drawString("Installed:", 28, 90, 2);
-  tft.setTextColor(TFT_WHITE, UPD_CARD);
+  tft.setTextColor(TFT_WHITE, UI_CARD);
   tft.drawString("v" + String(FW_VERSION), 118, 90, 2);
 
-  tft.setTextColor(UPD_TEXT_MUTED, UPD_CARD);
+  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
   tft.drawString("Available:", 28, 118, 2);
-  tft.setTextColor(UPD_SUCCESS, UPD_CARD);
+  tft.setTextColor(UI_SUCCESS, UI_CARD);
   tft.drawString("v" + remoteVer, 118, 118, 2);
 
   tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(UPD_TEXT_MUTED, UPD_CARD);
+  tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
   tft.drawString("Install now over Wi-Fi?", 160, 154, 2);
   tft.setTextDatum(TL_DATUM);
 
-  // Bottom Action Bar (y = 197..231)
-  tft.drawFastHLine(10, 189, 300, UPD_BORDER);
-  const int16_t skipX = 10;
-  const int16_t instX = 166;
-  const int16_t btnY = 197;
-  const int16_t btnW = 144;
-  const int16_t btnH = 34;
+  tft.drawFastHLine(10, 189, 300, UI_BORDER);
+  const int16_t skipX = 10, instX = 166, btnY = 197, btnW = 144, btnH = 34;
 
-  drawModernButton(skipX, btnY, btnW, btnH, "Skip (15s)", UPD_CARD, UPD_BORDER, UPD_TEXT_MUTED);
-  drawModernButton(instX, btnY, btnW, btnH, "Install Now", UPD_SUCCESS_DK, UPD_SUCCESS, TFT_WHITE);
+  drawModernButton(skipX, btnY, btnW, btnH, "Skip (15s)", UI_CARD, UI_BORDER, UI_TEXT_MUTED);
+  drawModernButton(instX, btnY, btnW, btnH, "Install Now", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
 
   unsigned long promptStart = millis();
   int lastSec = -1;
@@ -267,7 +349,7 @@ void checkAndPromptFirmwareUpdate()
     if (secsLeft != lastSec)
     {
       lastSec = secsLeft;
-      drawModernButton(skipX, btnY, btnW, btnH, "Skip (" + String(secsLeft) + "s)", UPD_CARD, UPD_BORDER, UPD_TEXT_MUTED);
+      drawModernButton(skipX, btnY, btnW, btnH, "Skip (" + String(secsLeft) + "s)", UI_CARD, UI_BORDER, UI_TEXT_MUTED);
     }
 
     bool touching = getTouchPixel(tx, ty);
@@ -275,12 +357,12 @@ void checkAndPromptFirmwareUpdate()
     {
       if (tx >= skipX && tx <= (skipX + btnW) && ty >= btnY && ty <= (btnY + btnH))
       {
-tone(UPD_BEEPER, 880, 60);
+        tone(AZTOUCH_BEEPER, 880, 60);
         break;
       }
       if (tx >= instX && tx <= (instX + btnW) && ty >= btnY && ty <= (btnY + btnH))
       {
-tone(UPD_BEEPER, 880, 60);
+        tone(AZTOUCH_BEEPER, 880, 60);
         performCloudOTA(binUrl);
         break;
       }
@@ -289,16 +371,17 @@ tone(UPD_BEEPER, 880, 60);
     delay(25);
   }
 
-  tft.fillScreen(UPD_BG);
+  tft.fillScreen(UI_BG);
 }
 
+// Triggers a cloud OTA download and flash from a web portal URL
 void triggerCloudOTAFromWeb(const String &binUrl)
 {
-  if (binUrl.length() == 0)
-    return;
-  performCloudOTA(binUrl);
+  if (binUrl.length() > 0)
+    performCloudOTA(binUrl);
 }
 
+// Fetches raw version.json from GitHub for the web UI
 String fetchRemoteVersionJson()
 {
   if (WiFi.status() != WL_CONNECTED)

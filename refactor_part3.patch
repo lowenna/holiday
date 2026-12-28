@@ -1,0 +1,457 @@
+--- a/include/nvs_config.h
++++ b/include/nvs_config.h
+@@ -23,9 +23,6 @@
+ // Clears all user NVS namespaces and disconnects Wi-Fi
+ void clearAllUserNvs();
+ 
+-// Serializes all NVS entries into a JSON array string for /sysinfo
+-String buildNvsJson();
+-
+ // Removes any legacy NVS namespaces not in the active whitelist
+ void purgeLegacyNvsNamespaces();
+ 
+--- /dev/null
++++ b/src/web_portal.cpp
+@@ -0,0 +1,439 @@
++#include "web_portal.h"
++#include "nvs_config.h"
++#include "ota_updater.h"
++#include "otawebpage.h"
++#include "fw_version.h"
++#include "iss.h"
++#include "planets.h"
++#include "gpiopins.h"
++#include <WiFi.h>
++#include <WebServer.h>
++#include <ESPmDNS.h>
++#include <LittleFS.h>
++#include <Preferences.h>
++#include <HTTPClient.h>
++#include <WiFiClientSecure.h>
++#include <TFT_eSPI.h>
++#include <XPT2046_Touchscreen.h>
++#include <nvs.h>
++#include <esp_chip_info.h>
++#include <esp_ota_ops.h>
++
++extern TFT_eSPI tft;
++extern XPT2046_Touchscreen touch;
++extern Preferences prefs;
++extern WebServer otaServer;
++extern const unsigned char maldives__esp32__jpg[];
++extern const unsigned int maldives__esp32__jpg_len;
++
++extern char gWhere[21], gHomeWhere[21], gHour[3], gMins[3], gDay[3], gMonth[3], gYear[5], gClockHex[8];
++extern bool gSoundEnabled, gWeatherEnabled, gDimmerEnabled, gIslandPlusOne, gRainAsPercent, gUsedHttpTimeFallback;
++extern bool hasCachedCoords, hasDestUtcOffset, hasMarineData, touchWasDown;
++extern float cachedLat, cachedLon;
++extern unsigned long lastWeatherFetchMs;
++extern uint8_t currentBacklightLevel, gCpu0LoadPct, gCpu1LoadPct;
++extern bool inDimClockMode;
++extern uint32_t gLoopHz, gMaxLoopMs, gTotalTaps;
++extern int16_t gLastTouchX, gLastTouchY, gLastTouchZ;
++extern volatile bool gVirtualTapPending;
++extern volatile uint16_t gVirtualTapX, gVirtualTapY;
++extern long getEffectiveDestOffsetSec();
++
++char otaHostname[24];
++char gBgSetting[48] = "builtin";
++bool gMdnsOk = false;
++bool gHasValidFlashBg = false;
++static volatile bool gScreenCaptureBusy = false;
++
++// Computes unique mDNS/AP hostname from ESP32 eFuse MAC
++void initHostname()
++{
++  uint16_t shortId = (uint16_t)(ESP.getEfuseMac() >> 32);
++  snprintf(otaHostname, sizeof(otaHostname), "holiday-%04x", shortId);
++}
++
++// Verifies /bg.jpg in LittleFS
++bool loadCustomBgFromFlash()
++{
++  gHasValidFlashBg = false;
++  if (!LittleFS.begin(true)) return false;
++  if (strcmp(gBgSetting, "builtin") == 0 || !LittleFS.exists("/bg.jpg")) return false;
++
++  File f = LittleFS.open("/bg.jpg", "r");
++  if (!f) return false;
++  size_t sz = f.size();
++  uint8_t hdr[2] = {0, 0};
++  size_t n = f.read(hdr, 2);
++  f.close();
++
++  if (sz < 512 || sz > 65536 || n != 2 || hdr[0] != 0xFF || hdr[1] != 0xD8) return false;
++  gHasValidFlashBg = true;
++  return true;
++}
++
++// Downloads a preset JPEG from GitHub into LittleFS /bg.jpg
++bool downloadPresetBgToFlash(const String &fileName)
++{
++  if (WiFi.status() != WL_CONNECTED || fileName.length() == 0) return false;
++  String url = String("https://raw.githubusercontent.com/lowenna/holiday/master/backgrounds/") + fileName;
++
++  WiFiClientSecure client;
++  client.setInsecure();
++  HTTPClient http;
++  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
++  http.setTimeout(8000);
++  if (!http.begin(client, url)) return false;
++
++  if (http.GET() != HTTP_CODE_OK) { http.end(); return false; }
++  int len = http.getSize();
++  if (len <= 512 || len > 65536 || !LittleFS.begin(true)) { http.end(); return false; }
++
++  File f = LittleFS.open("/bg.jpg", "w");
++  if (!f) { http.end(); return false; }
++
++  WiFiClient *stream = http.getStreamPtr();
++  uint8_t chunk[512];
++  size_t written = 0;
++  unsigned long lastMs = millis();
++  while (http.connected() && written < (size_t)len)
++  {
++    size_t avail = stream->available();
++    if (avail > 0)
++    {
++      int n = stream->readBytes(chunk, min(avail, sizeof(chunk)));
++      if (n > 0) { f.write(chunk, n); written += n; lastMs = millis(); }
++    }
++    else if (millis() - lastMs > 8000UL) break;
++    else delay(5);
++  }
++  f.close();
++  http.end();
++  if (written != (size_t)len) { LittleFS.remove("/bg.jpg"); return false; }
++  return true;
++}
++
++// Receives multipart JPEG upload and writes to LittleFS /bg.jpg
++static void handleBgUpload()
++{
++  static File bgFile;
++  static bool bgOk = false;
++  HTTPUpload &up = otaServer.upload();
++  if (up.status == UPLOAD_FILE_START)
++  {
++    bgOk = false;
++    if (LittleFS.begin(true)) { bgFile = LittleFS.open("/bg.jpg", "w"); bgOk = (bool)bgFile; }
++  }
++  else if (up.status == UPLOAD_FILE_WRITE && bgOk && bgFile)
++  {
++    if (bgFile.write(up.buf, up.currentSize) != up.currentSize) bgOk = false;
++  }
++  else if (up.status == UPLOAD_FILE_END)
++  {
++    if (bgFile) bgFile.close();
++    if (!bgOk || up.totalSize < 512 || up.totalSize > 65536) LittleFS.remove("/bg.jpg");
++  }
++  else if (up.status == UPLOAD_FILE_ABORTED)
++  {
++    if (bgFile) bgFile.close();
++    LittleFS.remove("/bg.jpg");
++  }
++}
++
++// Streams a 320x240 24-bit BMP screenshot of the ILI9341 framebuffer
++static void handleScreenBmp()
++{
++  if (gScreenCaptureBusy || otaInProgress) { otaServer.send(503, "text/plain", "Busy"); return; }
++  WiFiClient client = otaServer.client();
++  if (!client || !client.connected()) return;
++
++  gScreenCaptureBusy = true;
++  client.setNoDelay(true);
++  constexpr uint32_t rowBytes = 320 * 3, imageSize = rowBytes * 240, fileSize = 54 + imageSize;
++  uint8_t *buf = (uint8_t *)malloc(rowBytes * 16);
++  if (!buf) { gScreenCaptureBusy = false; otaServer.send(503, "text/plain", "Busy"); return; }
++
++  client.print("HTTP/1.1 200 OK\r\nContent-Type: image/bmp\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + String(fileSize) + "\r\n\r\n");
++  uint8_t hdr[54] = {'B','M',(uint8_t)fileSize,(uint8_t)(fileSize>>8),(uint8_t)(fileSize>>16),(uint8_t)(fileSize>>24),0,0,0,0,54,0,0,0,40,0,0,0,64,1,0,0,16,255,255,255,1,0,24,0,0,0,0,0,(uint8_t)imageSize,(uint8_t)(imageSize>>8),(uint8_t)(imageSize>>16),(uint8_t)(imageSize>>24),0x13,0x0B,0,0,0x13,0x0B,0,0,0,0,0,0,0,0,0,0};
++  client.write(hdr, sizeof(hdr));
++
++  for (uint16_t y = 0; y < 240 && client.connected(); y += 16)
++  {
++    uint16_t rows = min((uint16_t)16, (uint16_t)(240 - y));
++    tft.readRectRGB(0, y, 320, rows, buf);
++    for (uint32_t i = 0; i < rows * rowBytes; i += 3) { uint8_t t = buf[i]; buf[i] = buf[i + 2]; buf[i + 2] = t; }
++    if (client.write(buf, rows * rowBytes) != rows * rowBytes) break;
++    yield();
++  }
++  free(buf);
++
++  digitalWrite(TFT_CS, HIGH);
++  digitalWrite(AZTOUCH_TOUCH_CS, HIGH);
++  SPI.end();
++  SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, AZTOUCH_TOUCH_CS);
++  touch.begin();
++  touch.setRotation(1);
++  touchWasDown = false;
++  gScreenCaptureBusy = false;
++}
++
++// Serializes all NVS entries into a JSON array string for /sysinfo
++static String buildNvsJson()
++{
++  String out = "[";
++  bool first = true;
++  nvs_iterator_t it = nvs_entry_find("nvs", nullptr, NVS_TYPE_ANY);
++  while (it != nullptr)
++  {
++    nvs_entry_info_t info;
++    nvs_entry_info(it, &info);
++    String ns = String(info.namespace_name), key = String(info.key), val = "";
++    bool secret = ((ns == "wifi_networks" && key.startsWith("password_")) || (ns == "nvs.net80211" && key.indexOf("pswd") >= 0));
++    if (secret) val = "***";
++    else
++    {
++      nvs_handle_t h;
++      if (nvs_open(info.namespace_name, NVS_READONLY, &h) == ESP_OK)
++      {
++        if (info.type == NVS_TYPE_STR)
++        {
++          size_t len = 0;
++          if (nvs_get_str(h, info.key, nullptr, &len) == ESP_OK && len > 0 && len <= 128)
++          {
++            char b[130];
++            if (nvs_get_str(h, info.key, b, &len) == ESP_OK) val = "\"" + String(b) + "\"";
++          }
++          else val = "(str)";
++        }
++        else if (info.type == NVS_TYPE_U8) { uint8_t v = 0; nvs_get_u8(h, info.key, &v); val = (ns == "holiday" || ns == "display") ? (v ? "true" : "false") : String(v); }
++        else if (info.type == NVS_TYPE_I32) { int32_t v = 0; nvs_get_i32(h, info.key, &v); val = String(v); }
++        else if (info.type == NVS_TYPE_U32) { uint32_t v = 0; nvs_get_u32(h, info.key, &v); val = String(v); }
++        else if (info.type == NVS_TYPE_BLOB) { size_t l = 0; nvs_get_blob(h, info.key, nullptr, &l); val = "blob(" + String(l) + "B)"; }
++        else val = "type " + String((int)info.type);
++        nvs_close(h);
++      }
++    }
++    ns.replace("\"", "\\\""); key.replace("\"", "\\\""); val.replace("\"", "\\\"");
++    if (!first) out += ",";
++    first = false;
++    out += "{\"ns\":\"" + ns + "\",\"k\":\"" + key + "\",\"v\":\"" + val + "\"}";
++    it = nvs_entry_next(it);
++  }
++  return out + "]";
++}
++
++// Builds and serves the /sysinfo JSON diagnostics payload
++static void handleSysInfo()
++{
++  unsigned long upSec = millis() / 1000UL;
++  char upBuf[32];
++  snprintf(upBuf, sizeof(upBuf), "%luh %02lum %02lus", upSec / 3600UL, (upSec % 3600UL) / 60UL, upSec % 60UL);
++
++  uint32_t heapTot = ESP.getHeapSize(), heapFree = ESP.getFreeHeap();
++  uint32_t fsTot = LittleFS.begin(true) ? (uint32_t)LittleFS.totalBytes() : 0;
++  uint32_t fsUse = (fsTot > 0) ? (uint32_t)LittleFS.usedBytes() : 0;
++  prefs.begin("holiday", true); size_t nvsFree = prefs.freeEntries(); prefs.end();
++
++  int briPct = (int)roundf(((255.0f - currentBacklightLevel) / 255.0f) * 100.0f);
++  String scrMode = inDimClockMode ? "Dim Clock Only" : ("Active (" + String(briPct) + "%)");
++  const esp_partition_t *part = esp_ota_get_running_partition();
++
++  char dBuf[16], tBuf[16];
++  snprintf(dBuf, sizeof(dBuf), "%04d-%02d-%02d", atoi(gYear), atoi(gMonth), atoi(gDay));
++  snprintf(tBuf, sizeof(tBuf), "%02d:%02d", atoi(gHour), atoi(gMins));
++
++  String j; j.reserve(1600);
++  j = "{\"cpu0\":" + String(gCpu0LoadPct) + ",\"cpu1\":" + String(gCpu1LoadPct) +
++      ",\"loopHz\":" + String(gLoopHz) + ",\"maxLoopMs\":" + String(gMaxLoopMs) +
++      ",\"screenMode\":\"" + scrMode + "\",\"taps\":" + String(gTotalTaps) +
++      ",\"fw\":\"" + String(FW_VERSION) + "\",\"sdk\":\"" + String(ESP.getSdkVersion()) +
++      "\",\"hostname\":\"" + String(otaHostname) + ".local\",\"uptime\":\"" + String(upBuf) +
++      "\",\"chipModel\":\"" + String(ESP.getChipModel()) + "\",\"cpuMhz\":" + String(ESP.getCpuFreqMHz()) +
++      ",\"xtalMhz\":" + String(getXtalFrequencyMhz()) + ",\"chipTemp\":" + String(temperatureRead(), 1) +
++      ",\"otaPart\":\"" + String(part ? part->label : "unknown") +
++      "\",\"heapTotal\":" + String(heapTot) + ",\"heapUsed\":" + String(heapTot - heapFree) +
++      ",\"heapFree\":" + String(heapFree) + ",\"heapMinFree\":" + String(ESP.getMinFreeHeap()) +
++      ",\"heapMaxAlloc\":" + String(ESP.getMaxAllocHeap()) + ",\"flashSize\":" + String(ESP.getFlashChipSize()) +
++      ",\"flashMhz\":" + String(ESP.getFlashChipSpeed() / 1000000UL) + ",\"sketchSize\":" + String(ESP.getSketchSize()) +
++      ",\"freeSketch\":" + String(ESP.getFreeSketchSpace()) + ",\"fsTotal\":" + String(fsTot) +
++      ",\"fsUsed\":" + String(fsUse) + ",\"nvsFree\":" + String(nvsFree) +
++      ",\"ssid\":\"" + WiFi.SSID() + "\",\"rssi\":" + String(WiFi.RSSI()) +
++      ",\"channel\":" + String(WiFi.channel()) + ",\"ip\":\"" + WiFi.localIP().toString() +
++      "\",\"gateway\":\"" + WiFi.gatewayIP().toString() + "\",\"dns\":\"" + WiFi.dnsIP().toString() +
++      "\",\"mac\":\"" + WiFi.macAddress() + "\",\"resetReason\":" + String((int)esp_reset_reason()) +
++      ",\"timeSync\":\"" + String(gUsedHttpTimeFallback ? "HTTPS Date" : "UDP NTP") +
++      "\",\"homewhere\":\"" + String(gHomeWhere) + "\",\"where\":\"" + String(gWhere) +
++      "\",\"date\":\"" + String(dBuf) + "\",\"time\":\"" + String(tBuf) +
++      "\",\"bg\":\"" + String(gBgSetting) + "\",\"clkcol\":\"" + String(gClockHex) +
++      "\",\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") +
++      ",\"marine\":" + String(hasMarineData ? "true" : "false") +
++      ",\"nvsEntries\":" + buildNvsJson() + "}";
++  otaServer.send(200, "application/json", j);
++}
++
++// Handles POST /save from the Settings web form
++static void handleSaveSettings()
++{
++  String homeWhere = otaServer.arg("homewhere"); homeWhere.trim();
++  if (homeWhere.length() > 0) strlcpy(gHomeWhere, homeWhere.c_str(), sizeof(gHomeWhere));
++
++  String where = otaServer.arg("where"), dateStr = otaServer.arg("date"), timeStr = otaServer.arg("time");
++  if (dateStr.length() < 10 || timeStr.length() < 5) { otaServer.send(400, "text/plain", "Invalid date/time"); return; }
++
++  String yr = dateStr.substring(0, 4), mo = dateStr.substring(5, 7), dy = dateStr.substring(8, 10);
++  String hr = timeStr.substring(0, 2), mn = timeStr.substring(3, 5);
++  if (!isValidDateTime(hr.toInt(), mn.toInt(), dy.toInt(), mo.toInt(), yr.toInt())) { otaServer.send(400, "text/plain", "Out of range"); return; }
++
++  gIslandPlusOne = otaServer.hasArg("isl1h");
++  String bg = otaServer.arg("bg"); bg.trim();
++  strlcpy(gBgSetting, bg.length() > 0 ? bg.c_str() : "builtin", sizeof(gBgSetting));
++  String col = otaServer.arg("clkcol"); col.trim();
++  setClockColorFromHex(col.length() > 0 ? col : "#06143a");
++
++  prefs.begin("location", false); prefs.putString("home_city", String(gHomeWhere)); prefs.end();
++  prefs.begin("display", false); prefs.putString("bg_file", String(gBgSetting)); prefs.putString("clk_col", String(gClockHex)); prefs.end();
++
++  if (strcmp(gBgSetting, "builtin") == 0) gHasValidFlashBg = false;
++  else if (strcmp(gBgSetting, "custom") == 0) loadCustomBgFromFlash();
++  else if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
++
++  writePreferences(hr, mn, dy, mo, yr, where);
++  otaServer.send(200, "text/plain", "OK");
++}
++
++// Registers all HTTP endpoints and starts the port 80 WebServer
++bool setupOTA()
++{
++  bool mdnsOk = MDNS.begin(otaHostname);
++  if (mdnsOk) MDNS.addService("http", "tcp", 80);
++  const char *hdrs[] = {"Content-Length"};
++  otaServer.collectHeaders(hdrs, 1);
++
++  otaServer.on("/", HTTP_GET, []() { otaServer.send_P(200, "text/html", OTA_PAGE_HTML); });
++  otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
++  otaServer.on("/sysinfo", HTTP_GET, handleSysInfo);
++  otaServer.on("/save", HTTP_POST, handleSaveSettings);
++  otaServer.on("/uploadbg", HTTP_POST, []() { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
++
++  otaServer.on("/tap", HTTP_POST, []() {
++    if (!otaServer.hasArg("x") || !otaServer.hasArg("y")) { otaServer.send(400, "text/plain", "Missing x/y"); return; }
++    gVirtualTapX = (uint16_t)constrain(otaServer.arg("x").toInt(), 0L, 319L);
++    gVirtualTapY = (uint16_t)constrain(otaServer.arg("y").toInt(), 0L, 239L);
++    gVirtualTapPending = true;
++    otaServer.send(200, "text/plain", "OK");
++  });
++
++  otaServer.on("/bg.jpg", HTTP_GET, []() {
++    bool builtin = otaServer.hasArg("builtin") && otaServer.arg("builtin") == "1";
++    if (!builtin && strcmp(gBgSetting, "builtin") != 0 && LittleFS.begin(true) && LittleFS.exists("/bg.jpg"))
++    {
++      File f = LittleFS.open("/bg.jpg", "r");
++      if (f) { otaServer.streamFile(f, "image/jpeg"); f.close(); return; }
++    }
++    otaServer.send_P(200, "image/jpeg", (const char *)maldives__esp32__jpg, maldives__esp32__jpg_len);
++  });
++
++  otaServer.on("/checkota", HTTP_GET, []() {
++    String json = fetchRemoteVersionJson();
++    if (json.length() > 0) otaServer.send(200, "application/json", json);
++    else otaServer.send(502, "text/plain", "GitHub unreachable");
++  });
++
++  otaServer.on("/cloudota", HTTP_POST, []() {
++    if (otaServer.hasArg("url")) { pendingCloudOtaUrl = otaServer.arg("url"); otaServer.send(200, "text/plain", "OK"); }
++    else otaServer.send(400, "text/plain", "Missing url");
++  });
++
++  otaServer.on("/resetnvs", HTTP_POST, []() {
++    String ns = otaServer.arg("ns"); ns.trim();
++    clearUserNvsNamespace(ns);
++    otaServer.send(200, "text/plain", "Cleared");
++    delay(500); ESP.restart();
++  });
++
++  otaServer.on("/resetall", HTTP_POST, []() {
++    clearAllUserNvs();
++    otaServer.send(200, "text/plain", "Cleared all");
++    delay(500); ESP.restart();
++  });
++
++  otaServer.on("/update", HTTP_POST, []() {
++    bool ok = !Update.hasError() && otaInProgress;
++    otaServer.sendHeader("Connection", "close");
++    otaServer.send(200, "text/plain", ok ? "OK" : "FAIL");
++    delay(1000);
++    if (ok) ESP.restart();
++  }, handleOTAUpload);
++
++  otaServer.begin();
++  return mdnsOk;
++}
+--- a/include/otawebpage.h
++++ b/include/otawebpage.h
+@@ -430,16 +430,6 @@
+         });
+     });
+ 
+-    function syncScreenRefresh() {
+-      if (autoScreenTimer) {
+-        clearInterval(autoScreenTimer);
+-        autoScreenTimer = null;
+-      }
+-      if (document.getElementById('autoScreenChk').checked && document.getElementById('screenTab').classList.contains('active')) {
+-        autoScreenTimer = setInterval(loadScreenShot, 5000);
+-      }
+-    }
+-
+     function buildCategorizedNvsHtml(entries, keepSysOpen) {
+       const cats = [
+         { ns: 'holiday',       title: 'Holiday Destination & Date' },
+--- a/src/google-ai-main.cpp
++++ b/src/google-ai-main.cpp
+@@ -22,6 +22,10 @@
+ #include "otawebpage.h"
+ #include "f1.h"
+ #include "gpiopins.h"
++#include "ui_widgets.h"
++#include "nvs_config.h"
++#include "touch_backlight.h"
++#include "web_portal.h"
+ 
+ SET_LOOP_TASK_STACK_SIZE(16384);
+ 
+@@ -162,40 +166,6 @@
+ // ============================================================================
+ // Error & Status Reporting
+ // ============================================================================
+-void showScreenError(const char *title, const char *detail, bool fullScreen = true, unsigned long pauseMs = 3000)
+-{
+-  Serial.printf("[ERROR] %s: %s
+", title, detail);
+-
+-  if (fullScreen)
+-  {
+-    tft.fillScreen(TFT_BLACK);
+-    tft.fillRect(0, 0, SCREEN_W, 24, TFT_RED);
+-    tft.setTextColor(TFT_WHITE, TFT_RED);
+-    tft.setTextDatum(MC_DATUM);
+-    tft.drawString(title, SCREEN_W / 2, 12, 2);
+-
+-    tft.setTextColor(TFT_YELLOW, TFT_BLACK);
+-    tft.setTextDatum(TL_DATUM);
+-    tft.setTextFont(2);
+-    tft.setTextSize(1);
+-    tft.setCursor(8, 36);
+-    tft.println(detail);
+-  }
+-  else
+-  {
+-    topTimeSprite.fillSprite(TFT_RED);
+-    topTimeSprite.setTextColor(TFT_WHITE, TFT_RED);
+-    topTimeSprite.drawCentreString(detail, SCREEN_W / 2, 0, 2);
+-    topTimeSprite.pushSprite(0, 0);
+-  }
+-
+-  if (pauseMs > 0)
+-  {
+-    delay(pauseMs);
+-  }
+-}
+-
+ // Forward declarations for functions defined later in this file
+ extern char gBgSetting[48];
+ extern uint8_t *gCustomBgBuf;

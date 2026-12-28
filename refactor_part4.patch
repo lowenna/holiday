@@ -1,0 +1,537 @@
+--- a/src/google-ai-main.cpp
++++ b/src/google-ai-main.cpp
+@@ -1,42 +1,27 @@
+ #include <WiFiManager.h>
+ #include <WiFiMulti.h>
+ #include <esp_wifi.h>
+ #include <Preferences.h>
+ #include <LittleFS.h>
+-#include <nvs.h>
+ #include <WebServer.h>
+-#include <Update.h>
+-#include <ESPmDNS.h>
+-//#include <ArduinoOTA.h>
+ #include <time.h>
+ #include <SPI.h>
+ #include <TFT_eSPI.h>
+ #include <TJpg_Decoder.h>
+-#include <XPT2046_Touchscreen.h>
+ #include <HTTPClient.h>
+ #include <WiFiClientSecure.h>
+ #include <sys/time.h>
+ #include "audio.h"
+ #include "iss.h"
+ #include "planets.h"
+-#include "maldives.h" // Hexdump of 320x240 JPG background
++#include "maldives.h"
+ #include "NotoSansBold36.h"
+ #include "NotoSansBold48Digits.h"
+ #include "fw_version.h"
+ #include "ota_updater.h"
+-#include <qrcode.h>
+ #include <vector>
+-#include <esp_chip_info.h>
+-#include <esp_ota_ops.h>
+-#include "otawebpage.h"
+ #include "f1.h"
+ #include "gpiopins.h"
+ #include "ui_widgets.h"
+ #include "nvs_config.h"
+ #include "touch_backlight.h"
+ #include "web_portal.h"
+ 
+ SET_LOOP_TASK_STACK_SIZE(16384);
+ 
+-char otaHostname[24];
+ WebServer otaServer(80);
+-bool otaInProgress = false;
+ 
+ extern void drawWeatherBadge();
+ extern void fetchDestinationWeather();
+@@ -54,10 +39,8 @@
+ extern bool hasCachedCoords;
+ extern bool weatherGeoFailed;
+ extern bool hasHomeCoords;
+ extern bool homeGeoFailed;
+ extern long destUtcOffsetSec;
+ extern bool hasDestUtcOffset;
++extern bool gHasValidFlashBg;
+ 
+ extern int gSelectedF1Round;
+ extern time_t getSelectedF1TargetEpoch(time_t nowUtc);
+ extern bool stepSelectedF1Round(int delta);
+ 
+-// 0 = Time Left (DD.HH:MM:SS), 1 = Destination Local Time (HH:MM:SS), 2 = UK Local Time (HH:MM:SS)
+ int countdownClockMode = 0;
+ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH);
+ void drawWifiSignalBars(int x, int y);
+ 
+-// AZ-Touch MOD V01-03, 2.8" display default calibration values (overridden by NVS if calibrated)
+-constexpr int16_t DEFAULT_TOUCH_MIN_X = 370;
+-constexpr int16_t DEFAULT_TOUCH_MIN_Y = 3600;
+-constexpr int16_t DEFAULT_TOUCH_MAX_X = 3700;
+-constexpr int16_t DEFAULT_TOUCH_MAX_Y = 470;
+-constexpr int16_t TOUCH_MIN_Z = 250;
+-
+-int16_t gTouchMinX = DEFAULT_TOUCH_MIN_X;
+-int16_t gTouchMaxX = DEFAULT_TOUCH_MAX_X;
+-int16_t gTouchMinY = DEFAULT_TOUCH_MIN_Y;
+-int16_t gTouchMaxY = DEFAULT_TOUCH_MAX_Y;
+-
+-// 4-corner bilinear touch calibration bounds (at screen corners (0,0), (319,0), (319,239), (0,239))
+-bool gHasCornerCal = false;
+-int16_t gCalTLX = DEFAULT_TOUCH_MAX_X, gCalTLY = DEFAULT_TOUCH_MIN_Y;
+-int16_t gCalTRX = DEFAULT_TOUCH_MIN_X, gCalTRY = DEFAULT_TOUCH_MIN_Y;
+-int16_t gCalBRX = DEFAULT_TOUCH_MIN_X, gCalBRY = DEFAULT_TOUCH_MAX_Y;
+-int16_t gCalBLX = DEFAULT_TOUCH_MAX_X, gCalBLY = DEFAULT_TOUCH_MAX_Y;
+-
+-// Screen layout coordinates (320x240 landscape)
+ constexpr int16_t SCREEN_W = 320;
+ constexpr int16_t SCREEN_H = 240;
+-constexpr int16_t TOP_BAR_H = 24; // Top bar overlay area (y = 0..23)
+-constexpr int16_t BG_IMAGE_Y = 0;          // Draw background starting at top edge (y = 0)
+-constexpr int16_t BG_IMAGE_MAX_H = 240;  // Allow full 240px screen height
++constexpr int16_t TOP_BAR_H = 24;
++constexpr int16_t BG_IMAGE_Y = 0;
++constexpr int16_t BG_IMAGE_MAX_H = 240;
+ constexpr int16_t COUNTDOWN_Y = 169;
+ constexpr int16_t COUNTDOWN_H = 48;
+-constexpr int16_t BOT_LINE_Y = 216;
+-constexpr int16_t BOT_TEXT_Y = 216; // Bottom bar overlay area (y = 216..239)
+ 
+ extern int16_t WHERE_Y;
+ extern unsigned long WEATHER_INTERVAL_MS;
+ extern unsigned long lastWeatherFetchMs;
+ 
+ unsigned long lastInteractionMillis = 0;
+-
+-
+-// NTP Timezone (UK GMT/BST) & OTA Hostname
+ const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
+ 
+-// ============================================================================
+-// Unified Modern UI Design System (Settings, Web Info & Wi-Fi Portal)
+-// ============================================================================
+-constexpr uint16_t UI_BG         = 0x0000; // Deep black canvas
+-constexpr uint16_t UI_CARD       = 0x18E3; // Elevated dark slate card
+-constexpr uint16_t UI_CARD_ALT   = 0x10A2; // Subtle recessed container
+-constexpr uint16_t UI_BORDER     = 0x39E7; // Crisp slate hairline border
+-constexpr uint16_t UI_ACCENT     = 0x067F; // Modern sky-cyan accent
+-constexpr uint16_t UI_ACCENT_DK  = 0x02B0; // Deep cyan button fill
+-constexpr uint16_t UI_SUCCESS    = 0x07E8; // Vibrant mint-green
+-constexpr uint16_t UI_SUCCESS_DK = 0x0386; // Deep emerald button fill
+-constexpr uint16_t UI_DANGER     = 0xF986; // Soft coral-red
+-constexpr uint16_t UI_DANGER_DK  = 0x6000; // Deep crimson button fill
+-constexpr uint16_t UI_TEXT_MUTED = 0x9CD3; // Muted cool grey for secondary labels
+-
+-
+-// ============================================================================
+-// Global Objects & State
+-// ============================================================================
+-//XPT2046_Touchscreen touch(AZTOUCH_TOUCH_CS, AZTOUCH_TOUCH_IRQ);
+-XPT2046_Touchscreen touch(AZTOUCH_TOUCH_CS);
+-
+ TFT_eSPI tft = TFT_eSPI();
+-// WebServer otaServer(80);
+-
+-// Persistent sprites to avoid heap fragmentation and repeated JPG decoding
+ TFT_eSprite topTimeSprite(&tft);
+-//TFT_eSprite countdownBgSprite(&tft);
+ TFT_eSprite countdownFgSprite(&tft);
+ 
+ Preferences prefs;
+ bool holidayCelebrated = false;
+ bool touchWasDown = false;
+ 
+-// Default holiday configuration (overwritten by NVS if saved)
+ char gHour[3] = "10";
+ char gMins[3] = "00";
+ char gDay[3] = "05";
+@@ -137,6 +104,7 @@
+ char gHomeWhere[21] = "Croydon";
+ bool gSoundEnabled = true;
+ 
++// Plays a short UI feedback beep if sound is enabled
+ void playBeep(uint16_t freq, uint16_t durMs)
+ {
+   if (gSoundEnabled)
+@@ -149,108 +117,12 @@
+ bool gDimmerEnabled = true;
+ bool gIslandPlusOne = false;
+ bool gRainAsPercent = false;
+-String pendingCloudOtaUrl = "";
+ bool gUsedHttpTimeFallback = false;
+ 
+ time_t rawhol = 0;
+ 
+-// Forward declarations for functions defined later in this file
+-extern char gBgSetting[48];
+-extern uint8_t *gCustomBgBuf;
+-extern size_t gCustomBgLen;
+-bool loadCustomBgFromFlash();
+-bool downloadPresetBgToFlash(const String &fileName);
+-bool isValidDateTime(int hour, int mins, int day, int month, int year);
+-void writePreferences(String hour, String mins, String day, String month, String year, String where);
+ void displaySSIDAndWhen();
+ void drawStaticBackgroundImage();
+ void drawWhere(bool isArrived);
+-void drawOtaProgressScreen(const char *statusText, int percent);
+-void drawModernHeader(const char *title, const char *badgeText = nullptr);
+-void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH);
+-
+-void handleOTAUpload()
+-{
+-  static size_t otaExpectedSize = 0;
+-  static int lastOtaPct = -1;
+-
+-  HTTPUpload &upload = otaServer.upload();
+-  if (upload.status == UPLOAD_FILE_START)
+-  {
+-    Serial.printf("OTA Update Start: %s\n", upload.filename.c_str());
+-    otaInProgress = false; // Force drawOtaProgressScreen to draw the header & card
+-    lastOtaPct = -1;
+-
+-    if (otaServer.hasArg("size"))
+-    {
+-      otaExpectedSize = (size_t)otaServer.arg("size").toInt();
+-    }
+-    else if (otaServer.hasHeader("Content-Length"))
+-    {
+-      otaExpectedSize = (size_t)otaServer.header("Content-Length").toInt();
+-    }
+-    else
+-    {
+-      otaExpectedSize = 0;
+-    }
+-
+-    drawOtaProgressScreen("Uploading firmware...", 0);
+-    if (!Update.begin(otaExpectedSize > 0 ? otaExpectedSize : UPDATE_SIZE_UNKNOWN))
+-    {
+-      Update.printError(Serial);
+-    }
+-  }
+-  else if (upload.status == UPLOAD_FILE_WRITE)
+-  {
+-    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize)
+-    {
+-      Update.printError(Serial);
+-    }
+-    else if (otaExpectedSize > 0)
+-    {
+-      int pct = (int)min(99UL, (unsigned long)((upload.totalSize * 100UL) / otaExpectedSize));
+-      if (pct != lastOtaPct)
+-      {
+-        lastOtaPct = pct;
+-        drawOtaProgressScreen("Updating...", pct);
+-      }
+-    }
+-  }
+-  else if (upload.status == UPLOAD_FILE_END)
+-  {
+-    if (Update.end(true))
+-    {
+-      Serial.printf("OTA Update Success: %u bytes\n", upload.totalSize);
+-      drawOtaProgressScreen("Update complete! Rebooting...", 100);
+-    }
+-    else
+-    {
+-      Update.printError(Serial);
+-      otaInProgress = false;
+-      showScreenError("OTA FAILED", "Firmware flash failed!", true, 3000);
+-    }
+-  }
+-  else if (upload.status == UPLOAD_FILE_ABORTED)
+-  {
+-    Update.end();
+-    otaInProgress = false;
+-    Serial.println("OTA Update Aborted");
+-  }
+-}
+-
+-void handleBgUpload()
+-{
+-  static File bgUploadFile;
+-  static bool bgUploadOk = false;
+-
+-  HTTPUpload &upload = otaServer.upload();
+-  if (upload.status == UPLOAD_FILE_START)
+-  {
+-    bgUploadOk = false;
+-    if (LittleFS.begin(true))
+-    {
+-      bgUploadFile = LittleFS.open("/bg.jpg", "w");
+-      if (bgUploadFile)
+-      {
+-        bgUploadOk = true;
+-        Serial.println("[BG] Receiving custom /bg.jpg upload...");
+-      }
+-    }
+-  }
+-  else if (upload.status == UPLOAD_FILE_WRITE)
+-  {
+-    if (bgUploadOk && bgUploadFile)
+-    {
+-      if (bgUploadFile.write(upload.buf, upload.currentSize) != upload.currentSize)
+-      {
+-        bgUploadOk = false;
+-      }
+-    }
+-  }
+-  else if (upload.status == UPLOAD_FILE_END)
+-  {
+-    if (bgUploadFile)
+-    {
+-      bgUploadFile.close();
+-    }
+-    if (!bgUploadOk || upload.totalSize < 512 || upload.totalSize > 65536)
+-    {
+-      LittleFS.remove("/bg.jpg");
+-      Serial.printf("[BG] Upload rejected (size=%u)\n", (unsigned)upload.totalSize);
+-    }
+-    else
+-    {
+-      Serial.printf("[BG] Saved custom /bg.jpg (%u bytes)\n", (unsigned)upload.totalSize);
+-    }
+-  }
+-  else if (upload.status == UPLOAD_FILE_ABORTED)
+-  {
+-    if (bgUploadFile)
+-    {
+-      bgUploadFile.close();
+-    }
+-    LittleFS.remove("/bg.jpg");
+-  }
+-}
+-
+-constexpr uint8_t BL_PWM_CHANNEL = 6;
+-constexpr uint8_t BL_BRIGHT_DAY = 0;
+-constexpr uint8_t BL_BRIGHT_NIGHT = 170;
+-constexpr unsigned long BL_BOOST_MS = 15000UL;
+-constexpr unsigned long BL_FADE_MS = 30000UL;
+-
+-uint8_t currentBacklightLevel = BL_BRIGHT_DAY;
+-bool inDimClockMode = false;
++
++// Returns effective destination UTC offset including optional +1h resort shift
+ long getEffectiveDestOffsetSec()
+ {
+   return destUtcOffsetSec + (gIslandPlusOne ? 3600L : 0L);
+@@ -264,9 +136,6 @@
+ uint32_t gLoopHz = 0;
+ uint32_t gMaxLoopMs = 0;
+ uint32_t gTotalTaps = 0;
+-int16_t gLastTouchX = -1;
+-int16_t gLastTouchY = -1;
+-int16_t gLastTouchZ = 0;
+ 
++// Background idle counter on Core 0 for live CPU load calculation
+ void idleTaskCore0(void *pvParameters)
+ {
+   (void)pvParameters;
+@@ -279,6 +148,7 @@
+   }
+ }
+ 
++// Background idle counter on Core 1 for live CPU load calculation
+ void idleTaskCore1(void *pvParameters)
+ {
+   (void)pvParameters;
+@@ -291,12 +161,14 @@
+   }
+ }
+ 
++// Spawns lowest-priority idle monitor tasks on Core 0 and Core 1
+ void initCpuTelemetry()
+ {
+   xTaskCreatePinnedToCore(idleTaskCore0, "idleMon0", 1024, nullptr, tskIDLE_PRIORITY, nullptr, 0);
+   xTaskCreatePinnedToCore(idleTaskCore1, "idleMon1", 1024, nullptr, tskIDLE_PRIORITY, nullptr, 1);
+ }
+ 
++// Samples dual-core CPU utilization and loop execution rate every 500ms
+ void updateTelemetry()
+ {
+   static unsigned long lastSampleMs = 0;
+@@ -347,9 +219,8 @@
+ uint8_t &gCpuLoad0Pct = gCpu0LoadPct;
+ uint8_t &gCpuLoad1Pct = gCpu1LoadPct;
+-uint32_t &gLoopsPerSec = gLoopHz;
+-uint32_t &gPeakLoopMs = gMaxLoopMs;
+-uint32_t &gTotalTouchTaps = gTotalTaps;
+ 
++// Aggregates local loop counts and peak frame duration into global telemetry
+ void updateCpuAndLoopStats(uint32_t localLoops, uint32_t localPeakMs)
+ {
+   gLoopCount += localLoops;
+@@ -360,29 +231,6 @@
+   updateTelemetry();
+ }
+ 
+-void clearUserNvsNamespace(const String &ns)
+-{
+-  if (ns == "wifi_networks")
+-  {
+-    if (prefs.begin("wifi_networks", false))
+-    {
+-      prefs.clear();
+-      prefs.end();
+-    }
+-    if (prefs.begin("wifi5", false))
+-    {
+-      prefs.clear();
+-      prefs.end();
+-    }
+-    WiFi.disconnect(true, true);
+-    return;
+-  }
+-
+-  if (prefs.begin(ns.c_str(), false))
+-  {
+-    prefs.clear();
+-    prefs.end();
+-  }
+-}
+ // ============================================================================
+-// Custom & GitHub Background Image Storage (Direct LittleFS Stream — 0 KB RAM)
++// Background Image Rendering (Direct LittleFS Stream — 0 KB RAM)
+ // ============================================================================
++
++// TJpgDec callback for pushing decoded blocks directly to the main TFT screen
+ bool tftOutputMainBg(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
+ {
+   if (y >= BG_IMAGE_MAX_H)
+@@ -391,63 +239,12 @@
+   return true;
+ }
+ 
+-char gBgSetting[48] = "builtin";
+-uint8_t *gCustomBgBuf = nullptr;
+-size_t gCustomBgLen = 0;
+-static bool gHasValidFlashBg = false;
+-
++// No-op stub retained for OTA memory-cleanup compatibility
+ void freeCustomBgBuffer()
+ {
+-  if (gCustomBgBuf != nullptr)
+-  {
+-    free(gCustomBgBuf);
+-    gCustomBgBuf = nullptr;
+-  }
+-  gCustomBgLen = 0;
+-}
+-
+-bool loadCustomBgFromFlash()
+-{
+-  freeCustomBgBuffer();
+-  gHasValidFlashBg = false;
+-
+-  if (!LittleFS.begin(true))
+-  {
+-    Serial.println("[BG] LittleFS mount failed");
+-    return false;
+-  }
+-
+-  if (strcmp(gBgSetting, "builtin") == 0 || !LittleFS.exists("/bg.jpg"))
+-  {
+-    return false;
+-  }
+-
+-  File f = LittleFS.open("/bg.jpg", "r");
+-  if (!f)
+-    return false;
+-
+-  size_t sz = f.size();
+-  uint8_t hdr[2] = {0, 0};
+-  size_t n = f.read(hdr, 2);
+-  f.close();
+-
+-  if (sz < 512 || sz > 65536 || n != 2 || hdr[0] != 0xFF || hdr[1] != 0xD8)
+-  {
+-    Serial.printf("[BG] Invalid /bg.jpg (size=%u)\n", (unsigned)sz);
+-    return false;
+-  }
+-
+-  gHasValidFlashBg = true;
+-  Serial.printf("[BG] Verified flash /bg.jpg (%u bytes, 0 RAM used)\n", (unsigned)sz);
+-  return true;
+ }
+ 
++// Decodes and renders the active 320x240 background image to the TFT
+ void drawStaticBackgroundImage()
+ {
+   TJpgDec.setCallback(tftOutputMainBg);
+@@ -464,6 +261,7 @@
+ static TFT_eSprite *gSliceSpritePtr = nullptr;
+ static int16_t gSliceMaxH = 0;
+ 
++// TJpgDec callback for decoding a horizontal background slice into a sprite
+ bool tftOutputBgSlice(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
+ {
+   if (y >= gSliceMaxH || gSliceSpritePtr == nullptr)
+@@ -472,6 +270,7 @@
+   return true;
+ }
+ 
++// Fills a sprite with the exact vertical slice of the background image at screenY
+ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH)
+ {
+   spr.setSwapBytes(true);
+@@ -489,450 +288,10 @@
+   gSliceSpritePtr = nullptr;
+ }
+ 
+-void clearAllUserNvs()
+-{
+-  const char *userNamespaces[] = {
+-      "hol", "geo", "wifi5",
+-      "holiday", "location", "display", "touch", "geocode", "wifi_networks"};
+-  for (const char *ns : userNamespaces)
+-  {
+-    if (prefs.begin(ns, false))
+-    {
+-      prefs.clear();
+-      prefs.end();
+-    }
+-  }
+-  WiFi.disconnect(true, true);
+-}
+-
+-String buildNvsJson()
+-{
+-  ...
+-}
+-
+-volatile bool gScreenCaptureBusy = false;
+-
+-void handleScreenBmp()
+-{
+-  ...
+-}
+-
+ char gClockHex[8] = "#06143a";
+ uint16_t gClockColor565 = TFT_NAVY;
+ bool gClockColorIsBright = false;
+-
+-void setClockColorFromHex(const String &hexIn)
+-{
+-  ...
+-}
+-
+ volatile bool gSettingsUpdatedRedraw = false;
+-volatile bool gVirtualTapPending = false;
+-volatile uint16_t gVirtualTapX = 0;
+-volatile uint16_t gVirtualTapY = 0;
+-
+-bool setupOTA()
+-{
+-  ...
+-}
+-
+-void drawOtaProgressScreen(const char *statusText, int percent)
+-{
+-  ...
+-}
+-
+-bool getTouchPixel(uint16_t &x, uint16_t &y)
+-{
+-  ...
+-}
