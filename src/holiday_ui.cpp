@@ -944,3 +944,269 @@ void openInAppSetup()
   }
 }
 
+#ifdef BOARD_WAVESHARE_43C
+extern void openF1HubScreen();
+extern void openInAppSetup();
+extern void openIssTrackerScreen();
+extern void openPlanetsTrackerScreen();
+extern bool gF1ModeEnabled;
+extern char gWhere[21];
+extern char gHomeWhere[21];
+
+static bool gWsDockVisible = true;
+static unsigned long gWsDockLastTouchMs = 0;
+
+void wakeWaveshareDock()
+{
+  gWsDockVisible = true;
+  gWsDockLastTouchMs = millis();
+}
+
+void drawWaveshareCockpitWidgets(bool isArrived, long diffSecs)
+{
+  (void)isArrived;
+  (void)diffSecs;
+  if (DISP_W < 600 || gF1ModeEnabled) return;
+
+  if (gWsDockVisible && gWsDockLastTouchMs > 0 && (millis() - gWsDockLastTouchMs > 6000UL)) {
+    gWsDockVisible = false;
+  }
+
+  const int16_t rx = 504, rw = 280;
+
+  // Card 1: Destination & Route Overview (purely Holiday)
+  tft.fillRoundRect(rx, 54, rw, 120, 14, 0x0882);
+  tft.drawRoundRect(rx, 54, rw, 120, 14, 0x0555);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(0x07FF, 0x0882);
+  tft.drawString("DESTINATION & ROUTE", rx + 14, 64, 2);
+
+  String destStr = strlen(gWhere) ? String(gWhere) : String("Destination");
+  if (destStr.length() > 18) destStr = destStr.substring(0, 18);
+  tft.setTextColor(TFT_WHITE, 0x0882);
+  tft.drawString(destStr, rx + 14, 88, 4);
+
+  String homeStr = String("From: ") + (strlen(gHomeWhere) ? String(gHomeWhere) : String("Home"));
+  if (homeStr.length() > 28) homeStr = homeStr.substring(0, 28);
+  tft.setTextColor(0x87F0, 0x0882);
+  tft.drawString(homeStr, rx + 14, 124, 2);
+
+  for (int b = 0; b < 8; b++) {
+    int bh = 10 + ((b * 5 + 7) % 16);
+    tft.fillRoundRect(rx + 14 + b * 32, 164 - bh, 22, bh, 3, (b < 4) ? 0xFFE0 : 0x05BF);
+  }
+
+  // Card 2: Mode Switcher Card (Clean toggle between Holiday & Formula 1 modes)
+  tft.fillRoundRect(rx, 186, rw, 118, 14, 0x10A3);
+  tft.drawRoundRect(rx, 186, rw, 118, 14, 0xF800);
+  tft.setTextColor(0xFEA0, 0x10A3);
+  tft.drawString("EXPERIENCE MODE", rx + 14, 196, 2);
+  tft.setTextColor(TFT_WHITE, 0x10A3);
+  tft.drawString("Active: Holiday Countdown", rx + 14, 224, 2);
+  tft.fillRoundRect(rx + 14, 254, rw - 28, 38, 10, 0x9000);
+  tft.drawRoundRect(rx + 14, 254, rw - 28, 38, 10, 0xF800);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, 0x9000);
+  tft.drawString("Switch to Formula 1 Mode", rx + rw / 2, 273, 2);
+
+  if (gWsDockVisible) {
+    const int16_t dx = 60, dw = 680, dy = 414, dh = 56;
+    tft.fillRoundRect(dx, dy, dw, dh, 20, 0x0861);
+    tft.drawRoundRect(dx, dy, dw, dh, 20, 0x07FF);
+
+    const char* labels[5] = { "Holiday", "F1 Mode", "ISS Live", "Sky Radar", "Control" };
+    const uint16_t accents[5] = { 0x07FF, 0xF800, 0x07E0, 0xFEA0, 0xAD55 };
+    for (int i = 0; i < 5; i++) {
+      int16_t bx = dx + 10 + i * 133;
+      int16_t bw = 125;
+      uint16_t bg = (i == 0) ? 0x0228 : 0x18E3;
+      tft.fillRoundRect(bx, dy + 6, bw, dh - 12, 14, bg);
+      tft.drawRoundRect(bx, dy + 6, bw, dh - 12, 14, accents[i]);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TFT_WHITE, bg);
+      tft.drawString(labels[i], bx + bw / 2, dy + dh / 2, 2);
+    }
+  } else {
+    tft.fillRoundRect(310, 466, 180, 6, 3, 0xBDF7);
+  }
+}
+
+bool handleWaveshareDockTouch(uint16_t tx, uint16_t ty)
+{
+  if (DISP_W < 600 || gF1ModeEnabled) return false;
+
+  if (!gWsDockVisible && ty >= 425) {
+    wakeWaveshareDock();
+    return true;
+  }
+
+  // Tapping the Mode Switcher card switches cleanly into Formula 1 mode
+  if (tx >= 504 && tx <= 784 && ty >= 186 && ty <= 304) {
+    wakeWaveshareDock();
+    gF1ModeEnabled = true;
+    Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", true); p.end(); }
+    return true;
+  }
+
+  if (gWsDockVisible && ty >= 410 && tx >= 60 && tx <= 740) {
+    wakeWaveshareDock();
+    int idx = (tx - 70) / 133;
+    if (idx == 1) { gF1ModeEnabled = true; Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", true); p.end(); } return true; }
+    if (idx == 2) { openIssTrackerScreen(); return true; }
+    if (idx == 3) { openPlanetsTrackerScreen(); return true; }
+    if (idx == 4) { openInAppSetup(); return true; }
+    return true;
+  }
+
+  wakeWaveshareDock();
+  return false;
+}
+#endif
+
+#ifdef BOARD_WAVESHARE_43C
+bool gWsTopMenuOpen = false;
+extern uint8_t gMasterVolumePct;
+
+extern void playF1StartingLightsSequence();
+extern void openPlanetsTrackerScreen();
+
+static void drawDockIcon(int idx, int cx, int cy)
+{
+  if (idx == 0) { tft.fillCircle(cx, cy, 9, 0xFFE0); tft.drawCircle(cx, cy, 13, 0xFFE0); }
+  else if (idx == 1) { tft.drawRect(cx - 13, cy - 5, 7, 10, 0x07E0); tft.drawRect(cx + 6, cy - 5, 7, 10, 0x07E0); tft.fillRect(cx - 4, cy - 4, 8, 8, TFT_WHITE); }
+  else if (idx == 2) { tft.fillCircle(cx - 2, cy, 10, 0xFFE0); tft.fillCircle(cx + 4, cy - 3, 8, 0x0842); }
+  else if (idx == 3) { tft.fillCircle(cx, cy + 2, 9, 0x07FF); tft.fillTriangle(cx - 9, cy + 2, cx, cy - 11, cx + 9, cy + 2, 0x07FF); }
+  else if (idx == 4) { tft.fillRect(cx - 11, cy - 8, 11, 7, 0xF800); tft.fillRect(cx, cy - 8, 11, 7, TFT_WHITE); tft.fillRect(cx - 11, cy - 1, 11, 7, TFT_WHITE); tft.fillRect(cx, cy - 1, 11, 7, 0xF800); }
+  else { tft.drawCircle(cx, cy, 8, 0xCE79); tft.drawCircle(cx, cy, 9, 0xCE79); }
+}
+
+void drawWaveshareTopAndBottomChrome()
+{
+  tft.fillRoundRect((DISP_W - 160) / 2, 6, 160, 5, 2, 0xDEDB);
+
+  if (gWsTopMenuOpen)
+  {
+    int mx = 130, my = 16, mw = 540, mh = 320;
+    tft.fillRoundRect(mx, my, mw, mh, 20, 0x0842);
+    tft.drawRoundRect(mx, my, mw, mh, 20, 0x055B);
+    tft.fillRoundRect((DISP_W - 80) / 2, my + mh - 12, 80, 5, 2, 0x9CD3);
+
+    tft.fillRoundRect(mx + 30, my + 18, mw - 60, 40, 20, 0x18E3);
+    int pillW = (mw - 68) / 2;
+    int pillX = gF1ModeEnabled ? (mx + 34 + pillW) : (mx + 34);
+    tft.fillRoundRect(pillX, my + 22, pillW, 32, 16, gF1ModeEnabled ? 0xD000 : 0x055B);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, gF1ModeEnabled ? 0x18E3 : 0x055B);
+    tft.drawString("Holiday", mx + 34 + pillW / 2, my + 38, 4);
+    tft.setTextColor(TFT_WHITE, gF1ModeEnabled ? 0xD000 : 0x18E3);
+    tft.drawString("Formula 1", mx + 34 + pillW + pillW / 2, my + 38, 4);
+
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(0xCE79, 0x0842);
+    int bPct = (int)(((long)currentBacklightLevel * 100L) / 255L);
+    tft.drawString("Brightness  " + String(bPct) + "%", mx + 30, my + 74, 2);
+    tft.fillRoundRect(mx + 30, my + 94, mw - 60, 22, 11, 0x18E3);
+    tft.fillRoundRect(mx + 30, my + 94, max(22, ((mw - 60) * bPct) / 100), 22, 11, 0x07FF);
+
+    tft.drawString(gMasterVolumePct == 0 ? "Volume  Muted" : ("Volume  " + String(gMasterVolumePct) + "%"), mx + 30, my + 130, 2);
+    tft.fillRoundRect(mx + 30, my + 150, mw - 60, 22, 11, 0x18E3);
+    tft.fillRoundRect(mx + 30, my + 150, max(22, ((mw - 60) * (int)gMasterVolumePct) / 100), 22, 11, gMasterVolumePct == 0 ? 0x52AA : 0x07E0);
+
+    int bw = (mw - 80) / 3;
+    const char *bLabels[3] = {"Settings & QR", "Dim Screen", "Lights Game"};
+    for (int i = 0; i < 3; i++)
+    {
+      int bx = mx + 30 + i * (bw + 10);
+      tft.fillRoundRect(bx, my + 194, bw, 76, 14, 0x18E3);
+      tft.drawRoundRect(bx, my + 194, bw, 76, 14, 0x4A69);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TFT_WHITE, 0x18E3);
+      tft.drawString(bLabels[i], bx + bw / 2, my + 232, 2);
+    }
+    return;
+  }
+
+  if (gWsDockVisible && (millis() - gWsDockLastTouchMs > 5500UL)) gWsDockVisible = false;
+  if (!gWsDockVisible)
+  {
+    tft.fillRoundRect((DISP_W - 160) / 2, DISP_H - 12, 160, 5, 2, 0xDEDB);
+    return;
+  }
+
+  int dw = 576, dx = (DISP_W - dw) / 2, dy = DISP_H - 78, dh = 70;
+  tft.fillRoundRect(dx, dy, dw, dh, 20, 0x0842);
+  tft.drawRoundRect(dx, dy, dw, dh, 20, 0x4A69);
+  const char *dLabels[6] = {"Holiday", "ISS", "Sky", "Rain", "Formula 1", "Settings"};
+  for (int i = 0; i < 6; i++)
+  {
+    int ix = dx + 12 + i * 92;
+    bool active = (i == 0 && !gF1ModeEnabled) || (i == 4 && gF1ModeEnabled);
+    if (active) tft.fillRoundRect(ix, dy + 5, 86, 60, 14, 0x18E3);
+    drawDockIcon(i, ix + 43, dy + 26);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(active ? TFT_WHITE : 0xCE79, active ? 0x18E3 : 0x0842);
+    tft.drawString(dLabels[i], ix + 43, dy + 54, 2);
+  }
+}
+
+bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
+{
+  gWsDockLastTouchMs = millis();
+
+  if (gWsTopMenuOpen)
+  {
+    int mx = 130, my = 16, mw = 540, mh = 320;
+    if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh)
+    {
+      if (ty >= my + 18 && ty <= my + 62)
+      {
+        bool wantF1 = (tx >= mx + mw / 2);
+        gF1ModeEnabled = wantF1;
+        Preferences p;
+        if (p.begin("holiday", false)) { p.putBool("f1_mode", wantF1); p.end(); }
+        gWsTopMenuOpen = false;
+      }
+      else if (ty >= my + 86 && ty <= my + 124 && tx >= mx + 30 && tx <= mx + mw - 30)
+      {
+        int pct = constrain(((int)tx - (mx + 30)) * 100 / (mw - 60), 10, 100);
+        currentBacklightLevel = (uint8_t)((pct * 255) / 100);
+        ws43cSetBacklight(true);
+      }
+      else if (ty >= my + 142 && ty <= my + 180 && tx >= mx + 30 && tx <= mx + mw - 30)
+      {
+        int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);
+        gMasterVolumePct = (pct < 8) ? 0 : (uint8_t)constrain(pct, 0, 100);
+      }
+      else if (ty >= my + 190 && ty <= my + 275)
+      {
+        int bw = (mw - 80) / 3;
+        int col = ((int)tx - (mx + 30)) / (bw + 10);
+        gWsTopMenuOpen = false;
+        if (col == 0) openWebPortalScreen();
+        else if (col == 1) { inDimClockMode = true; updateAutoBacklight(true); }
+        else if (col == 2) playF1StartingLightsSequence();
+      }
+      return true;
+    }
+    gWsTopMenuOpen = false;
+    return true;
+  }
+
+  if (ty <= 30 && tx >= 270 && tx <= 530) { gWsTopMenuOpen = true; return true; }
+  if (!gWsDockVisible && ty >= DISP_H - 36) { gWsDockVisible = true; return true; }
+
+  int dw = 576, dx = (DISP_W - dw) / 2, dy = DISP_H - 78;
+  if (gWsDockVisible && ty >= dy && tx >= dx && tx <= dx + dw)
+  {
+    int idx = ((int)tx - (dx + 12)) / 92;
+    if (idx == 0) { gF1ModeEnabled = false; Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", false); p.end(); } }
+    else if (idx == 1) openIssTrackerScreen();
+    else if (idx == 2) openPlanetsTrackerScreen();
+    else if (idx == 3) {}
+    else if (idx == 4) { gF1ModeEnabled = true; Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", true); p.end(); } }
+    else if (idx == 5) openWebPortalScreen();
+    return true;
+  }
+  return false;
+}
+#endif

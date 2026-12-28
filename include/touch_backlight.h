@@ -40,3 +40,7 @@ void wakeFromDimClockMode(bool isArrived);
 
 // Manages automatic backlight fade and transition to dim clock mode
 void updateAutoBacklight(bool isArrived);
+
+#ifdef BOARD_WAVESHARE_43C
+extern uint8_t gMasterVolumePct;
+#endif

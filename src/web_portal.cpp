@@ -164,16 +164,16 @@ static void handleScreenBmp()
   client.setNoDelay(true);
   constexpr uint32_t w = DISP_W, h = DISP_H, rowBytes = w * 3, imageSize = rowBytes * h, fileSize = 54 + imageSize;
   uint32_t negH = (uint32_t)(-(int32_t)h);
-  uint8_t *buf = (uint8_t *)malloc(rowBytes * 16);
+  uint8_t *buf = (uint8_t *)malloc(rowBytes * 32);
   if (!buf) { gScreenCaptureBusy = false; otaServer.send(503, "text/plain", "Busy"); return; }
 
   client.print("HTTP/1.1 200 OK\r\nContent-Type: image/bmp\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + String(fileSize) + "\r\n\r\n");
   uint8_t hdr[54] = {'B','M',(uint8_t)fileSize,(uint8_t)(fileSize>>8),(uint8_t)(fileSize>>16),(uint8_t)(fileSize>>24),0,0,0,0,54,0,0,0,40,0,0,0,(uint8_t)w,(uint8_t)(w>>8),(uint8_t)(w>>16),(uint8_t)(w>>24),(uint8_t)negH,(uint8_t)(negH>>8),(uint8_t)(negH>>16),(uint8_t)(negH>>24),1,0,24,0,0,0,0,0,(uint8_t)imageSize,(uint8_t)(imageSize>>8),(uint8_t)(imageSize>>16),(uint8_t)(imageSize>>24),0x13,0x0B,0,0,0x13,0x0B,0,0,0,0,0,0,0,0,0,0};
   client.write(hdr, sizeof(hdr));
 
-  for (uint16_t y = 0; y < DISP_H && client.connected(); y += 16)
+  for (uint16_t y = 0; y < DISP_H && client.connected(); y += 32)
   {
-    uint16_t rows = min((uint16_t)16, (uint16_t)(DISP_H - y));
+    uint16_t rows = min((uint16_t)32, (uint16_t)(DISP_H - y));
     tft.readRectRGB(0, y, DISP_W, rows, buf);
     for (uint32_t i = 0; i < rows * rowBytes; i += 3) { uint8_t t = buf[i]; buf[i] = buf[i + 2]; buf[i + 2] = t; }
     if (client.write(buf, rows * rowBytes) != rows * rowBytes) break;

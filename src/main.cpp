@@ -397,6 +397,10 @@ static void updateBackgroundFetches(bool isArrived, bool &lastF1ModeState, unsig
 }
 
 // Handles all touchscreen interactions on the primary Holiday and Formula 1 screens
+#ifdef BOARD_WAVESHARE_43C
+#include <stdint.h>
+extern bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty);
+#endif
 static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool isArrived, bool blinkState, time_t rawlocal, time_t nowUtc, time_t &lastRenderedSec)
 {
   if (!freshTap) return;
@@ -459,7 +463,10 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
 
   if (!gF1ModeEnabled && handleWeatherForecastTouch(tx, ty))
   {
-    if (isWeatherPopupOpen) isClockModePillVisible = false; else hideClockModePill();
+  #ifdef BOARD_WAVESHARE_43C
+  if (!isWeatherPopupOpen && handleWaveshareTopAndDockTouch(tx, ty)) return;
+#endif
+  if (isWeatherPopupOpen) isClockModePillVisible = false; else hideClockModePill();
     playBeep(880, 45);
     lastRenderedSec = 0;
     return;
@@ -569,7 +576,10 @@ void loop()
     }
     else if (!isWeatherPopupOpen)
     {
-      drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
+  #ifdef BOARD_WAVESHARE_43C
+    drawWaveshareCockpitWidgets(isArrived, diffSecs);
+#endif
+    drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
     }
     if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
   }

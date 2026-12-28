@@ -422,3 +422,31 @@ bool syncTimeFromHttpHeader()
   }
   return false;
 }
+
+#ifdef BOARD_WAVESHARE_43C
+static void drawWaveshareFlowBoot(int pct, const String &subText)
+{
+  tft.fillScreen(0x0410);
+  for (int i = 0; i < 3; i++)
+  {
+    uint16_t col = (i == 0) ? 0x055B : ((i == 1) ? 0x03B5 : 0x022D);
+    for (int px = 0; px < DISP_W; px += 4)
+    {
+      int py = 285 + i * 24 + (int)(sinf(px * 0.012f + i * 1.1f + pct * 0.08f) * 16.0f);
+      tft.fillCircle(px, py, 2, col);
+    }
+  }
+  tft.drawCircle(DISP_W / 2, 165, 48, 0x07FF);
+  tft.drawCircle(DISP_W / 2, 165, 46, 0x07FF);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, 0x0410);
+  tft.drawString("Holiday & F1", DISP_W / 2, 248, 4);
+  tft.setTextColor(0x867D, 0x0410);
+  tft.drawString(subText, DISP_W / 2, 282, 4);
+
+  int barW = 420, barX = (DISP_W - barW) / 2, barY = 340;
+  tft.fillRoundRect(barX, barY, barW, 12, 6, 0x10A4);
+  int fillW = max(12, (barW * constrain(pct, 0, 100)) / 100);
+  tft.fillRoundRect(barX, barY, fillW, 12, 6, 0x07FF);
+}
+#endif

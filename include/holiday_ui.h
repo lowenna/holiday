@@ -34,4 +34,7 @@ void cycleCountdownClockMode(bool isArrived);
 void openSystemTelemetryScreen();
 void openWebPortalScreen();
 void openInAppSetup();
-
+#ifdef BOARD_WAVESHARE_43C
+void drawWaveshareCockpitWidgets(bool isArrived, long diffSecs);
+bool handleWaveshareDockTouch(uint16_t tx, uint16_t ty);
+#endif

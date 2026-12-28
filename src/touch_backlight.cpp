@@ -32,6 +32,9 @@ volatile uint16_t gVirtualTapY = 0;
 bool inDimClockMode = false;
 uint8_t currentBacklightLevel = 255;
 uint8_t gBacklightMode = 0;
+#ifdef BOARD_WAVESHARE_43C
+uint8_t gMasterVolumePct = 80;
+#endif
 unsigned long lastBacklightBoostMs = 0;
 
 static constexpr uint8_t BL_BRIGHT_DAY   = 255;
