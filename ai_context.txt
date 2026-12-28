@@ -7556,6 +7556,7 @@ void openPlanetsTrackerScreen()
 #include <Arduino.h>
 #include <Preferences.h>
 
+
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
 extern LGFX_Waveshare43C tft;
@@ -7599,7 +7600,8 @@ void initTouchscreen()
 #else
   pinMode(AZTOUCH_TOUCH_CS, OUTPUT);
   digitalWrite(AZTOUCH_TOUCH_CS, HIGH);
-  touch.begin();
+  SPI.begin(18, 19, 23, 5);
+  touch.begin(SPI);
   touch.setRotation(1);
 #endif
 }
@@ -7609,10 +7611,10 @@ void initTouchscreen()
  */
 void notifyStartupCalibrationQueued()
 {
-  tft.fillRoundRect(20, 198, DISP_W - 40, 28, 8, 0x0386);
+  tft.fillRoundRect(20, 198, 320 - 40, 28, 8, 0x0386);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_WHITE, 0x0386);
-  tft.drawString("Touch calibration queued...", DISP_W / 2, 212, 2);
+  tft.drawString("Touch calibration queued...", 320 / 2, 212, 2);
 }
 
 /**
@@ -7653,22 +7655,28 @@ bool getTouchPixel(uint16_t &px, uint16_t &py)
   gLastTouchZ = p.z;
 
   long mx = 0, my = 0;
-  if (gHasCornerCal)
+  if (gHasCornerCal && abs(gCalTRX - gCalTLX) > 400 && abs(gCalBLY - gCalTLY) > 400)
   {
-    float fx = (float)(p.x - gCalTLX) / (float)max(1, (int)(gCalTRX - gCalTLX));
-    float fy = (float)(p.y - gCalTLY) / (float)max(1, (int)(gCalBLY - gCalTLY));
-    mx = lroundf(20.0f + fx * (float)(DISP_W - 40));
-    my = lroundf(20.0f + fy * (float)(DISP_H - 40));
+    float topX = (float)(p.x - gCalTLX) / (float)(gCalTRX - gCalTLX);
+    float botX = (float)(p.x - gCalBLX) / (float)(gCalBRX - gCalBLX);
+    float fx = 0.5f * (topX + botX);
+
+    float leftY = (float)(p.y - gCalTLY) / (float)(gCalBLY - gCalTLY);
+    float rightY = (float)(p.y - gCalTRY) / (float)(gCalBRY - gCalTRY);
+    float fy = 0.5f * (leftY + rightY);
+
+    mx = lroundf(20.0f + fx * (float)(320 - 40));
+    my = lroundf(20.0f + fy * (float)(240 - 40));
   }
   else
   {
-    mx = map(p.x, gTouchMinX, gTouchMaxX, 0, DISP_W - 1);
-    my = map(p.y, gTouchMinY, gTouchMaxY, 0, DISP_H - 1);
+    mx = map(p.x, gTouchMinX, gTouchMaxX, 0, 320 - 1);
+    my = map(p.y, gTouchMinY, gTouchMaxY, 0, 240 - 1);
   }
   if (mx < 0) mx = 0;
-  if (mx >= DISP_W) mx = DISP_W - 1;
+  if (mx >= 320) mx = 320 - 1;
   if (my < 0) my = 0;
-  if (my >= DISP_H) my = DISP_H - 1;
+  if (my >= 240) my = 240 - 1;
   px = (uint16_t)mx;
   py = (uint16_t)my;
   lastBacklightBoostMs = millis();
@@ -7684,8 +7692,8 @@ void runTouchCalibration()
 #ifdef BOARD_WAVESHARE_43C
   return;
 #else
-  const int16_t cx[4] = {20, DISP_W - 20, DISP_W - 20, 20};
-  const int16_t cy[4] = {20, 20, DISP_H - 20, DISP_H - 20};
+  const int16_t cx[4] = {20, 320 - 20, 320 - 20, 20};
+  const int16_t cy[4] = {20, 20, 240 - 20, 240 - 20};
   int16_t rx[4] = {0}, ry[4] = {0};
 
   for (int i = 0; i < 4; i++)
@@ -7693,9 +7701,9 @@ void runTouchCalibration()
     tft.fillScreen(TFT_BLACK);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TFT_CYAN, TFT_BLACK);
-    tft.drawString("TOUCH CALIBRATION", DISP_W / 2, DISP_H / 2 - 14, 4);
+    tft.drawString("TOUCH CALIBRATION", 320 / 2, 240 / 2 - 14, 4);
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawString("Tap the yellow crosshair", DISP_W / 2, DISP_H / 2 + 16, 2);
+    tft.drawString("Tap the yellow crosshair", 320 / 2, 240 / 2 + 16, 2);
     tft.drawCircle(cx[i], cy[i], 12, TFT_YELLOW);
     tft.drawLine(cx[i] - 16, cy[i], cx[i] + 16, cy[i], TFT_RED);
     tft.drawLine(cx[i], cy[i] - 16, cx[i], cy[i] + 16, TFT_RED);
@@ -7741,7 +7749,7 @@ void runTouchCalibration()
   tft.fillScreen(TFT_BLACK);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_GREEN, TFT_BLACK);
-  tft.drawString("Calibration Saved!", DISP_W / 2, DISP_H / 2, 4);
+  tft.drawString("Calibration Saved!", 320 / 2, 240 / 2, 4);
   delay(600);
 #endif
 }
@@ -10023,7 +10031,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.28.1621"
+#define FW_VERSION "2026.12.28.1634"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
