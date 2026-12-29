@@ -253,14 +253,14 @@ static void performCloudOTA(const String &binUrl)
   }
 
   int totalLen = http.getSize();
-  if (totalLen <= 0 || !Update.begin((size_t)totalLen))
+  size_t bSz = (totalLen > 0) ? (size_t)totalLen : UPDATE_SIZE_UNKNOWN; if (!Update.begin(bSz))
   {
     http.end();
     otaInProgress = false;
     otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
-    showScreenError("UPDATE ERROR", totalLen <= 0 ? "Invalid firmware size." : "Not enough flash space.", true, 3000);
+    showScreenError("UPDATE ERROR", "Not enough flash space.", true, 3000);
     return;
   }
 
@@ -270,7 +270,7 @@ static void performCloudOTA(const String &binUrl)
   int lastPct = -1;
   unsigned long lastDataMs = millis();
 
-  while (http.connected() && written < (size_t)totalLen)
+  while ((http.connected() || stream->available() > 0) && (totalLen <= 0 || written < (size_t)totalLen))
   {
     size_t avail = stream->available();
     if (avail > 0)
@@ -288,7 +288,7 @@ static void performCloudOTA(const String &binUrl)
         written += c;
         lastDataMs = millis();
 
-        int pct = (int)((written * 100UL) / (size_t)totalLen);
+        int pct = (totalLen > 0) ? (int)((written * 100UL) / (size_t)totalLen) : (int)min(99UL, (unsigned long)((written * 100UL) / 1450000UL));
         if (pct != lastPct)
         {
           lastPct = pct;
@@ -306,7 +306,7 @@ static void performCloudOTA(const String &binUrl)
 
   http.end();
 
-  if (written == (size_t)totalLen && Update.end(true))
+  if (((totalLen > 0) ? (written == (size_t)totalLen) : (written > 100000)) && Update.end(true))
   {
     drawOtaProgressScreen("Complete! Rebooting...", 100);
     delay(1200);
@@ -316,6 +316,7 @@ static void performCloudOTA(const String &binUrl)
   {
     Update.abort();
     otaInProgress = false;
+    otaServer.begin();
     otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
