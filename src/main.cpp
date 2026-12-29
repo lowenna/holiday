@@ -147,11 +147,13 @@ static void initDisplayHardware()
   tft.fillScreen(TFT_BLACK);
   tft.setSwapBytes(true);
 
+#ifndef BOARD_WAVESHARE_43C
   tft.startWrite();
   tft.writecommand(0xB1); tft.writedata(0x00); tft.writedata(0x1B);
   tft.writecommand(0xC5); tft.writedata(0x31); tft.writedata(0x3C);
   tft.writecommand(0xC7); tft.writedata(0xC0);
   tft.endWrite();
+#endif
 }
 
 // Connects to saved Wi-Fi networks or launches the captive setup portal
@@ -483,12 +485,18 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     return;
   }
 
+#ifdef BOARD_WAVESHARE_43C
+  if (!isWeatherPopupOpen && handleWaveshareTopAndDockTouch(tx, ty))
+  {
+    renderActiveHomeScreen(isArrived);
+    lastRenderedSec = 0;
+    return;
+  }
+#endif
+
   if (!gF1ModeEnabled && handleWeatherForecastTouch(tx, ty))
   {
-  #ifdef BOARD_WAVESHARE_43C
-  if (!isWeatherPopupOpen && handleWaveshareTopAndDockTouch(tx, ty)) return;
-#endif
-  if (isWeatherPopupOpen) isClockModePillVisible = false; else hideClockModePill();
+    if (isWeatherPopupOpen) isClockModePillVisible = false; else hideClockModePill();
     playBeep(880, 45);
     lastRenderedSec = 0;
     return;
@@ -604,6 +612,13 @@ void loop()
     drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
     }
     if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
+#ifdef BOARD_WAVESHARE_43C
+    if (!inDimClockMode && !isWeatherPopupOpen)
+    {
+      extern void drawWaveshareTopAndBottomChrome();
+      drawWaveshareTopAndBottomChrome();
+    }
+#endif
   }
 
   uint32_t elapsedMs = millis() - loopStartMs;

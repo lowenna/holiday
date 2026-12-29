@@ -270,7 +270,7 @@ static void handleSysInfo()
   uint32_t fsUse = (fsTot > 0) ? (uint32_t)LittleFS.usedBytes() : 0;
   prefs.begin("holiday", true); size_t nvsFree = prefs.freeEntries(); prefs.end();
 
-  int briPct = (int)roundf(((255.0f - currentBacklightLevel) / 255.0f) * 100.0f);
+  int briPct = (int)roundf((currentBacklightLevel / 255.0f) * 100.0f);
   String scrMode = inDimClockMode ? "Dim Clock Only" : ("Active (" + String(briPct) + "%)");
   const esp_partition_t *part = esp_ota_get_running_partition();
 

@@ -1,4 +1,5 @@
 #include "ota_updater.h"
+#include "display_config.h"
 #include "touch_backlight.h"
 #include "ui_widgets.h"
 #include "fw_version.h"
@@ -67,10 +68,16 @@ static String extractJsonString(const String &json, const String &key)
 void drawOtaProgressScreen(const char *statusText, int percent)
 {
   static String lastStatus = "";
-  const int16_t barW = 264;
-  const int16_t barH = 22;
-  const int16_t barX = (320 - barW) / 2;
-  const int16_t barY = 96;
+  const bool big = (DISP_W >= 600);
+  const int16_t cx = DISP_W / 2;
+  const int16_t cardW = big ? 560 : 300;
+  const int16_t cardX = (DISP_W - cardW) / 2;
+  const int16_t cardY = big ? 76 : 40;
+  const int16_t cardH = big ? 280 : 146;
+  const int16_t barW = big ? 480 : 264;
+  const int16_t barH = big ? 32 : 22;
+  const int16_t barX = (DISP_W - barW) / 2;
+  const int16_t barY = big ? 190 : 96;
 
   if (!otaInProgress)
   {
@@ -78,17 +85,17 @@ void drawOtaProgressScreen(const char *statusText, int percent)
     lastStatus = "";
     drawModernHeader("Firmware Update");
 
-    tft.fillRoundRect(10, 40, 300, 146, 8, UI_CARD);
-    tft.drawRoundRect(10, 40, 300, 146, 8, UI_ACCENT_DK);
+    tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, UI_CARD);
+    tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, UI_ACCENT_DK);
 
     tft.fillRoundRect(barX, barY, barW, barH, 6, UI_CARD_ALT);
     tft.drawRoundRect(barX, barY, barW, barH, 6, UI_BORDER);
 
-    tft.drawFastHLine(10, 194, 300, UI_BORDER);
+    tft.drawFastHLine(cardX, DISP_H - (big ? 86 : 46), cardW, UI_BORDER);
     tft.setFreeFont(nullptr);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(UI_TEXT_MUTED, UI_BG);
-    tft.drawString("Do not power off device", 160, 214, 2);
+    tft.drawString("Do not power off device", cx, DISP_H - (big ? 46 : 26), big ? 4 : 2);
   }
 
   tft.setFreeFont(nullptr);
@@ -98,9 +105,9 @@ void drawOtaProgressScreen(const char *statusText, int percent)
   if (curStatus != lastStatus)
   {
     lastStatus = curStatus;
-    tft.setTextPadding(280);
+    tft.setTextPadding(cardW - 20);
     tft.setTextColor(UI_ACCENT, UI_CARD);
-    tft.drawString(curStatus, 160, 66, 2);
+    tft.drawString(curStatus, cx, big ? 130 : 66, big ? 4 : 2);
     tft.setTextPadding(0);
   }
 
@@ -112,9 +119,9 @@ void drawOtaProgressScreen(const char *statusText, int percent)
   }
 
   String pctStr = String(clampedPct) + "%";
-  tft.setTextPadding(120);
+  tft.setTextPadding(140);
   tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString(pctStr, 160, 148, 4);
+  tft.drawString(pctStr, cx, big ? 286 : 148, 4);
   tft.setTextPadding(0);
   tft.setTextDatum(TL_DATUM);
 }

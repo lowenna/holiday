@@ -195,7 +195,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           </div>
         </div>
 
-        <label class="field" style="margin-top:12px;">Screen Preview (320&times;240)</label>
+        <label class="field" style="margin-top:12px;" id="previewSizeLabel">Screen Preview (320&times;240)</label>
         <div class="preview-wrap">
           <canvas id="bgPreviewCanvas" width="320" height="240"></canvas>
           <div class="hud-top">
@@ -349,33 +349,37 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     }
 
     function renderImageToCanvas320x240(img, labelPrefix, keepForUpload) {
-      const canvas = document.getElementById('bgPreviewCanvas');
-      const ctx = canvas.getContext('2d');
-      const targetW = 320, targetH = 240;
+      const previewCanvas = document.getElementById('bgPreviewCanvas');
+      const pCtx = previewCanvas.getContext('2d');
       const srcW = img.naturalWidth || img.width;
       const srcH = img.naturalHeight || img.height;
 
-      const scale = Math.max(targetW / srcW, targetH / srcH);
-      const drawW = srcW * scale;
-      const drawH = srcH * scale;
-      const offsetX = (targetW - drawW) / 2;
-      const offsetY = (targetH - drawH) / 2;
+      const pScale = Math.max(320 / srcW, 240 / srcH);
+      pCtx.clearRect(0, 0, 320, 240);
+      pCtx.drawImage(img, (320 - srcW * pScale) / 2, (240 - srcH * pScale) / 2, srcW * pScale, srcH * pScale);
 
-      ctx.clearRect(0, 0, targetW, targetH);
-      ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+      const outW = DISP_W || 320, outH = DISP_H || 240;
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = outW;
+      outCanvas.height = outH;
+      const oCtx = outCanvas.getContext('2d');
+      const oScale = Math.max(outW / srcW, outH / srcH);
+      oCtx.drawImage(img, (outW - srcW * oScale) / 2, (outH - srcH * oScale) / 2, srcW * oScale, srcH * oScale);
 
-      canvas.toBlob(function(blob) {
+      outCanvas.toBlob(function(blob) {
         if (!blob) return;
         customJpegBlob = keepForUpload ? blob : null;
         if (customDownloadUrl) URL.revokeObjectURL(customDownloadUrl);
         customDownloadUrl = URL.createObjectURL(blob);
 
         const kb = (blob.size / 1024).toFixed(1);
-        document.getElementById('bgSizeInfo').textContent = labelPrefix + ' (' + kb + ' KB)';
+        document.getElementById('bgSizeInfo').textContent = labelPrefix + ' ' + outW + 'x' + outH + ' (' + kb + ' KB)';
         const dl = document.getElementById('downloadJpgLink');
         dl.href = customDownloadUrl;
+        dl.download = 'background_' + outW + 'x' + outH + '.jpg';
+        dl.textContent = 'Download ' + outW + '\u00d7' + outH + ' .jpg';
         dl.style.display = 'inline';
-      }, 'image/jpeg', 0.82);
+      }, 'image/jpeg', 0.85);
     }
 
     function loadUrlIntoPreview(url, labelPrefix, keepForUpload) {
@@ -733,7 +737,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       fetch('/sysinfo')
         .then(function(r) { return r.json(); })
         .then(function(d) {
-          CURRENT_VER = d.fw || ""; if (d.board) CURRENT_BOARD = d.board; if (d.dispW && d.dispH) { DISP_W = d.dispW; DISP_H = d.dispH; const sb = document.getElementById("liveScreenBox"); if (sb) sb.style.aspectRatio = DISP_W + "/" + DISP_H; }
+          CURRENT_VER = d.fw || ""; if (d.board) CURRENT_BOARD = d.board; if (d.dispW && d.dispH) { DISP_W = d.dispW; DISP_H = d.dispH; const sb = document.getElementById("liveScreenBox"); if (sb) sb.style.aspectRatio = DISP_W + "/" + DISP_H; const pl = document.getElementById("previewSizeLabel"); if (pl) pl.innerHTML = "Screen Preview (" + DISP_W + "&times;" + DISP_H + " target)"; }
           document.getElementById('devHost').textContent = d.hostname || "";
           document.getElementById('devVer').textContent = "v" + CURRENT_VER;
 
@@ -797,6 +801,10 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             makeSpark(hist.heap, heapMin, heapMax, '#4dd0e1') + '</div>' +
             '<div class="info-row"><span class="info-k">Largest Free Block</span><span class="info-v">' + fmtBytes(d.heapMaxAlloc) + '</span></div>' +
             '<div class="info-row"><span class="info-k">Min Free Ever</span><span class="info-v">' + fmtBytes(d.heapMinFree) + '</span></div>' +
+            (d.psramTotal > 0 ? (
+              '<div class="info-row"><span class="info-k">OPI PSRAM Used</span><span class="info-v">' + fmtBytes(d.psramTotal - d.psramFree) + ' / ' + fmtBytes(d.psramTotal) + ' (' + Math.round(((d.psramTotal - d.psramFree) / d.psramTotal) * 100) + '%)</span></div>' +
+              '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + Math.round(((d.psramTotal - d.psramFree) / d.psramTotal) * 100) + '%;background:#69f0ae;"></div></div>'
+            ) : '') +
 
             '<h3>Silicon, Flash &amp; Partitions</h3>' +
             '<div class="info-row"><span class="info-k">Firmware (OTA Slot)</span><span class="info-v">' + fmtBytes(skUsed) + ' / ' + fmtBytes(skTotal) + ' (' + skPct + '%)</span></div>' +
