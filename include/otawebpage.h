@@ -228,9 +228,12 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           <div class="hud-clock">42.14:28:09</div>
         </div>
 
-        <div class="preview-meta">
+        <div class="preview-meta" style="flex-wrap:wrap;gap:6px;">
           <span id="bgSizeInfo">Built-in Maldives JPEG</span>
-          <a id="downloadJpgLink" href="#" download="background_320x240.jpg" style="display:none;">Download 320&times;240 .jpg</a>
+          <span id="dlLinksWrap" style="display:none;gap:10px;">
+            <a id="dl320Link" href="#" download="preset_320x240.jpg">320&times;240 .jpg</a>
+            <a id="dl800Link" href="#" download="preset_800x480.jpg">800&times;480 .jpg</a>
+          </span>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;background:#2c2c2e;padding:8px 10px;border-radius:8px;">
           <span style="font-size:13px;color:#eee;">Countdown Color</span>
@@ -313,8 +316,13 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     let autoScreenTimer = null;
     let screenLoading = false;
     let customJpegBlob = null;
-    let customDownloadUrl = null;
+    let customUrl320 = null;
+    let customUrl800 = null;
     let manifestBgItems = [];
+    function presetFileForBoard(id) {
+      const clean = String(id || '').replace(/(_320x240|_800x480)?\.jpg$/i, '');
+      return clean + '_' + (DISP_W || 320) + 'x' + (DISP_H || 240) + '.jpg';
+    }
     const hist = { cpu0: [], cpu1: [], heap: [], rssi: [] };
 
     (function initPreviewHud() {
@@ -333,7 +341,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       const canvas = document.getElementById('bgPreviewCanvas');
       const ctx = canvas.getContext('2d');
       customJpegBlob = null;
-      document.getElementById('downloadJpgLink').style.display = 'none';
+      document.getElementById('dlLinksWrap').style.display = 'none';
       document.getElementById('bgSizeInfo').textContent = 'Built-in Maldives JPEG';
 
       const img = new Image();
@@ -348,38 +356,47 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       img.src = '/bg.jpg?builtin=1&t=' + Date.now();
     }
 
+    function encodeCoverJpeg(img, w, h, q) {
+      return new Promise(function(resolve) {
+        const srcW = img.naturalWidth || img.width;
+        const srcH = img.naturalHeight || img.height;
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        const sc = Math.max(w / srcW, h / srcH);
+        ctx.drawImage(img, (w - srcW * sc) / 2, (h - srcH * sc) / 2, srcW * sc, srcH * sc);
+        c.toBlob(resolve, 'image/jpeg', q);
+      });
+    }
+
     function renderImageToCanvas320x240(img, labelPrefix, keepForUpload) {
       const previewCanvas = document.getElementById('bgPreviewCanvas');
       const pCtx = previewCanvas.getContext('2d');
       const srcW = img.naturalWidth || img.width;
       const srcH = img.naturalHeight || img.height;
-
       const pScale = Math.max(320 / srcW, 240 / srcH);
       pCtx.clearRect(0, 0, 320, 240);
       pCtx.drawImage(img, (320 - srcW * pScale) / 2, (240 - srcH * pScale) / 2, srcW * pScale, srcH * pScale);
 
-      const outW = DISP_W || 320, outH = DISP_H || 240;
-      const outCanvas = document.createElement('canvas');
-      outCanvas.width = outW;
-      outCanvas.height = outH;
-      const oCtx = outCanvas.getContext('2d');
-      const oScale = Math.max(outW / srcW, outH / srcH);
-      oCtx.drawImage(img, (outW - srcW * oScale) / 2, (outH - srcH * oScale) / 2, srcW * oScale, srcH * oScale);
-
-      outCanvas.toBlob(function(blob) {
-        if (!blob) return;
-        customJpegBlob = keepForUpload ? blob : null;
-        if (customDownloadUrl) URL.revokeObjectURL(customDownloadUrl);
-        customDownloadUrl = URL.createObjectURL(blob);
-
-        const kb = (blob.size / 1024).toFixed(1);
-        document.getElementById('bgSizeInfo').textContent = labelPrefix + ' ' + outW + 'x' + outH + ' (' + kb + ' KB)';
-        const dl = document.getElementById('downloadJpgLink');
-        dl.href = customDownloadUrl;
-        dl.download = 'background_' + outW + 'x' + outH + '.jpg';
-        dl.textContent = 'Download ' + outW + '\u00d7' + outH + ' .jpg';
-        dl.style.display = 'inline';
-      }, 'image/jpeg', 0.85);
+      Promise.all([
+        encodeCoverJpeg(img, 320, 240, 0.85),
+        encodeCoverJpeg(img, 800, 480, 0.86)
+      ]).then(function(blobs) {
+        const b320 = blobs[0], b800 = blobs[1];
+        if (!b320 || !b800) return;
+        const isBig = (DISP_W >= 600);
+        const activeBlob = isBig ? b800 : b320;
+        customJpegBlob = keepForUpload ? activeBlob : null;
+        if (customUrl320) URL.revokeObjectURL(customUrl320);
+        if (customUrl800) URL.revokeObjectURL(customUrl800);
+        customUrl320 = URL.createObjectURL(b320);
+        customUrl800 = URL.createObjectURL(b800);
+        const kb = (activeBlob.size / 1024).toFixed(1);
+        document.getElementById('bgSizeInfo').textContent = (isBig ? '800x480' : '320x240') + ' (' + kb + ' KB)';
+        document.getElementById('dl320Link').href = customUrl320;
+        document.getElementById('dl800Link').href = customUrl800;
+        document.getElementById('dlLinksWrap').style.display = 'inline-flex';
+      });
     }
 
     function loadUrlIntoPreview(url, labelPrefix, keepForUpload) {
@@ -455,8 +472,9 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       const customBox = document.getElementById('customBgBox');
       if (val === 'custom') {
         customBox.style.display = 'block';
-        if (!isInitialLoad && customJpegBlob && customDownloadUrl) {
-          loadUrlIntoPreview(customDownloadUrl, 'Custom 320x240 JPEG', true);
+        const activeUrl = (DISP_W >= 600) ? customUrl800 : customUrl320;
+        if (!isInitialLoad && customJpegBlob && activeUrl) {
+          loadUrlIntoPreview(activeUrl, 'Custom JPEG', true);
         } else {
           const infoEl = document.getElementById('bgSizeInfo');
           infoEl.textContent = isInitialLoad ? 'Loading saved custom photo...' : 'Checking saved custom photo...';
@@ -476,7 +494,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         } else if (isInitialLoad) {
           loadUrlIntoPreview('/bg.jpg?t=' + Date.now(), 'Saved Preset JPEG', false);
         } else {
-          loadUrlIntoPreview(BG_REPO_BASE + '/' + val, 'GitHub preset', true);
+          loadUrlIntoPreview(BG_REPO_BASE + '/' + presetFileForBoard(val), 'GitHub preset', true);
         }
       }
     }
@@ -500,9 +518,11 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           if (!data || !Array.isArray(data.backgrounds)) return;
           manifestBgItems = [];
           data.backgrounds.forEach(function(item) {
-            if (!item.file || !item.name) return;
-            if (manifestBgItems.some(function(x) { return x.file === item.file; })) return;
-            manifestBgItems.push({ file: item.file, name: item.name });
+            const rawId = item.id || item.file;
+            if (!rawId || !item.name) return;
+            const id = String(rawId).replace(/(_320x240|_800x480)?\.jpg$/i, '');
+            if (manifestBgItems.some(function(x) { return x.file === id; })) return;
+            manifestBgItems.push({ file: id, name: item.name });
           });
         })
         .catch(function() {})

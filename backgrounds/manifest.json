@@ -1,5 +1,5 @@
 {
   "backgrounds": [
-    { "name": "City Break", "file": "city.jpg" }
+    { "id": "city", "name": "City Break" }
   ]
 }

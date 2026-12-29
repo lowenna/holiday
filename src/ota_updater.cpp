@@ -224,7 +224,6 @@ static void performCloudOTA(const String &binUrl)
   // then release it right before Update.begin() so Updater::begin() is guaranteed a 4KB block.
   Serial.printf("[OTA] Cloud OTA heap=%u, maxAlloc=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 
-  void *dramGuard = heap_caps_malloc(5120, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
   WiFiClientSecure client;
   client.setInsecure();
 
@@ -257,7 +256,6 @@ static void performCloudOTA(const String &binUrl)
 
   int totalLen = http.getSize();
   Serial.printf("[OTA] totalLen=%d, freeSketch=%u, freeHeap=%u, maxAlloc=%u\n", totalLen, ESP.getFreeSketchSpace(), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-  if (dramGuard) { free(dramGuard); dramGuard = nullptr; }
   size_t bSz = (totalLen > 0) ? (size_t)totalLen : UPDATE_SIZE_UNKNOWN; if (!Update.begin(bSz))
   {
     http.end();
@@ -266,6 +264,15 @@ static void performCloudOTA(const String &binUrl)
     loadCustomBgFromFlash();
     initSprites();
     showScreenError("UPDATE ERROR", ("OTA err " + String(Update.getError()) + " sz=" + String(totalLen) + " max=" + String(ESP.getMaxAllocHeap())).c_str(), true, 3000);
+    return;
+  }
+
+  uint8_t *buf = (uint8_t *)malloc(512);
+  if (!buf)
+  {
+    Update.abort();
+    http.end();
+    showScreenError("UPDATE ERROR", "Out of stream buffer RAM.", true, 3000);
     return;
   }
 
@@ -337,7 +344,6 @@ void checkAndPromptFirmwareUpdate()
 
   Serial.printf("[OTA] Current version: %s. Checking for updates...\n", FW_VERSION);
 
-  void *dramGuard = heap_caps_malloc(5120, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
   WiFiClientSecure client;
   client.setInsecure();
 
@@ -449,7 +455,6 @@ String fetchRemoteVersionJson()
   if (WiFi.status() != WL_CONNECTED)
     return "";
 
-  void *dramGuard = heap_caps_malloc(5120, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
   WiFiClientSecure client;
   client.setInsecure();
 
