@@ -136,7 +136,7 @@ void initSprites()
 
   countdownFgSprite.deleteSprite();
   countdownFgSprite.setColorDepth(16);
-  countdownFgSprite.createSprite(SCREEN_W, 32);
+  countdownFgSprite.createSprite(SCREEN_W, (DISP_W >= 600) ? 72 : 32);
   countdownFgSprite.setSwapBytes(true);
 }
 
@@ -309,7 +309,7 @@ void drawWhere(bool isArrived)
   {
     countdownFgSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    countdownFgSprite.createSprite(SCREEN_W, 32);
+    countdownFgSprite.createSprite(SCREEN_W, (DISP_W >= 600) ? 72 : 32);
   }
 
   if (countdownFgSprite.width() == SCREEN_W && countdownFgSprite.height() >= halfH)
@@ -363,7 +363,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   {
     countdownFgSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    if (countdownFgSprite.createSprite(SCREEN_W, 32) == nullptr) return;
+    if (countdownFgSprite.createSprite(SCREEN_W, halfH) == nullptr) return;
   }
 
   int activeMode = (isArrived && countdownClockMode == 0) ? 1 : countdownClockMode;
@@ -1086,46 +1086,29 @@ void drawWaveshareTopAndBottomChrome()
 
   if (gWsTopMenuOpen)
   {
-    int mx = 130, my = 16, mw = 540, mh = 320;
+    int mx = 150, my = 18, mw = 500, mh = 248;
     tft.fillRoundRect(mx, my, mw, mh, 20, 0x0842);
     tft.drawRoundRect(mx, my, mw, mh, 20, 0x055B);
     tft.fillRoundRect((DISP_W - 80) / 2, my + mh - 12, 80, 5, 2, 0x9CD3);
-
-    tft.fillRoundRect(mx + 30, my + 18, mw - 60, 40, 20, 0x18E3);
-    int pillW = (mw - 68) / 2;
-    int pillX = gF1ModeEnabled ? (mx + 34 + pillW) : (mx + 34);
-    tft.fillRoundRect(pillX, my + 22, pillW, 32, 16, gF1ModeEnabled ? 0xD000 : 0x055B);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_WHITE, gF1ModeEnabled ? 0x18E3 : 0x055B);
-    tft.drawString("Holiday", mx + 34 + pillW / 2, my + 38, 4);
-    tft.setTextColor(TFT_WHITE, gF1ModeEnabled ? 0xD000 : 0x18E3);
-    tft.drawString("Formula 1", mx + 34 + pillW + pillW / 2, my + 38, 4);
-
-    tft.setTextDatum(TL_DATUM);
-    tft.setTextColor(0xCE79, 0x0842);
+    tft.setTextDatum(TL_DATUM); tft.setTextColor(0xCE79, 0x0842);
     int bPct = (int)(((long)currentBacklightLevel * 100L) / 255L);
-    tft.drawString("Brightness  " + String(bPct) + "%", mx + 30, my + 74, 2);
-    tft.fillRoundRect(mx + 30, my + 94, mw - 60, 22, 11, 0x18E3);
-    tft.fillRoundRect(mx + 30, my + 94, max(22, ((mw - 60) * bPct) / 100), 22, 11, 0x07FF);
-
-    tft.drawString(gMasterVolumePct == 0 ? "Volume  Muted" : ("Volume  " + String(gMasterVolumePct) + "%"), mx + 30, my + 130, 2);
-    tft.fillRoundRect(mx + 30, my + 150, mw - 60, 22, 11, 0x18E3);
-    tft.fillRoundRect(mx + 30, my + 150, max(22, ((mw - 60) * (int)gMasterVolumePct) / 100), 22, 11, gMasterVolumePct == 0 ? 0x52AA : 0x07E0);
-
-    int bw = (mw - 80) / 3;
-    const char *bLabels[3] = {"Settings & QR", "Dim Screen", "Lights Game"};
-    for (int i = 0; i < 3; i++)
-    {
-      int bx = mx + 30 + i * (bw + 10);
-      tft.fillRoundRect(bx, my + 194, bw, 76, 14, 0x18E3);
-      tft.drawRoundRect(bx, my + 194, bw, 76, 14, 0x4A69);
-      tft.setTextDatum(MC_DATUM);
-      tft.setTextColor(TFT_WHITE, 0x18E3);
-      tft.drawString(bLabels[i], bx + bw / 2, my + 232, 2);
+    tft.drawString("Brightness  " + String(bPct) + "%", mx + 30, my + 20, 2);
+    tft.fillRoundRect(mx + 30, my + 40, mw - 60, 22, 11, 0x18E3);
+    tft.fillRoundRect(mx + 30, my + 40, max(22, ((mw - 60) * bPct) / 100), 22, 11, 0x07FF);
+    tft.drawString(gMasterVolumePct == 0 ? "Volume  Muted" : ("Volume  " + String(gMasterVolumePct) + "%"), mx + 30, my + 76, 2);
+    tft.fillRoundRect(mx + 30, my + 96, mw - 60, 22, 11, 0x18E3);
+    tft.fillRoundRect(mx + 30, my + 96, max(22, ((mw - 60) * (int)gMasterVolumePct) / 100), 22, 11, gMasterVolumePct == 0 ? 0x52AA : 0x07E0);
+    int bw = (mw - 76) / 2;
+    const char *bLabels[2] = {"Settings & QR", "Dim Screen"};
+    for (int i = 0; i < 2; i++) {
+      int bx = mx + 30 + i * (bw + 16);
+      tft.fillRoundRect(bx, my + 140, bw, 76, 14, 0x18E3);
+      tft.drawRoundRect(bx, my + 140, bw, 76, 14, 0x4A69);
+      tft.setTextDatum(MC_DATUM); tft.setTextColor(TFT_WHITE, 0x18E3);
+      tft.drawString(bLabels[i], bx + bw / 2, my + 178, 4);
     }
     return;
   }
-
   if (gWsDockVisible && (millis() - gWsDockLastTouchMs > 5500UL)) gWsDockVisible = false;
   if (!gWsDockVisible)
   {
@@ -1152,57 +1135,33 @@ void drawWaveshareTopAndBottomChrome()
 bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
 {
   gWsDockLastTouchMs = millis();
-
-  if (gWsTopMenuOpen)
-  {
-    int mx = 130, my = 16, mw = 540, mh = 320;
-    if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh)
-    {
-      if (ty >= my + 18 && ty <= my + 62)
-      {
-        bool wantF1 = (tx >= mx + mw / 2);
-        gF1ModeEnabled = wantF1;
-        Preferences p;
-        if (p.begin("holiday", false)) { p.putBool("f1_mode", wantF1); p.end(); }
-        gWsTopMenuOpen = false;
-      }
-      else if (ty >= my + 86 && ty <= my + 124 && tx >= mx + 30 && tx <= mx + mw - 30)
-      {
+  if (gWsTopMenuOpen) {
+    int mx = 150, my = 18, mw = 500, mh = 248;
+    if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh) {
+      if (ty >= my + 32 && ty <= my + 70 && tx >= mx + 30 && tx <= mx + mw - 30) {
         int pct = constrain(((int)tx - (mx + 30)) * 100 / (mw - 60), 10, 100);
-        currentBacklightLevel = (uint8_t)((pct * 255) / 100);
-        ws43cSetBacklight(true);
-      }
-      else if (ty >= my + 142 && ty <= my + 180 && tx >= mx + 30 && tx <= mx + mw - 30)
-      {
+        currentBacklightLevel = (uint8_t)((pct * 255) / 100); ws43cSetBacklight(true);
+      } else if (ty >= my + 88 && ty <= my + 126 && tx >= mx + 30 && tx <= mx + mw - 30) {
         int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);
         gMasterVolumePct = (pct < 8) ? 0 : (uint8_t)constrain(pct, 0, 100);
-      }
-      else if (ty >= my + 190 && ty <= my + 275)
-      {
-        int bw = (mw - 80) / 3;
-        int col = ((int)tx - (mx + 30)) / (bw + 10);
+      } else if (ty >= my + 136 && ty <= my + 220) {
+        int bw = (mw - 76) / 2, col = ((int)tx - (mx + 30)) / (bw + 16);
         gWsTopMenuOpen = false;
         if (col == 0) openWebPortalScreen();
         else if (col == 1) { inDimClockMode = true; updateAutoBacklight(true); }
-        else if (col == 2) playF1StartingLightsSequence();
       }
       return true;
     }
-    gWsTopMenuOpen = false;
-    return true;
+    gWsTopMenuOpen = false; return true;
   }
-
   if (ty <= 30 && tx >= 270 && tx <= 530) { gWsTopMenuOpen = true; return true; }
   if (!gWsDockVisible && ty >= DISP_H - 36) { gWsDockVisible = true; return true; }
-
   int dw = 576, dx = (DISP_W - dw) / 2, dy = DISP_H - 78;
-  if (gWsDockVisible && ty >= dy && tx >= dx && tx <= dx + dw)
-  {
+  if (gWsDockVisible && ty >= dy && tx >= dx && tx <= dx + dw) {
     int idx = ((int)tx - (dx + 12)) / 92;
     if (idx == 0) { gF1ModeEnabled = false; Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", false); p.end(); } }
     else if (idx == 1) openIssTrackerScreen();
     else if (idx == 2) openPlanetsTrackerScreen();
-    else if (idx == 3) {}
     else if (idx == 4) { gF1ModeEnabled = true; Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", true); p.end(); } }
     else if (idx == 5) openWebPortalScreen();
     return true;
@@ -1210,7 +1169,6 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
   return false;
 }
 #endif
-
 #ifdef BOARD_WAVESHARE_43C
 void drawWaveshareHomeButton()
 {

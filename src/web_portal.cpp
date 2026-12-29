@@ -433,6 +433,11 @@ bool setupOTA()
     delay(500); ESP.restart();
   });
 
+  otaServer.on("/reboot", HTTP_POST, []() {
+    otaServer.send(200, "text/plain", "Rebooting");
+    delay(500); ESP.restart();
+  });
+
   otaServer.on("/update", HTTP_POST, []() {
     bool ok = !Update.hasError() && otaInProgress;
     otaServer.sendHeader("Connection", "close");

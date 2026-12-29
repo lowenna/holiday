@@ -2883,13 +2883,13 @@ void updateF1SplashProgress()
   pctSnap = gF1SplashPct;
   taskEXIT_CRITICAL(&gF1Mux);
 
-  const int16_t cardX = 34, cardY = 58, cardW = 252;
-  const int16_t stripY = cardY + 90;
+  const bool big = (DISP_W >= 600); const int16_t cardW = big ? 480 : 252, cardH = big ? 220 : 124; const int16_t cardX = (DISP_W - cardW) / 2, cardY = (DISP_H - cardH) / 2;
+  const int16_t stripY = cardY + (big ? 156 : 90);
   const int16_t stripH = 28;
 
   TFT_eSprite strip(&tft);
   strip.setColorDepth(16);
-  if (strip.createSprite(320, stripH) == nullptr)
+  if (strip.createSprite(DISP_W, stripH) == nullptr)
     return;
 
   fillCarbonFiberSlice(strip, stripY, stripH);
@@ -2911,11 +2911,11 @@ void updateF1SplashProgress()
   strip.setTextSize(1);
   strip.setTextDatum(MC_DATUM);
   strip.setTextColor(F1_SUCCESS);
-  strip.drawString(msgSnap, 160, 8, 2);
+  strip.drawString(msgSnap, DISP_W / 2, 8, 2);
 
   // Progress bar track & fill
   const int16_t barW = 200, barH = 6;
-  const int16_t barX = (320 - barW) / 2;
+  const int16_t barX = (DISP_W - barW) / 2;
   const int16_t barY = 19;
   strip.drawRoundRect(barX, barY, barW, barH, 3, F1_BORDER);
   int16_t fillW = (int16_t)(((barW - 2) * constrain((int)pctSnap, 0, 100)) / 100);
@@ -2924,7 +2924,7 @@ void updateF1SplashProgress()
     strip.fillRoundRect(barX + 1, barY + 1, fillW, barH - 2, 2, F1_DANGER);
   }
 
-  strip.pushSprite(0, stripY, 0, 0, 320, stripH);
+  strip.pushSprite(0, stripY, 0, 0, DISP_W, stripH);
   strip.deleteSprite();
 }
 
@@ -2939,7 +2939,7 @@ void drawF1SplashScreen()
   const int16_t cardX = (DISP_W - cardW) / 2, cardY = (DISP_H - cardH) / 2;
   TFT_eSprite strip(&tft);
   strip.setColorDepth(16);
-  if (strip.createSprite(320, 24) != nullptr)
+  if (strip.createSprite(DISP_W, 24) != nullptr)
   {
     for (int16_t y = cardY; y < (cardY + cardH); y += 24)
     {
@@ -2955,7 +2955,7 @@ void drawF1SplashScreen()
           strip.drawPixel(px, py, tft.alphaBlend(145, TFT_BLACK, strip.readPixel(px, py)));
         }
       }
-      strip.pushSprite(0, y, 0, 0, 320, h);
+      strip.pushSprite(0, y, 0, 0, DISP_W, h);
     }
     strip.deleteSprite();
   }
@@ -2981,10 +2981,10 @@ void drawF1SplashScreen()
   tft.setTextDatum(MC_DATUM);
 
   tft.setTextColor(TFT_WHITE);
-  tft.drawString("FORMULA 1", 160, cardY + 60, 2);
+  tft.drawString("FORMULA 1", DISP_W / 2, cardY + (big ? 92 : 60), big ? 4 : 2);
 
   tft.setTextColor(TFT_GOLD);
-  tft.drawString("WORLD CHAMPIONSHIP", 160, cardY + 78, 2);
+  tft.drawString("WORLD CHAMPIONSHIP", DISP_W / 2, cardY + (big ? 124 : 78), 2);
 
   tft.setTextDatum(TL_DATUM);
   updateF1SplashProgress();

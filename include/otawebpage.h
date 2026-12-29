@@ -630,6 +630,15 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         .catch(function() { setTimeout(function() { location.reload(); }, 6000); });
     }
 
+    function rebootDevice(btn) {
+      if (!confirm('Reboot the device now?')) return;
+      btn.disabled = true;
+      btn.textContent = 'Rebooting...';
+      fetch('/reboot', { method: 'POST' })
+        .then(function() { setTimeout(function() { location.reload(); }, 6000); })
+        .catch(function() { setTimeout(function() { location.reload(); }, 6000); });
+    }
+
     function loadScreenShot() {
       if (screenLoading) return;
       const img = document.getElementById('liveScreenImg');
@@ -725,7 +734,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         });
         html += '</details>';
       }
-      html += '<button type="button" class="danger-btn" onclick="resetAllUserNvs(this)">Reset All App Settings &amp; Reboot</button>';
+      html += '<button type="button" class="danger-btn" onclick="resetAllUserNvs(this)">Reset All App Settings &amp; Reboot</button>'; html += '<button type="button" class="ota-btn" onclick="rebootDevice(this)">Reboot Device</button>';
       return html;
     }
     function loadSysInfo(silent) {

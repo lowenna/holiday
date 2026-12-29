@@ -606,9 +606,6 @@ void loop()
     }
     else if (!isWeatherPopupOpen)
     {
-  #ifdef BOARD_WAVESHARE_43C
-    drawWaveshareCockpitWidgets(isArrived, diffSecs);
-#endif
     drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
     }
     if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);

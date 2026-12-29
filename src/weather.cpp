@@ -8,6 +8,7 @@
 #include <time.h>
 #include <array>
 #include <Preferences.h>
+#include "display_config.h"
 
 
 extern TFT_eSPI tft;
@@ -25,9 +26,9 @@ extern void drawWhere(bool isArrived);
 int16_t WHERE_Y = 36;
 int16_t WHERE_H = 26;
 
-static constexpr int16_t WX_SCREEN_W = 320;
-static constexpr int16_t HOURLY_Y = 86;
-static constexpr int16_t HOURLY_H = 61;
+static constexpr int16_t WX_SCREEN_W = DISP_W;
+static constexpr int16_t HOURLY_Y = (DISP_W >= 600) ? 168 : 86;
+static constexpr int16_t HOURLY_H = (DISP_W >= 600) ? 112 : 61;
 
 bool isForecastPillVisible = false;
 unsigned long forecastPillShownMs = 0;
@@ -343,10 +344,10 @@ void drawHourlyForecastBar()
     const uint8_t cardBgAlpha = 145;
     const uint8_t detailAlpha = 225;
 
-    const int16_t slotW = 38;
+    const int16_t slotW = (DISP_W >= 600) ? 96 : 38;
     const int16_t startX = 8;
-    const int16_t boxH = 51;
-    const int16_t bandH = 31;
+    const int16_t boxH = (DISP_W >= 600) ? 94 : 51;
+    const int16_t bandH = (DISP_W >= 600) ? 56 : 31;
 
     if (countdownFgSprite.width() != WX_SCREEN_W || countdownFgSprite.height() < bandH)
     {
@@ -851,7 +852,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
     }
 
     // 3. Tapping the 8-slot forecast bar cycles through the 5 forecast pages & shows pill
-    if (tx >= 8 && tx <= 312 && ty >= HOURLY_Y && ty <= (HOURLY_Y + HOURLY_H))
+    if (tx >= 8 && tx <= (DISP_W - 8) && ty >= HOURLY_Y && ty <= (HOURLY_Y + HOURLY_H))
     {
         for (int step = 0; step < 5; step++)
         {
