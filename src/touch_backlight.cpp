@@ -1,3 +1,6 @@
+volatile bool gPortalTouchPending = false;
+#include <stdint.h>
+volatile int16_t gPortalTouchX = 0, gPortalTouchY = 0;
 #include "touch_backlight.h"
 #include "display_config.h"
 #include "nvs_config.h"

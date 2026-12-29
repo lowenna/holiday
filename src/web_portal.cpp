@@ -89,7 +89,11 @@ bool loadCustomBgFromFlash()
 bool downloadPresetBgToFlash(const String &fileName)
 {
   if (WiFi.status() != WL_CONNECTED || fileName.length() == 0) return false;
-  String url = String("https://raw.githubusercontent.com/lowenna/holiday/master/backgrounds/") + fileName;
+  String resolved = fileName;
+  if (!resolved.endsWith(".jpg") && !resolved.endsWith(".JPG")) {
+    resolved += (DISP_W >= 600) ? "_800x480.jpg" : "_320x240.jpg";
+  }
+  String url = String("https://raw.githubusercontent.com/lowenna/holiday/master/backgrounds/") + resolved;
 
   WiFiClientSecure client;
   client.setInsecure();
@@ -100,7 +104,7 @@ bool downloadPresetBgToFlash(const String &fileName)
 
   if (http.GET() != HTTP_CODE_OK) { http.end(); return false; }
   int len = http.getSize();
-  if (len <= 512 || len > MAX_BG_BYTES || !LittleFS.begin(true)) { http.end(); return false; }
+  if (len <= 512 || len > ((DISP_W >= 600) ? 262144 : MAX_BG_BYTES) || !LittleFS.begin(true)) { http.end(); return false; }
 
   File f = LittleFS.open("/bg.jpg", "w");
   if (!f) { http.end(); return false; }
@@ -158,7 +162,6 @@ static void handleScreenBmp()
 {
 #ifdef BOARD_WAVESHARE_43C
   unsigned long _bmpStartMs = millis();
-  Serial.printf("[S3-DIAG] /screen.bmp start (%dx%d, freeHeap=%u, freePsram=%u)\n", DISP_W, DISP_H, ESP.getFreeHeap(), ESP.getFreePsram());
 #endif
   if (gScreenCaptureBusy || otaInProgress) { otaServer.send(503, "text/plain", "Busy"); return; }
   WiFiClient client = otaServer.client();
@@ -166,7 +169,7 @@ static void handleScreenBmp()
 
   gScreenCaptureBusy = true;
   client.setNoDelay(true);
-  constexpr uint32_t w = DISP_W, h = DISP_H, rowBytes = w * 3, imageSize = rowBytes * h, fileSize = 54 + imageSize;
+  const uint32_t w = tft.width(), h = tft.height(), rowBytes = w * 3, imageSize = rowBytes * h, fileSize = 54 + imageSize;
   uint32_t negH = (uint32_t)(-(int32_t)h);
   uint8_t *buf = (uint8_t *)ps_malloc(rowBytes * 32); if (!buf) buf = (uint8_t *)malloc(rowBytes * 32);
   if (!buf) { gScreenCaptureBusy = false; otaServer.send(503, "text/plain", "Busy"); return; }
@@ -175,10 +178,10 @@ static void handleScreenBmp()
   uint8_t hdr[54] = {'B','M',(uint8_t)fileSize,(uint8_t)(fileSize>>8),(uint8_t)(fileSize>>16),(uint8_t)(fileSize>>24),0,0,0,0,54,0,0,0,40,0,0,0,(uint8_t)w,(uint8_t)(w>>8),(uint8_t)(w>>16),(uint8_t)(w>>24),(uint8_t)negH,(uint8_t)(negH>>8),(uint8_t)(negH>>16),(uint8_t)(negH>>24),1,0,24,0,0,0,0,0,(uint8_t)imageSize,(uint8_t)(imageSize>>8),(uint8_t)(imageSize>>16),(uint8_t)(imageSize>>24),0x13,0x0B,0,0,0x13,0x0B,0,0,0,0,0,0,0,0,0,0};
   client.write(hdr, sizeof(hdr));
 
-  for (uint16_t y = 0; y < DISP_H && client.connected(); y += 32)
+  for (uint16_t y = 0; y < tft.height() && client.connected(); y += 32)
   {
-    uint16_t rows = min((uint16_t)32, (uint16_t)(DISP_H - y));
-    tft.readRectRGB(0, y, DISP_W, rows, buf);
+    uint16_t rows = min((uint16_t)32, (uint16_t)(tft.height() - y));
+    tft.readRectRGB(0, y, tft.width(), rows, buf);
     for (uint32_t i = 0; i < rows * rowBytes; i += 3) { uint8_t t = buf[i]; buf[i] = buf[i + 2]; buf[i + 2] = t; }
     if (client.write(buf, rows * rowBytes) != rows * rowBytes) break;
     yield();
@@ -286,7 +289,7 @@ static void handleSysInfo()
   if (ci.features & CHIP_FEATURE_BLE)      featStr += "/BLE";
   if (ESP.getPsramSize() > 0)              featStr += "/PSRAM";
 
-  FlashMode_t fm = ESP.getFlashChipMode();
+  FlashMode_t fm = (FlashMode_t)0;
   const char *fmStr = (fm == FM_QIO) ? "QIO" : ((fm == FM_QOUT) ? "QOUT" : ((fm == FM_DIO) ? "DIO" : ((fm == FM_DOUT) ? "DOUT" : "OPI")));
 
   String touchStr = (gLastTouchX >= 0) ? (String(gLastTouchX) + ", " + String(gLastTouchY) + ", " + String(gLastTouchZ)) : "None";
@@ -339,7 +342,7 @@ static void handleSysInfo()
       "\",\"date\":\"" + String(dBuf) + "\",\"time\":\"" + String(tBuf) +
       "\",\"bg\":\"" + String(gBgSetting) + "\",\"clkcol\":\"" + String(gClockHex) +
       "\",\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") +
-      ",\"dispW\":" + String(DISP_W) + ",\"dispH\":" + String(DISP_H) + ",\"marine\":" + String(hasMarineData ? "true" : "false") +
+      ",\"dispW\":" + String(tft.width()) + ",\"dispH\":" + String(tft.height()) + ",\"marine\":" + String(hasMarineData ? "true" : "false") +
       ",\"nvsEntries\":" + buildNvsJson() + "}";
   otaServer.send(200, "application/json", j);
 }
@@ -382,16 +385,38 @@ bool setupOTA()
   const char *hdrs[] = {"Content-Length"};
   otaServer.collectHeaders(hdrs, 1);
 
-  otaServer.on("/", HTTP_GET, []() { otaServer.send_P(200, "text/html", OTA_PAGE_HTML); });
+    otaServer.on("/topmenu", HTTP_ANY, [](){ Serial.println("[PORTAL] /topmenu");
+#ifdef BOARD_WAVESHARE_43C
+    extern bool gWsTopMenuOpen; gWsTopMenuOpen = !gWsTopMenuOpen;
+#endif
+    otaServer.send(200, "text/plain", "OK"); });
+  otaServer.on("/bottomdock", HTTP_ANY, [](){ Serial.println("[PORTAL] /bottomdock");
+#ifdef BOARD_WAVESHARE_43C
+    extern void wakeWaveshareDock(); wakeWaveshareDock();
+#endif
+    otaServer.send(200, "text/plain", "OK"); });
+otaServer.on("/", HTTP_GET, []() { otaServer.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate"); otaServer.send_P(200, "text/html", OTA_PAGE_HTML); });
   otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
-  otaServer.on("/sysinfo", HTTP_GET, handleSysInfo);
+otaServer.on("/sysinfo", HTTP_GET, handleSysInfo);
   otaServer.on("/save", HTTP_POST, handleSaveSettings);
   otaServer.on("/uploadbg", HTTP_POST, []() { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
 
-  otaServer.on("/tap", HTTP_POST, []() {
+  otaServer.on("/tap", HTTP_ANY, []() {
+  if (otaServer.hasArg("x1") && otaServer.hasArg("y1") && otaServer.hasArg("x2") && otaServer.hasArg("y2")) {
+      int x1 = otaServer.arg("x1").toInt(), y1 = otaServer.arg("y1").toInt(), x2 = otaServer.arg("x2").toInt(), y2 = otaServer.arg("y2").toInt();
+      Serial.printf("[PORTAL-SWIPE] (%d,%d)->(%d,%d)\n", x1, y1, x2, y2);
+      for (int s = 0; s <= 4; s++) {
+        gVirtualTapX = x1 + ((x2 - x1) * s) / 4;
+        gVirtualTapY = y1 + ((y2 - y1) * s) / 4;
+        gVirtualTapPending = true;
+        delay(22);
+      }
+      otaServer.send(200, "text/plain", "OK");
+      return;
+    }
     if (!otaServer.hasArg("x") || !otaServer.hasArg("y")) { otaServer.send(400, "text/plain", "Missing x/y"); return; }
-    gVirtualTapX = (uint16_t)constrain(otaServer.arg("x").toInt(), 0L, (long)(DISP_W - 1));
-    gVirtualTapY = (uint16_t)constrain(otaServer.arg("y").toInt(), 0L, (long)(DISP_H - 1));
+    gVirtualTapX = (uint16_t)constrain(otaServer.arg("x").toInt(), 0L, (long)(tft.width() - 1));
+    gVirtualTapY = (uint16_t)constrain(otaServer.arg("y").toInt(), 0L, (long)(tft.height() - 1));
     gVirtualTapPending = true;
 #ifdef BOARD_WAVESHARE_43C
     Serial.printf("[S3-DIAG] /tap x=%u y=%u\n", (unsigned)gVirtualTapX, (unsigned)gVirtualTapY);

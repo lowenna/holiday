@@ -18,6 +18,7 @@ class LGFX_Waveshare43C : public lgfx::LGFX_Device
 public:
   LGFX_Waveshare43C(void)
   {
+    if (true)
     {
       auto cfg = _bus_instance.config();
       cfg.panel = &_panel_instance;
@@ -205,6 +206,7 @@ public:
 
 using TFT_eSPI = LGFX_Waveshare43C;
 extern LGFX_Waveshare43C tft;
+static bool ws43cHasPsram = false;
 
 class TFT_eSprite : public lgfx::LGFX_Sprite
 {
@@ -220,6 +222,7 @@ public:
     auto *dst = getParent();
     if (!dst) return;
     dst->setClipRect(tx, ty, sw, sh);
+    if (sx == 0 && sy == 0 && sw == width() && sh == height()) { dst->clearClipRect(); lgfx::LGFX_Sprite::pushSprite(tx, ty); return; }
     lgfx::LGFX_Sprite::pushSprite(tx - sx, ty - sy);
     dst->clearClipRect();
   }
@@ -290,13 +293,38 @@ struct TJpgDecCompat
   void setJpgScale(uint8_t) {}
   void setSwapBytes(bool) {}
   void setCallback(SketchCallback) {}
-  void drawJpg(int32_t x, int32_t y, const uint8_t *jpg_data, size_t jpg_len)
-  {
-    tft.drawJpg(jpg_data, jpg_len, x, y);
+  void drawJpg(int32_t x, int32_t y, const uint8_t *jpg_data, size_t jpg_len) {
+    float sx = 1.0f, sy = 1.0f;
+    if (jpg_len > 20 && jpg_data[0] == 0xFF && jpg_data[1] == 0xD8) {
+      for (size_t i = 2; i + 8 < jpg_len; ) {
+        if (jpg_data[i] != 0xFF) break;
+        uint8_t m = jpg_data[i + 1];
+        uint16_t len = (jpg_data[i + 2] << 8) | jpg_data[i + 3];
+        if ((m == 0xC0 || m == 0xC1 || m == 0xC2) && i + 9 < jpg_len) {
+          uint16_t jh = (jpg_data[i + 5] << 8) | jpg_data[i + 6];
+          uint16_t jw = (jpg_data[i + 7] << 8) | jpg_data[i + 8];
+          if (jw > 0 && jh > 0 && (jw != 800 || jh != 480) && x == 0) { sx = 800.0f / (float)jw; sy = 480.0f / (float)jh; }
+          break;
+        }
+        if (len < 2) break;
+        i += 2 + len;
+      }
+    }
+    tft.drawJpg(jpg_data, jpg_len, x, y, 0, 0, 0, 0, sx, sy);
   }
   void drawFsJpg(int32_t x, int32_t y, const char *path, fs::FS &fs = LittleFS)
   {
-    tft.drawJpgFile(fs, path, x, y);
+    drawJpgFile(fs, path, x, y);
+  }  void drawJpgFile(fs::FS &fs, const char *path, int32_t x = 0, int32_t y = 0) {
+    File f = fs.open(path, "r");
+    if (!f) return;
+    size_t sz = f.size();
+    uint8_t *buf = (uint8_t *)ps_malloc(sz);
+    if (!buf) { f.close(); tft.drawJpgFile(fs, path, x, y); return; }
+    f.read(buf, sz);
+    f.close();
+    drawJpg(x, y, buf, sz);
+    free(buf);
   }
 };
 static TJpgDecCompat TJpgDec;

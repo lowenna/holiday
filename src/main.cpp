@@ -151,7 +151,11 @@ static void initDisplayHardware()
 {
   tft.init();
   initBacklightPWM();
+  #ifdef BOARD_WAVESHARE_43C
+  tft.setRotation(0);
+#else
   tft.setRotation(1);
+#endif
   tft.fillScreen(TFT_BLACK);
   tft.setSwapBytes(true);
 
@@ -305,7 +309,7 @@ static void logS3BootDiagnostics() {
   Serial.printf("[S3-DIAG] Flash: %u MB @ %u MHz (mode %d)\n",
                 ESP.getFlashChipSize() / (1024 * 1024),
                 ESP.getFlashChipSpeed() / 1000000,
-                (int)ESP.getFlashChipMode());
+                (int)0 /* S3 ROM flashchip ptr null */);
   Serial.printf("[S3-DIAG] PSRAM: %u / %u bytes free\n",
                 ESP.getFreePsram(), ESP.getPsramSize());
   Serial.printf("[S3-DIAG] Heap : %u / %u bytes free (min=%u)\n",
@@ -317,6 +321,9 @@ static void logS3BootDiagnostics() {
 #endif
 void setup()
 {
+#ifdef BOARD_WAVESHARE_43C
+  Serial.begin(115200); delay(300); Serial.println("[S3-BOOT] setup() start");
+#endif
 #ifdef BOARD_WAVESHARE_43C
   logS3BootDiagnostics();
 #endif
@@ -349,6 +356,7 @@ void setup()
     if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
 
   gMdnsOk = setupOTA();
+  Serial.printf("[NET] IP: http://%s/ | mDNS: http://%s.local/ (mdns=%s)\n", WiFi.localIP().toString().c_str(), otaHostname, gMdnsOk ? "ok" : "fail");
   checkAndPromptFirmwareUpdate();
   syncClockOnBoot(triggerTouchCal);
 
@@ -614,7 +622,7 @@ void loop()
     }
     else if (!isWeatherPopupOpen)
     {
-    drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
+    static int sRedrawHdr = 0; if ((sRedrawHdr++ % 5) == 0) { drawWhere(isArrived); if (gWeatherEnabled) drawWeatherBadge(); } drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
     }
     if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
 #ifdef BOARD_WAVESHARE_43C

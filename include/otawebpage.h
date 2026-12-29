@@ -265,13 +265,14 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <span id="screenStatus" style="font-size:12px;color:#aaa;">Ready</span>
       </div>
-      <div style="background:#000;border:1px solid #333;border-radius:8px;overflow:hidden;width:100%;max-width:380px;aspect-ratio:320/240;margin:0 auto;" id="liveScreenBox">
+      <div style="background:#000;border:1px solid #333;border-radius:8px;overflow:hidden;width:100%;max-width:380px;aspect-ratio:320/240;margin:0 auto;" id="liveScreenBox" style="width:100%;max-width:800px;aspect-ratio:800/480;margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden;">
         <img id="liveScreenImg" alt="ESP32 Screen" style="width:100%;height:100%;display:block;image-rendering:pixelated;">
       </div>
       <div class="info-actions">
         <button type="button" id="refreshScreenBtn" style="background:#00acc1;">Refresh</button>
         <label class="chk"><input type="checkbox" id="autoScreenChk" checked>Auto (5s)</label>
       </div>
+      <div style="display:flex;gap:10px;margin-top:10px"><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y=12').then(()=>setTimeout(refreshScreen,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Top Menu</button><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y='+((DISP_H||480)-12)).then(()=>setTimeout(refreshScreen,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Bottom Dock</button></div>
     </div>
   </div>
 

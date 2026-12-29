@@ -305,13 +305,24 @@ static void performCloudOTA(const String &binUrl)
     if (r > 0)
     {
       lastRxMs = millis();
-      if (written == 0 && !isValidChipFirmwareHeader(buf, (size_t)r))
+      static uint8_t hdrBuf[24];
+      static size_t hdrGot = 0;
+      if (written == 0) hdrGot = 0;
+      if (hdrGot < sizeof(hdrBuf))
       {
-        Update.abort();
-        http.end();
-        showScreenError("OTA FAILED", "Rejected cloud binary: wrong ESP32 chip_id", true, 3000);
-        otaServer.begin();
-        return;
+        size_t cp = sizeof(hdrBuf) - hdrGot;
+        if ((size_t)r < cp) cp = (size_t)r;
+        memcpy(hdrBuf + hdrGot, buf, cp);
+        hdrGot += cp;
+        if (hdrGot == sizeof(hdrBuf) && !isValidChipFirmwareHeader(hdrBuf, sizeof(hdrBuf)))
+        {
+          Serial.printf("[OTA] Bad header bytes: %02X %02X ... chip=%02X%02X\n", hdrBuf[0], hdrBuf[1], hdrBuf[13], hdrBuf[12]);
+          Update.abort();
+          http.end();
+          showScreenError("OTA FAILED", "Rejected cloud binary: wrong ESP32 chip_id", true, 3000);
+          otaServer.begin();
+          return;
+        }
       }
       if (Update.write(buf, (size_t)r) != (size_t)r)
       {

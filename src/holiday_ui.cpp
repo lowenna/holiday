@@ -55,6 +55,7 @@ bool isClockModePillVisible = false;
 unsigned long clockModePillShownMs = 0;
 
 static TFT_eSprite *gSliceSpritePtr = nullptr;
+
 static int16_t gSliceMaxH = 0;
 
 // TJpgDec callback for full-screen background rendering
@@ -109,6 +110,7 @@ void drawStaticBackgroundImage()
 void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH)
 {
   spr.setSwapBytes(true);
+  spr.setSwapBytes(true);
   spr.fillSprite(TFT_BLACK);
   gSliceSpritePtr = &spr;
   gSliceMaxH = sliceH;
@@ -118,6 +120,7 @@ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t slic
   else
     TJpgDec.drawJpg(0, -screenY, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
   gSliceSpritePtr = nullptr;
+  spr.setSwapBytes(false);
 }
 
 // Streams the PROGMEM built-in Maldives JPEG to the HTTP server
@@ -268,6 +271,7 @@ void displaySSIDAndWhen()
 // Draws the destination title (or next F1 session in F1 mode) over the photo background
 void drawWhere(bool isArrived)
 {
+  Serial.printf("[UI-HOLIDAY] drawWhere='%s' W=%d H=%d\n", gWhere, DISP_W, DISP_H);
   String labelText = String(gWhere);
   String subPillText = "";
   if (gF1ModeEnabled)
@@ -288,10 +292,42 @@ void drawWhere(bool isArrived)
   }
   if (labelText.length() == 0) labelText = "Holiday";
 
-  #if defined(BOARD_WAVESHARE_43C)
-    if (DISP_W >= 600) { tft.setFont(&fonts::FreeSansBold24pt7b); tft.setTextSize(1); } else
-#endif
-    tft.loadFont(NotoSansBold36);
+  if (DISP_W >= 600)
+  {
+    int16_t boxY = TOP_BAR_H + 10;
+    int16_t boxH = 58;
+    tft.setFreeFont(nullptr);
+    tft.setTextFont(4);
+    tft.setTextSize(2);
+    if (tft.textWidth(labelText, 4) > (SCREEN_W - 40))
+    {
+      tft.setTextSize(1);
+    }
+    tft.setTextDatum(MC_DATUM);
+    int16_t cx = SCREEN_W / 2;
+    int16_t cy = boxY + (boxH / 2);
+    tft.setTextColor(0x0008);
+    tft.drawString(labelText, cx + 2, cy + 2, 4);
+    tft.setTextColor(gF1ModeEnabled ? TFT_WHITE : (isArrived ? TFT_GOLD : TFT_WHITE));
+    tft.drawString(labelText, cx, cy, 4);
+    tft.setTextSize(1);
+    tft.setTextDatum(TL_DATUM);
+
+    if (gF1ModeEnabled && subPillText.length() > 0)
+    {
+      tft.setTextFont(2);
+      int16_t pw = tft.textWidth(subPillText, 2) + 18, ph = 22, px = (SCREEN_W - pw) / 2, py = boxY + boxH + 4;
+      tft.fillRoundRect(px, py, pw, ph, 11, 0x3000);
+      tft.drawRoundRect(px, py, pw, ph, 11, UI_DANGER);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TFT_WHITE, 0x3000);
+      tft.drawString(subPillText, SCREEN_W / 2, py + (ph / 2), 2);
+      tft.setTextDatum(TL_DATUM);
+    }
+    return;
+  }
+
+  tft.loadFont(NotoSansBold36);
   bool useSmooth = (tft.textWidth(labelText) <= 308);
   int16_t fontH = useSmooth ? tft.fontHeight() : 26;
   if (!useSmooth)
@@ -309,7 +345,7 @@ void drawWhere(bool isArrived)
   {
     countdownFgSprite.deleteSprite();
     countdownFgSprite.setColorDepth(16);
-    countdownFgSprite.createSprite(SCREEN_W, (DISP_W >= 600) ? 72 : 32);
+    countdownFgSprite.createSprite(SCREEN_W, 32);
   }
 
   if (countdownFgSprite.width() == SCREEN_W && countdownFgSprite.height() >= halfH)
@@ -321,10 +357,8 @@ void drawWhere(bool isArrived)
       if (curH <= 0) break;
       fillSpriteWithMaldivesSlice(countdownFgSprite, boxY + yOff, curH);
       uint16_t aaBg = countdownFgSprite.readPixel(SCREEN_W / 2, curH / 2);
-
       if (useSmooth) countdownFgSprite.loadFont(NotoSansBold36);
       else { countdownFgSprite.setFreeFont(&FreeSansBold12pt7b); countdownFgSprite.setTextSize(1); }
-
       countdownFgSprite.setTextDatum(MC_DATUM);
       int16_t cx = SCREEN_W / 2, cy = (boxH / 2) + 1 - yOff;
       countdownFgSprite.setTextColor(tft.alphaBlend(175, 0x0008, aaBg));
@@ -355,16 +389,10 @@ void drawWhere(bool isArrived)
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
 {
   if (gF1ModeEnabled && !inDimClockMode) return;
-  const int16_t boxH = (DISP_W >= 600) ? 116 : 52;
-  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : ((DISP_W >= 600) ? 324 : 164);
+  const bool bigCd = (DISP_W >= 600);
+  const int16_t boxH = bigCd ? 116 : 52;
+  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : (bigCd ? 316 : 164);
   const int16_t halfH = boxH / 2;
-
-  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
-  {
-    countdownFgSprite.deleteSprite();
-    countdownFgSprite.setColorDepth(16);
-    if (countdownFgSprite.createSprite(SCREEN_W, halfH) == nullptr) return;
-  }
 
   int activeMode = (isArrived && countdownClockMode == 0) ? 1 : countdownClockMode;
   uint16_t mainCol = inDimClockMode ? 0x5AEB : gClockColor565;
@@ -391,10 +419,60 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
 
   int len = strlen(mainStr);
   bool compact = (len >= 11);
-  const int16_t digitW = compact ? 27 : 28, sepW = compact ? 11 : 13;
+  const int16_t digitW = bigCd ? (compact ? 64 : 68) : (compact ? 27 : 28);
+  const int16_t sepW = bigCd ? (compact ? 26 : 30) : (compact ? 11 : 13);
   int16_t totalW = 0;
   for (int i = 0; i < len; i++) totalW += (mainStr[i] == ':' || mainStr[i] == '.') ? sepW : digitW;
   const int16_t startX = (SCREEN_W - totalW) / 2;
+
+  if (bigCd)
+  {
+    if (inDimClockMode) tft.fillRect(0, boxY, SCREEN_W, boxH, TFT_BLACK);
+    else
+    {
+      if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH)
+      {
+        countdownFgSprite.deleteSprite();
+        countdownFgSprite.setColorDepth(16);
+        countdownFgSprite.createSprite(SCREEN_W, boxH);
+      }
+      if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() != boxH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); countdownFgSprite.createSprite(SCREEN_W, boxH); } fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
+      countdownFgSprite.pushSprite(0, boxY);
+    }
+    tft.setFreeFont(nullptr);
+    tft.setTextFont(7);
+    tft.setTextSize(2);
+    tft.setTextDatum(MC_DATUM);
+    int16_t cy = boxY + (boxH / 2);
+
+    auto drawDirectPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
+      int16_t cx = startX;
+      char chStr[2] = {0, 0};
+      for (int i = 0; i < len; i++)
+      {
+        char ch = mainStr[i];
+        int16_t cellW = (ch == ':' || ch == '.') ? sepW : digitW;
+        if (ch == ':' && !showColon) { cx += cellW; continue; }
+        tft.setTextColor(fg);
+        chStr[0] = ch;
+        tft.drawString(chStr, cx + (cellW / 2) + dx, cy + dy, 7);
+        cx += cellW;
+      }
+    };
+
+    if (!inDimClockMode) drawDirectPass(3, 3, shadowCol);
+    drawDirectPass(0, 0, mainCol);
+    tft.setTextSize(1);
+    tft.setTextDatum(TL_DATUM);
+    return;
+  }
+
+  if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH)
+  {
+    countdownFgSprite.deleteSprite();
+    countdownFgSprite.setColorDepth(16);
+    if (countdownFgSprite.createSprite(SCREEN_W, halfH) == nullptr) return;
+  }
 
   for (int half = 0; half < 2; half++)
   {
@@ -405,10 +483,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     uint16_t aaBg = inDimClockMode ? TFT_BLACK : countdownFgSprite.readPixel(SCREEN_W / 2, halfH / 2);
     uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg);
 
-    #if defined(BOARD_WAVESHARE_43C)
-      if (DISP_W >= 600) { countdownFgSprite.setFont(&fonts::Font7); countdownFgSprite.setTextSize(2); } else
-#endif
-      countdownFgSprite.loadFont(NotoSansBold48Digits);
+    countdownFgSprite.loadFont(NotoSansBold48Digits);
     countdownFgSprite.setTextDatum(MC_DATUM);
     int16_t cy = (boxH / 2) + 1 - yOff;
 
@@ -434,8 +509,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, SCREEN_W, halfH);
   }
 }
-
-// Hides the temporary clock-mode indicator pill and restores its background slice
+// Hides the temporary clock-mode indicator pill
 void hideClockModePill()
 {
   if (!isClockModePillVisible) return;
@@ -937,8 +1011,9 @@ void openInAppSetup()
   else
   {
     tft.fillScreen(TFT_BLACK);
-    displaySSIDAndWhen();
     drawStaticBackgroundImage();
+    displaySSIDAndWhen();
+    { int16_t sy = DISP_H - 76; TFT_eSprite bs(&tft); bs.setColorDepth(16); if (bs.createSprite(SCREEN_W, 76) != nullptr) { fillSpriteWithMaldivesSlice(bs, sy, 76); bs.pushSprite(0, sy); } extern void drawWeatherBadge(); drawWeatherBadge(); }
     drawWhere(false);
     if (gWeatherEnabled) { extern void drawWeatherBadge(); drawWeatherBadge(); }
   }

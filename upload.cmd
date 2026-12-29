@@ -1,42 +1,56 @@
 @echo off
 setlocal
 
-set "BOARD_ARG=%~1"
-set "MODE_ARG=%~2"
+set "TARGET=%~1"
+set "MODE=%~2"
+set "PORT=%~3"
 
-:: Backward-compatible single-argument call: upload.cmd com | upload.cmd ota
-if "%MODE_ARG%"=="" (
-    set "MODE_ARG=%BOARD_ARG%"
-    set "BOARD_ARG=az"
+if /I "%MODE:~0,3%"=="com" if /I not "%MODE%"=="com" (
+  set "PORT=%MODE%"
+  set "MODE=com"
 )
 
-if /I "%BOARD_ARG%"=="az" (
-    set "ENV_PREFIX=az-delivery-devkit-v4"
-) else if /I "%BOARD_ARG%"=="ws" (
-    set "ENV_PREFIX=waveshare-43c"
+if /I "%TARGET%"=="az" (
+  if /I "%MODE%"=="com" (
+    set "ENV=az-delivery-devkit-v4-com3"
+  ) else if /I "%MODE%"=="ota" (
+    set "ENV=az-delivery-devkit-v4-ota"
+  ) else (
+    goto :usage
+  )
+) else if /I "%TARGET%"=="ws" (
+  if /I "%MODE%"=="com" (
+    set "ENV=waveshare-43c-usb"
+  ) else if /I "%MODE%"=="ota" (
+    set "ENV=waveshare-43c-ota"
+  ) else (
+    goto :usage
+  )
 ) else (
-    echo [ERROR] Unknown board "%BOARD_ARG%". Use "az" or "ws".
-    echo Usage: %~nx0 [az ^| ws] ^<com ^| ota^>
-    exit /b 1
+  goto :usage
 )
 
-if /I "%MODE_ARG%"=="ota" (
-    set "PIO_ENV=%ENV_PREFIX%-ota"
-) else if /I "%MODE_ARG%"=="com" (
-    set "PIO_ENV=%ENV_PREFIX%-usb"
-    if /I "%BOARD_ARG%"=="az" set "PIO_ENV=%ENV_PREFIX%-com3"
+set "PIO=%USERPROFILE%\.platformio\penv\Scripts\pio.exe"
+if not exist "%PIO%" set "PIO=pio"
+
+if not "%PORT%"=="" (
+  echo Building and uploading via %ENV% on %PORT%...
+  "%PIO%" run -d "%~dp0." -e "%ENV%" -t upload --upload-port "%PORT%"
 ) else (
-    echo [ERROR] Unknown upload mode "%MODE_ARG%". Use "com" or "ota".
-    echo Usage: %~nx0 [az ^| ws] ^<com ^| ota^>
-    exit /b 1
+  echo Building and uploading via %ENV%...
+  "%PIO%" run -d "%~dp0." -e "%ENV%" -t upload
 )
 
-echo Building and uploading via %PIO_ENV%...
-pio run -e %PIO_ENV% -t upload
 if errorlevel 1 (
-    echo [ERROR] PlatformIO upload failed for %PIO_ENV%.
-    exit /b 1
+  echo [ERROR] PlatformIO upload failed for %ENV%.
+  exit /b 1
 )
-
-echo [OK] Upload complete (%PIO_ENV%).
 exit /b 0
+
+:usage
+echo Usage: upload ^<az^|ws^> ^<com^|ota^> [comX]
+echo   e.g. upload az com com6   (or: upload az com6)
+echo        upload ws com com4   (or: upload ws com4)
+echo        upload az ota
+echo        upload ws ota
+exit /b 1
