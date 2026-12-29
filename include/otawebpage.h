@@ -701,7 +701,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         { ns: 'holiday',       title: 'Holiday Destination & Date' },
         { ns: 'location',      title: 'Home Location' },
         { ns: 'display',       title: 'Display, Audio & Mode' },
-        { ns: 'touch',         title: 'Touchscreen Calibration' },
+        ...(CURRENT_BOARD === 'aztouch' ? [{ ns: 'touch', title: 'Touchscreen Calibration' }] : []),
         { ns: 'geocode',       title: 'Cached Map Coordinates' },
         { ns: 'wifi_networks', title: 'Saved Wi-Fi Networks' }
       ];
