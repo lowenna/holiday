@@ -301,26 +301,11 @@ static void performCloudOTA(const String &binUrl)
   unsigned long lastRxMs = millis();
   while (totalLen <= 0 || written < (size_t)totalLen)
   {
-    size_t avail = stream->available();
-    if (!avail)
+    int r = stream->read(buf, sizeof(buf));
+    if (r > 0)
     {
-      if (!http.connected() && !stream->available()) break;
-      if (millis() - lastRxMs > 15000UL) break;
-      delay(2);
-      continue;
-    }
-    lastRxMs = millis();
-    int toRead = (avail > sizeof(buf)) ? sizeof(buf) : (int)avail;
-    int r = stream->readBytes(buf, toRead);
-    if (r <= 0)
-    {
-      if (!http.connected() && !stream->available()) break;
-      delay(2);
-      continue;
-    }
-    if (written == 0)
-    {
-      if (!isValidChipFirmwareHeader(buf, (size_t)r))
+      lastRxMs = millis();
+      if (written == 0 && !isValidChipFirmwareHeader(buf, (size_t)r))
       {
         Update.abort();
         http.end();
@@ -328,24 +313,30 @@ static void performCloudOTA(const String &binUrl)
         otaServer.begin();
         return;
       }
-    }
-    if (Update.write(buf, (size_t)r) != (size_t)r)
-    {
-      Update.abort();
-      http.end();
-      showScreenError("OTA FAILED", "Flash write error during download.", true, 3000);
-      otaServer.begin();
-      return;
-    }
-    written += (size_t)r;
-    if (totalLen > 0)
-    {
-      int pct = (int)((written * 100ULL) / (size_t)totalLen);
-      if (pct != lastPct && (pct % 2 == 0 || pct == 100))
+      if (Update.write(buf, (size_t)r) != (size_t)r)
       {
-        lastPct = pct;
-        drawOtaProgressScreen("Downloading firmware...", pct);
+        Update.abort();
+        http.end();
+        showScreenError("OTA FAILED", "Flash write error during download.", true, 3000);
+        otaServer.begin();
+        return;
       }
+      written += (size_t)r;
+      if (totalLen > 0)
+      {
+        int pct = (int)((written * 100ULL) / (size_t)totalLen);
+        if (pct != lastPct && (pct % 2 == 0 || pct == 100))
+        {
+          lastPct = pct;
+          drawOtaProgressScreen("Downloading firmware...", pct);
+        }
+      }
+    }
+    else
+    {
+      if (!client.connected() && !stream->available()) break;
+      if (millis() - lastRxMs > 20000UL) break;
+      delay(5);
     }
   }
 
@@ -365,7 +356,7 @@ static void performCloudOTA(const String &binUrl)
     otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
-    showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
+    Serial.printf("[OTA] Incomplete: written=%u / totalLen=%d, connected=%d\n", (unsigned)written, totalLen, (int)client.connected()); showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
   }
 }
 
