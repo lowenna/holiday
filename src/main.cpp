@@ -64,7 +64,7 @@ extern bool stepSelectedF1Round(int delta);
 extern bool hasF1CalendarLoaded();
 
 constexpr int16_t SCREEN_W = DISP_W;
-constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 330 : 169;
+constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 286 : 169;
 constexpr int16_t COUNTDOWN_H = (DISP_W >= 600) ? 104 : 48;
 const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
 
@@ -628,9 +628,7 @@ void loop()
 #ifdef BOARD_WAVESHARE_43C
     if (!inDimClockMode && !isWeatherPopupOpen)
     {
-      extern void drawWaveshareCockpitWidgets(bool isArrived, long diffSecs);
       extern void drawWaveshareTopAndBottomChrome();
-      if (!gF1ModeEnabled) drawWaveshareCockpitWidgets(isArrived, (long)diffSecs);
       drawWaveshareTopAndBottomChrome();
     }
 #endif

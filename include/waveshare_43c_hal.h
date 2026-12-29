@@ -309,7 +309,7 @@ struct TJpgDecCompat
         if ((m == 0xC0 || m == 0xC1 || m == 0xC2) && i + 9 < jpg_len) {
           uint16_t jh = (jpg_data[i + 5] << 8) | jpg_data[i + 6];
           uint16_t jw = (jpg_data[i + 7] << 8) | jpg_data[i + 8];
-          if (jw > 0 && jh > 0 && (jw != 800 || jh != 480) && x == 0) {
+          if (jw > 0 && jh > 0 && (jw != 800 || jh != 480) && x == 0 && _targetSpr == nullptr) {
             sx = 800.0f / (float)jw;
             sy = 480.0f / (float)jh;
           }

@@ -27,8 +27,8 @@ int16_t WHERE_Y = 36;
 int16_t WHERE_H = 26;
 
 static constexpr int16_t WX_SCREEN_W = DISP_W;
-static constexpr int16_t HOURLY_Y = (DISP_W >= 600) ? 168 : 86;
-static constexpr int16_t HOURLY_H = (DISP_W >= 600) ? 112 : 61;
+static constexpr int16_t HOURLY_Y = (DISP_W >= 600) ? 128 : 86;
+static constexpr int16_t HOURLY_H = (DISP_W >= 600) ? 132 : 61;
 
 bool isForecastPillVisible = false;
 unsigned long forecastPillShownMs = 0;
@@ -344,54 +344,34 @@ void drawHourlyForecastBar()
     const uint8_t cardBgAlpha = 145;
     const uint8_t detailAlpha = 225;
 
-    const int16_t slotW = (DISP_W >= 600) ? 59 : 38;
-    const int16_t startX = 8;
-    const int16_t boxH = (DISP_W >= 600) ? 88 : 51;
-    const int16_t bandH = (DISP_W >= 600) ? 56 : 31;
+    const bool bigWx = (DISP_W >= 600);
+    const int16_t gapW = bigWx ? 8 : 0;
+    const int16_t startX = bigWx ? 16 : 8;
+    const int16_t slotW = bigWx ? ((WX_SCREEN_W - (startX * 2) - (gapW * 7)) / 8) : 38;
+    const int16_t boxH = bigWx ? 114 : 51;
+    const int16_t bandH = bigWx ? 66 : 31;
 
     if (countdownFgSprite.width() != WX_SCREEN_W || countdownFgSprite.height() < bandH)
     {
-        Serial.println("[WX] countdownFgSprite not ready");
-        return;
+        countdownFgSprite.deleteSprite();
+        countdownFgSprite.setColorDepth(16);
+        if (countdownFgSprite.createSprite(WX_SCREEN_W, bandH) == nullptr)
+            return;
     }
 
-    // Tiny single-card 8-bit mask (38 x 51 = 1,938 bytes)
     TFT_eSprite cardMask(&tft);
     cardMask.setColorDepth(8);
     if (cardMask.createSprite(slotW, boxH) == nullptr)
-    {
-        Serial.println("[WX] cardMask alloc failed");
         return;
-    }
 
     uint16_t borderCol = TFT_DARKCYAN;
     uint16_t labelCol = TFT_CYAN;
     uint16_t activeDotCol = TFT_CYAN;
 
-    if (forecastViewMode == 1)
-    {
-        borderCol = TFT_BLUE;
-        labelCol = TFT_SKYBLUE;
-        activeDotCol = TFT_SKYBLUE;
-    }
-    else if (forecastViewMode == 2)
-    {
-        borderCol = TFT_PURPLE;
-        labelCol = TFT_MAGENTA;
-        activeDotCol = TFT_MAGENTA;
-    }
-    else if (forecastViewMode == 3)
-    {
-        borderCol = TFT_GOLD;
-        labelCol = TFT_YELLOW;
-        activeDotCol = TFT_GOLD;
-    }
-    else if (forecastViewMode == 4)
-    {
-        borderCol = TFT_DARKGREEN;
-        labelCol = TFT_GREEN;
-        activeDotCol = TFT_GREEN;
-    }
+    if (forecastViewMode == 1) { borderCol = TFT_BLUE; labelCol = TFT_SKYBLUE; activeDotCol = TFT_SKYBLUE; }
+    else if (forecastViewMode == 2) { borderCol = TFT_PURPLE; labelCol = TFT_MAGENTA; activeDotCol = TFT_MAGENTA; }
+    else if (forecastViewMode == 3) { borderCol = TFT_GOLD; labelCol = TFT_YELLOW; activeDotCol = TFT_GOLD; }
+    else if (forecastViewMode == 4) { borderCol = TFT_DARKGREEN; labelCol = TFT_GREEN; activeDotCol = TFT_GREEN; }
 
     int hourlyPages = (hourlyForecastCount > 16) ? 3 : ((hourlyForecastCount > 8) ? 2 : ((hourlyForecastCount > 0) ? 1 : 0));
     int dailyPages = (dailyForecastCount > 8) ? 2 : ((dailyForecastCount > 0) ? 1 : 0);
@@ -405,44 +385,49 @@ void drawHourlyForecastBar()
         for (int i = 0; i < 8; i++)
         {
             int idx = startIndex + i;
-            if (isDaily && idx >= 16)
-                continue;
-            if (!isDaily && idx >= 24)
-                continue;
+            if (isDaily && idx >= 16) continue;
+            if (!isDaily && idx >= 24) continue;
 
             const ForecastSlot &slot = isDaily ? dailyForecast.at(idx) : hourlyForecast.at(idx);
-            if (!slot.valid)
-                continue;
+            if (!slot.valid) continue;
 
             cardMask.fillSprite(TFT_BLACK);
             cardMask.setTextDatum(TC_DATUM);
-            cardMask.setTextFont(1);
+            const uint8_t wxFnt = bigWx ? 2 : 1;
+            cardMask.setTextFont(wxFnt);
             cardMask.setTextSize(1);
 
             int cx = slotW / 2;
-            cardMask.fillRoundRect(1, 0, slotW - 2, boxH, 5, TFT_NAVY);
-            cardMask.drawRoundRect(1, 0, slotW - 2, boxH, 5, borderCol);
+            cardMask.fillRoundRect(1, 0, slotW - 2, boxH, bigWx ? 10 : 5, TFT_NAVY);
+            cardMask.drawRoundRect(1, 0, slotW - 2, boxH, bigWx ? 10 : 5, borderCol);
 
             cardMask.setTextColor(labelCol, TFT_NAVY);
-            cardMask.drawString(slot.label, cx, 2, 1);
+            cardMask.drawString(slot.label, cx, bigWx ? 7 : 2, wxFnt);
 
-            drawMiniWeatherIcon(cardMask, cx, 17, slot.wmoCode, slot.isDay);
+            if (bigWx) {
+              drawMiniWeatherIcon(cardMask, cx, 42, slot.wmoCode, slot.isDay);
+            } else {
+              drawMiniWeatherIcon(cardMask, cx, 17, slot.wmoCode, slot.isDay);
+            }
 
             String tStr = String(slot.tempC);
-            int tw = cardMask.textWidth(tStr, 1);
-            int tx = cx - ((tw + 3) / 2);
+            const uint8_t tmpFnt = bigWx ? 4 : 1;
+            int tw = cardMask.textWidth(tStr, tmpFnt);
+            int tx = cx - ((tw + (bigWx ? 6 : 3)) / 2);
+            int ty = bigWx ? 62 : 28;
             cardMask.setTextDatum(TL_DATUM);
             cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
-            cardMask.drawString(tStr, tx, 28, 1);
-            cardMask.drawCircle(tx + tw + 1, 29, 1, TFT_WHITE);
+            cardMask.drawString(tStr, tx, ty, tmpFnt);
+            cardMask.drawCircle(tx + tw + (bigWx ? 3 : 1), ty + (bigWx ? 4 : 1), bigWx ? 2 : 1, TFT_WHITE);
             cardMask.setTextDatum(TC_DATUM);
 
+            int py = bigWx ? 91 : 39;
             if (gRainAsPercent)
             {
                 if (slot.precipProb >= 10)
                 {
                     cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                    cardMask.drawString(String(slot.precipProb) + "%", cx, 39, 1);
+                    cardMask.drawString(String(slot.precipProb) + "%", cx, py, wxFnt);
                 }
             }
             else if (slot.precipMm > 0.1f)
@@ -450,10 +435,10 @@ void drawHourlyForecastBar()
                 int roundedMm = (int)roundf(slot.precipMm);
                 String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
                 cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                cardMask.drawString(pStr, cx, 39, 1);
+                cardMask.drawString(pStr, cx, py, wxFnt);
             }
 
-            int sx = startX + (i * slotW);
+            int sx = startX + (i * (slotW + gapW));
             int16_t maxRow = min((int16_t)curH, (int16_t)(boxH - yOff));
             for (int16_t y = 0; y < maxRow; y++)
             {
@@ -471,9 +456,7 @@ void drawHourlyForecastBar()
                 }
             }
         }
-
-        // Draw page indicator dots directly into bottom band (yOff = 31, dotY = 56 -> localY = 25)
-        if (yOff > 0 && totalPages > 1)
+        if (((DISP_W >= 600) || yOff > 0) && totalPages > 1)
         {
             const int dotSpacing = 12;
             int startDotX = (WX_SCREEN_W / 2) - (((totalPages - 1) * dotSpacing) / 2);
@@ -494,7 +477,7 @@ void drawHourlyForecastBar()
             }
         }
 
-        countdownFgSprite.pushSprite(0, HOURLY_Y + yOff, 0, 0, (DISP_W >= 600) ? 492 : WX_SCREEN_W, curH);
+        countdownFgSprite.pushSprite(0, HOURLY_Y + yOff, 0, 0, WX_SCREEN_W, curH);
     }
 
     cardMask.deleteSprite();
@@ -697,7 +680,7 @@ void closeWeatherDetailPopup(bool isArrived)
 
 void restoreForecastPillBackground()
 {
-    const int16_t stripY = HOURLY_Y + 51; // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 114 : 51); // Just below the 51px forecast boxes (y = 137)
     const int16_t stripH = 22;            // Covers y = 137..158 (well above COUNTDOWN_Y = 169)
 
     // Reuse pre-allocated 320x48 countdownFgSprite so background restore never allocates heap
@@ -754,7 +737,7 @@ void showForecastPill()
         dotCol = TFT_GREEN;
     }
 
-    const int16_t stripY = HOURLY_Y + 51; // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 114 : 51); // Just below the 51px forecast boxes (y = 137)
     const int16_t stripH = 22;            // y = 137..158
     const int16_t pillY  = 1;             // screen y = 138..157 (overlays the page dots at y = 142)
     const int16_t pillH  = 20;

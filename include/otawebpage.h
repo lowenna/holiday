@@ -9,13 +9,13 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
   <title>Holiday Countdown</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #111; color: #eee; margin: 0; padding: 14px; }
-    .tabs { display: flex; max-width: 420px; margin: 0 auto 14px auto; background: #1c1c1e; padding: 4px; border-radius: 10px; border: 1px solid #2c2c2e; }
+    .tabs { display: flex; max-width: 820px; margin: 0 auto 14px auto; background: #1c1c1e; padding: 4px; border-radius: 10px; border: 1px solid #2c2c2e; }
     .tab-btn { flex: 1; margin: 0; padding: 10px 6px; background: transparent; color: #aaa; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
     .tab-btn.active { background: #00acc1; color: #fff; }
     .tab-btn:hover:not(.active) { background: #2c2c2e; color: #fff; }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
-    .card { background: #1c1c1e; max-width: 420px; margin: 0 auto 12px auto; padding: 16px 18px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.45); border: 1px solid #28282b; }
+    .card { background: #1c1c1e; max-width: 820px; margin: 0 auto 12px auto; padding: 16px 18px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.45); border: 1px solid #28282b; }
     .save-card { padding: 12px 18px; }
     h2 { color: #4dd0e1; margin: 0 0 10px 0; font-size: 15px; text-transform: uppercase; letter-spacing: 0.7px; }
     h3 { color: #4dd0e1; margin: 18px 0 8px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.6px; }
@@ -265,7 +265,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <span id="screenStatus" style="font-size:12px;color:#aaa;">Ready</span>
       </div>
-      <div style="background:#000;border:1px solid #333;border-radius:8px;overflow:hidden;width:100%;max-width:380px;aspect-ratio:320/240;margin:0 auto;" id="liveScreenBox" style="width:100%;max-width:800px;aspect-ratio:800/480;margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+      <div style="background:#000;border:1px solid #333;border-radius:8px;overflow:hidden;width:100%;max-width:800px;aspect-ratio:800/480;margin:0 auto;" id="liveScreenBox">
         <img id="liveScreenImg" alt="ESP32 Screen" style="width:100%;height:100%;display:block;image-rendering:pixelated;">
       </div>
       <div class="info-actions">
