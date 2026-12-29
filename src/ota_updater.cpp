@@ -297,37 +297,54 @@ static void performCloudOTA(const String &binUrl)
   int lastPct = -1;
   unsigned long lastDataMs = millis();
 
-  while ((http.connected() || stream->available() > 0) && (totalLen <= 0 || written < (size_t)totalLen))
+  unsigned long lastRxMs = millis();
+  while (totalLen <= 0 || written < (size_t)totalLen)
   {
     size_t avail = stream->available();
-    if (avail > 0)
+    if (!avail)
     {
-      int c = stream->readBytes(buff.data(), min(avail, buff.size()));
-      if (c > 0)
+      if (!http.connected() && !stream->available()) break;
+      if (millis() - lastRxMs > 15000UL) break;
+      delay(2);
+      continue;
+    }
+    lastRxMs = millis();
+    int toRead = (avail > sizeof(buf)) ? sizeof(buf) : (int)avail;
+    int r = stream->readBytes(buf, toRead);
+    if (r <= 0)
+    {
+      if (!http.connected() && !stream->available()) break;
+      delay(2);
+      continue;
+    }
+    if (written == 0)
+    {
+      if (!isValidChipFirmwareHeader(buf, (size_t)r))
       {
-        if (written == 0 && !isValidChipFirmwareHeader(buff.data(), (size_t)c))
-        {
-          Serial.println("[OTA] Rejected cloud binary: wrong ESP32 chip_id");
-          break;
-        }
-        if (Update.write(buff.data(), c) != (size_t)c)
-          break;
-        written += c;
-        lastDataMs = millis();
-
-        int pct = (totalLen > 0) ? (int)((written * 100UL) / (size_t)totalLen) : (int)min(99UL, (unsigned long)((written * 100UL) / 1450000UL));
-        if (pct != lastPct)
-        {
-          lastPct = pct;
-          drawOtaProgressScreen("Downloading firmware...", pct);
-        }
+        Update.abort();
+        http.end();
+        showScreenError("OTA FAILED", "Rejected cloud binary: wrong ESP32 chip_id", true, 3000);
+        otaServer.begin();
+        return;
       }
     }
-    else
+    if (Update.write(buf, (size_t)r) != (size_t)r)
     {
-      if (millis() - lastDataMs > 15000UL)
-        break;
-      delay(5);
+      Update.abort();
+      http.end();
+      showScreenError("OTA FAILED", "Flash write error during download.", true, 3000);
+      otaServer.begin();
+      return;
+    }
+    written += (size_t)r;
+    if (totalLen > 0)
+    {
+      int pct = (int)((written * 100ULL) / (size_t)totalLen);
+      if (pct != lastPct && (pct % 2 == 0 || pct == 100))
+      {
+        lastPct = pct;
+        drawOtaProgressScreen("Downloading firmware...", pct);
+      }
     }
   }
 
