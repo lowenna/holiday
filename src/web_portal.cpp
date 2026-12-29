@@ -386,7 +386,7 @@ static void handleSaveSettings()
   else if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
 
   writePreferences(hr, mn, dy, mo, yr, where);
-  extern bool hasHomeCoords; extern void drawStaticBackgroundImage(); extern void drawWhere(bool isArrived); extern void displayCurrentTimeSprite(time_t rawLocal); extern void drawHourlyStrip();
+  extern bool hasHomeCoords; extern void drawStaticBackgroundImage(); extern void drawWhere(bool isArrived); extern void displayCurrentTimeSprite(time_t rawLocal); extern void drawWeatherBadge();
   hasHomeCoords = false; hasHomeUtcOffset = false; gHomeUtcOffsetSec = 0;
   hasCachedCoords = false; hasDestUtcOffset = false;
   prefs.begin("geocode", false); prefs.remove("home_utc_off"); prefs.remove("home_name"); prefs.remove("dest_name"); prefs.end();
@@ -394,7 +394,7 @@ static void handleSaveSettings()
   drawStaticBackgroundImage();
   drawWhere(getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
   displayCurrentTimeSprite(time(nullptr));
-  drawHourlyStrip();
+  drawWeatherBadge();
   otaServer.send(200, "text/plain", "OK");
 }
 
