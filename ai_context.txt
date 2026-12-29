@@ -3835,20 +3835,26 @@ void drawStaticBackgroundImage()
 
 void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH)
 {
-  spr.setSwapBytes(true); spr.fillSprite(TFT_BLACK);
-  gSliceSpritePtr = &spr; gSliceMaxH = sliceH;
-  TJpgDec.setCallback(tftOutputBgSlice);
 #ifdef BOARD_WAVESHARE_43C
-  TJpgDec.setTargetSprite(&spr);
+  static uint16_t *sBgBuf = nullptr;
+  static bool sFl = false, sOk = false;
+  bool wf = (gHasValidFlashBg && LittleFS.exists("/bg.jpg"));
+  if (!sBgBuf) sBgBuf = (uint16_t *)ps_malloc((size_t)SCREEN_W * (size_t)SCREEN_H * 2);
+  if (sBgBuf) {
+    if (!sOk || sFl != wf) { drawStaticBackgroundImage(); tft.readRect(0, 0, SCREEN_W, SCREEN_H, sBgBuf); sFl = wf; sOk = true; }
+    int16_t y0 = constrain(screenY, (int16_t)0, (int16_t)(SCREEN_H - 1));
+    int16_t rows = min(sliceH, (int16_t)(SCREEN_H - y0));
+    spr.setSwapBytes(false); spr.fillSprite(TFT_BLACK);
+    if (rows > 0) spr.pushImage(0, 0, SCREEN_W, rows, sBgBuf + ((size_t)y0 * (size_t)SCREEN_W));
+    return;
+  }
 #endif
+  spr.setSwapBytes(true); spr.fillSprite(TFT_BLACK); gSliceSpritePtr = &spr; gSliceMaxH = sliceH;
+  TJpgDec.setCallback(tftOutputBgSlice);
   if (gHasValidFlashBg && LittleFS.exists("/bg.jpg")) TJpgDec.drawFsJpg(0, -screenY, "/bg.jpg", LittleFS);
   else TJpgDec.drawJpg(0, -screenY, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
-#ifdef BOARD_WAVESHARE_43C
-  TJpgDec.setTargetSprite(nullptr);
-#endif
   gSliceSpritePtr = nullptr; spr.setSwapBytes(false);
 }
-
 void sendBuiltinBgJpg(WebServer &srv){srv.send_P(200,"image/jpeg",(const char*)maldives__esp32__jpg,sizeof(maldives__esp32__jpg));}
 void initSprites(){topTimeSprite.deleteSprite();topTimeSprite.setColorDepth(16);topTimeSprite.createSprite(SCREEN_W,TOP_BAR_H);topTimeSprite.setSwapBytes(true);countdownFgSprite.deleteSprite();countdownFgSprite.setColorDepth(16);countdownFgSprite.createSprite(SCREEN_W,(DISP_W>=600)?108:32);countdownFgSprite.setSwapBytes(true);}
 void drawWifiSignalBars(int x,int y){int32_t r=WiFi.RSSI();int b=(WiFi.status()==WL_CONNECTED)?((r>=-55)?4:((r>=-67)?3:((r>=-78)?2:1))):0;uint16_t c=(b>=3)?TFT_GREEN:((b==2)?TFT_YELLOW:TFT_RED);for(int i=0;i<4;i++){int bh=3+i*3,bx=x+i*4,by=y+13-bh;topTimeSprite.fillRect(bx,by,3,bh,(i<b)?c:tft.alphaBlend(110,TFT_LIGHTGREY,topTimeSprite.readPixel(bx+1,by+bh/2)));}}
@@ -3874,7 +3880,7 @@ void drawWhere(bool isArrived){
   if(DISP_W>=600){
     const int16_t boxY=TOP_BAR_H+8,boxH=56,halfH=boxH;
     if(countdownFgSprite.width()!=SCREEN_W||countdownFgSprite.height()<halfH){countdownFgSprite.deleteSprite();countdownFgSprite.setColorDepth(16);countdownFgSprite.createSprite(SCREEN_W,108);}
-    for(int half=0;half<1;half++){
+    for(int half=0;half<2;half++){
       int16_t yOff=half*halfH,curH=min(halfH,(int16_t)(boxH-yOff));if(curH<=0)break;
       fillSpriteWithMaldivesSlice(countdownFgSprite,boxY+yOff,curH);
       uint16_t aaBg=countdownFgSprite.readPixel(SCREEN_W/2,curH/2);
@@ -3891,7 +3897,7 @@ void drawWhere(bool isArrived){
   if(!useSmooth){tft.unloadFont();tft.setFreeFont(&FreeSansBold12pt7b);tft.setTextSize(1);}
   int16_t boxY=constrain((int16_t)(gF1ModeEnabled?(WHERE_Y-12):(WHERE_Y-4)),(int16_t)(TOP_BAR_H+1),(int16_t)80),boxH=min((int16_t)(fontH+8),(int16_t)(88-boxY)),halfH=(boxH+1)/2;
   if(countdownFgSprite.width()!=SCREEN_W||countdownFgSprite.height()<halfH){countdownFgSprite.deleteSprite();countdownFgSprite.setColorDepth(16);countdownFgSprite.createSprite(SCREEN_W,32);}
-  if(countdownFgSprite.width()==SCREEN_W&&countdownFgSprite.height()>=halfH){for(int half=0;half<1;half++){int16_t yOff=half*halfH,curH=min(halfH,(int16_t)(boxH-yOff));if(curH<=0)break;fillSpriteWithMaldivesSlice(countdownFgSprite,boxY+yOff,curH);uint16_t aaBg=countdownFgSprite.readPixel(SCREEN_W/2,curH/2);if(useSmooth)countdownFgSprite.loadFont(NotoSansBold36);else{countdownFgSprite.setFreeFont(&FreeSansBold12pt7b);countdownFgSprite.setTextSize(1);}countdownFgSprite.setTextDatum(MC_DATUM);int16_t cx=SCREEN_W/2,cy=(boxH/2)+1-yOff;countdownFgSprite.setTextColor(tft.alphaBlend(175,0x0008,aaBg));countdownFgSprite.drawString(labelText,cx+2,cy+2);countdownFgSprite.setTextColor(gF1ModeEnabled?TFT_WHITE:(isArrived?TFT_GOLD:TFT_WHITE));countdownFgSprite.drawString(labelText,cx,cy);if(useSmooth)countdownFgSprite.unloadFont();countdownFgSprite.pushSprite(0,boxY+yOff,0,0,SCREEN_W,curH);}}
+  if(countdownFgSprite.width()==SCREEN_W&&countdownFgSprite.height()>=halfH){for(int half=0;half<2;half++){int16_t yOff=half*halfH,curH=min(halfH,(int16_t)(boxH-yOff));if(curH<=0)break;fillSpriteWithMaldivesSlice(countdownFgSprite,boxY+yOff,curH);uint16_t aaBg=countdownFgSprite.readPixel(SCREEN_W/2,curH/2);if(useSmooth)countdownFgSprite.loadFont(NotoSansBold36);else{countdownFgSprite.setFreeFont(&FreeSansBold12pt7b);countdownFgSprite.setTextSize(1);}countdownFgSprite.setTextDatum(MC_DATUM);int16_t cx=SCREEN_W/2,cy=(boxH/2)+1-yOff;countdownFgSprite.setTextColor(tft.alphaBlend(175,0x0008,aaBg));countdownFgSprite.drawString(labelText,cx+2,cy+2);countdownFgSprite.setTextColor(gF1ModeEnabled?TFT_WHITE:(isArrived?TFT_GOLD:TFT_WHITE));countdownFgSprite.drawString(labelText,cx,cy);if(useSmooth)countdownFgSprite.unloadFont();countdownFgSprite.pushSprite(0,boxY+yOff,0,0,SCREEN_W,curH);}}
   if(useSmooth)tft.unloadFont();else tft.setFreeFont(nullptr);tft.setTextDatum(TL_DATUM);
 }
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
@@ -3915,7 +3921,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", dispTm.tm_hour, dispTm.tm_min, dispTm.tm_sec);
   }
   int len = strlen(mainStr);
-  bool compact = (len >= 11);
+  bool compact = (len >= 11); const int16_t digitW = compact ? 27 : 28, sepW = compact ? 11 : 13; int16_t totalW = 0; for (int i = 0; i < len; i++) totalW += (mainStr[i] == 58 || mainStr[i] == 46) ? sepW : digitW; const int16_t startX = (SCREEN_W - totalW) / 2;
 #ifdef BOARD_WAVESHARE_43C
   if (bigCd) {
     const int16_t hW = 400, hH = 52, dw = compact ? 27 : 28, sw = compact ? 11 : 13;
@@ -3931,18 +3937,18 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
       }
       uint16_t aaBg = inDimClockMode ? TFT_BLACK : halfSpr.readPixel(hW / 2, hH / 2);
       uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg);
-      halfSpr.setFreeFont(nullptr); halfSpr.setTextFont(7); halfSpr.setTextSize(1); halfSpr.setTextDatum(MC_DATUM);
+      halfSpr.loadFont(NotoSansBold48Digits); halfSpr.setTextDatum(MC_DATUM);
       auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
         int16_t cx = sx; char chStr[2] = {0, 0};
         for (int i = 0; i < len; i++) {
           char ch = mainStr[i]; int16_t cw = (ch == ':' || ch == '.') ? sw : dw;
           if (ch == ':' && !showColon) { cx += cw; continue; }
           halfSpr.setTextColor(fg); chStr[0] = ch;
-          halfSpr.drawString(chStr, cx + (cw / 2) + dx, (hH / 2) + dy, 7); cx += cw;
+          halfSpr.drawString(chStr, cx + (cw / 2) + dx, (hH / 2) + 1 + dy); cx += cw;
         }
       };
       if (!inDimClockMode) drawPass(2, 2, shCol);
-      drawPass(0, 0, mainCol);
+      drawPass(0, 0, mainCol); halfSpr.unloadFont();
       halfSpr.pushRotateZoom(SCREEN_W / 2, boxY + (boxH / 2), 0.0f, 2.0f, 2.0f);
       halfSpr.deleteSprite();
     }
@@ -3958,7 +3964,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     countdownFgSprite.loadFont(NotoSansBold48Digits); countdownFgSprite.setTextDatum(MC_DATUM);
     int16_t cy = (boxH / 2) + 1 - yOff;
     auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
-      int16_t cx = (SCREEN_W - ((compact ? 27 : 28) * 8)) / 2; char chStr[2] = {0, 0};
+      int16_t cx = startX; char chStr[2] = {0, 0};
       for (int i = 0; i < len; i++) {
         char ch = mainStr[i]; int16_t cellW = (ch == ':' || ch == '.') ? (compact ? 11 : 13) : (compact ? 27 : 28);
         if (ch == ':' && !showColon) { cx += cellW; continue; }
@@ -9914,7 +9920,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.29.1722"
+#define FW_VERSION "2026.12.29.1740"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11328,12 +11334,11 @@ public:
   {
     auto *dst = getParent();
     if (!dst) return;
+    if (sx == 0 && sy == 0 && sw == width() && sh == height()) { lgfx::LGFX_Sprite::pushSprite(tx, ty); return; }
     dst->setClipRect(tx, ty, sw, sh);
-    if (sx == 0 && sy == 0 && sw == width() && sh == height()) { dst->clearClipRect(); lgfx::LGFX_Sprite::pushSprite(tx, ty); return; }
     lgfx::LGFX_Sprite::pushSprite(tx - sx, ty - sy);
     dst->clearClipRect();
   }
-
   uint16_t alphaBlend(uint8_t alpha, uint16_t fgc, uint16_t bgc)
   {
     uint32_t fg = (fgc | (fgc << 16)) & 0x07E0F81FUL;
@@ -12060,11 +12065,11 @@ set "PIO=%USERPROFILE%\.platformio\penv\Scripts\pio.exe"
 if not exist "%PIO%" set "PIO=pio"
 
 if not "%PORT%"=="" (
-  echo Building and uploading via %ENV% on %PORT%...
-  "%PIO%" run -d "%~dp0." -e "%ENV%" -t upload --upload-port "%PORT%"
+  echo Uploading prebuilt firmware via %ENV% on %PORT%...
+  "%PIO%" run -d "%~dp0." -e "%ENV%" -t nobuild -t upload --upload-port "%PORT%"
 ) else (
-  echo Building and uploading via %ENV%...
-  "%PIO%" run -d "%~dp0." -e "%ENV%" -t upload
+  echo Uploading prebuilt firmware via %ENV%...
+  "%PIO%" run -d "%~dp0." -e "%ENV%" -t nobuild -t upload
 )
 
 if errorlevel 1 (
@@ -12076,7 +12081,7 @@ exit /b 0
 :usage
 echo Usage: upload ^<az^|ws^> ^<com^|ota^> [comX]
 echo   e.g. upload az com com6   (or: upload az com6)
-echo        upload ws com com4   (or: upload ws com4)
+echo        upload ws com com6   (or: upload ws com6)
 echo        upload az ota
 echo        upload ws ota
 exit /b 1

@@ -225,12 +225,11 @@ public:
   {
     auto *dst = getParent();
     if (!dst) return;
+    if (sx == 0 && sy == 0 && sw == width() && sh == height()) { lgfx::LGFX_Sprite::pushSprite(tx, ty); return; }
     dst->setClipRect(tx, ty, sw, sh);
-    if (sx == 0 && sy == 0 && sw == width() && sh == height()) { dst->clearClipRect(); lgfx::LGFX_Sprite::pushSprite(tx, ty); return; }
     lgfx::LGFX_Sprite::pushSprite(tx - sx, ty - sy);
     dst->clearClipRect();
   }
-
   uint16_t alphaBlend(uint8_t alpha, uint16_t fgc, uint16_t bgc)
   {
     uint32_t fg = (fgc | (fgc << 16)) & 0x07E0F81FUL;

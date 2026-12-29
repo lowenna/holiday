@@ -34,11 +34,11 @@ set "PIO=%USERPROFILE%\.platformio\penv\Scripts\pio.exe"
 if not exist "%PIO%" set "PIO=pio"
 
 if not "%PORT%"=="" (
-  echo Building and uploading via %ENV% on %PORT%...
-  "%PIO%" run -d "%~dp0." -e "%ENV%" -t upload --upload-port "%PORT%"
+  echo Uploading prebuilt firmware via %ENV% on %PORT%...
+  "%PIO%" run -d "%~dp0." -e "%ENV%" -t nobuild -t upload --upload-port "%PORT%"
 ) else (
-  echo Building and uploading via %ENV%...
-  "%PIO%" run -d "%~dp0." -e "%ENV%" -t upload
+  echo Uploading prebuilt firmware via %ENV%...
+  "%PIO%" run -d "%~dp0." -e "%ENV%" -t nobuild -t upload
 )
 
 if errorlevel 1 (
@@ -50,7 +50,7 @@ exit /b 0
 :usage
 echo Usage: upload ^<az^|ws^> ^<com^|ota^> [comX]
 echo   e.g. upload az com com6   (or: upload az com6)
-echo        upload ws com com4   (or: upload ws com4)
+echo        upload ws com com6   (or: upload ws com6)
 echo        upload az ota
 echo        upload ws ota
 exit /b 1
