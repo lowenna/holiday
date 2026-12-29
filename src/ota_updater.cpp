@@ -253,6 +253,7 @@ static void performCloudOTA(const String &binUrl)
   }
 
   int totalLen = http.getSize();
+  Serial.printf("[OTA] totalLen=%d, freeSketch=%u, freeHeap=%u, maxAlloc=%u\n", totalLen, ESP.getFreeSketchSpace(), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   size_t bSz = (totalLen > 0) ? (size_t)totalLen : UPDATE_SIZE_UNKNOWN; if (!Update.begin(bSz))
   {
     http.end();
@@ -260,7 +261,7 @@ static void performCloudOTA(const String &binUrl)
     otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
-    showScreenError("UPDATE ERROR", "Not enough flash space.", true, 3000);
+    showScreenError("UPDATE ERROR", ("OTA err " + String(Update.getError()) + " sz=" + String(totalLen) + " max=" + String(ESP.getMaxAllocHeap())).c_str(), true, 3000);
     return;
   }
 
@@ -356,6 +357,7 @@ void checkAndPromptFirmwareUpdate()
   String binUrl = extractJsonString(payload, BOARD_OTA_KEY);
 #ifndef BOARD_WAVESHARE_43C
   if (binUrl.length() == 0) binUrl = extractJsonString(payload, "url");
+  Serial.printf("[OTA] version.json -> installed='%s', url='%s'\n", FW_VERSION, binUrl.c_str());
 #endif
 
   if (remoteVer.length() == 0 || binUrl.length() == 0 || remoteVer <= String(FW_VERSION))
