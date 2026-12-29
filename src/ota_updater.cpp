@@ -10,6 +10,7 @@ extern void playBeep(uint16_t freq, uint16_t durMs);
 #include <HTTPClient.h>
 #include <WebServer.h>
 #include <Update.h>
+#include "esp_bt.h"
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
 #else
@@ -222,6 +223,8 @@ static void performCloudOTA(const String &binUrl)
   // then release it right before Update.begin() so Updater::begin() is guaranteed a 4KB block.
   Serial.printf("[OTA] Cloud OTA heap=%u, maxAlloc=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 
+  btStop();
+  esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
   WiFiClientSecure client;
   client.setInsecure();
 
