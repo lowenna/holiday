@@ -166,11 +166,15 @@ public:
   using lgfx::LGFX_Device::drawString;
   size_t drawString(const char *string, int32_t x, int32_t y, uint8_t font)
   {
-    return draw_string(string, x, y, _text_style.datum, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+    const lgfx::v1::IFont *prev = getFont();
+    setFont(font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+    size_t r = lgfx::LGFX_Device::drawString(string, x, y);
+    setFont(prev);
+    return r;
   }
   size_t drawString(const String &string, int32_t x, int32_t y, uint8_t font)
   {
-    return draw_string(string.c_str(), x, y, _text_style.datum, font < 8 ? lgfx::v1::fontdata[font] : nullptr);
+    return drawString(string.c_str(), x, y, font);
   }
 
   using lgfx::LGFX_Device::drawCentreString;
@@ -290,6 +294,8 @@ public:
 struct TJpgDecCompat
 {
   typedef bool (*SketchCallback)(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap);
+  lgfx::LGFX_Sprite *_targetSpr = nullptr;
+  void setTargetSprite(lgfx::LGFX_Sprite *spr) { _targetSpr = spr; }
   void setJpgScale(uint8_t) {}
   void setSwapBytes(bool) {}
   void setCallback(SketchCallback) {}
@@ -303,31 +309,43 @@ struct TJpgDecCompat
         if ((m == 0xC0 || m == 0xC1 || m == 0xC2) && i + 9 < jpg_len) {
           uint16_t jh = (jpg_data[i + 5] << 8) | jpg_data[i + 6];
           uint16_t jw = (jpg_data[i + 7] << 8) | jpg_data[i + 8];
-          if (jw > 0 && jh > 0 && (jw != 800 || jh != 480) && x == 0) { sx = 800.0f / (float)jw; sy = 480.0f / (float)jh; }
+          if (jw > 0 && jh > 0 && (jw != 800 || jh != 480) && x == 0) {
+            sx = 800.0f / (float)jw;
+            sy = 480.0f / (float)jh;
+          }
           break;
         }
         if (len < 2) break;
         i += 2 + len;
       }
     }
-    tft.drawJpg(jpg_data, jpg_len, x, y, 0, 0, 0, 0, sx, sy);
+    if (_targetSpr != nullptr) {
+      _targetSpr->drawJpg(jpg_data, jpg_len, x, y, 0, 0, 0, 0, sx, sy);
+    } else {
+      tft.drawJpg(jpg_data, jpg_len, x, y, 0, 0, 0, 0, sx, sy);
+    }
   }
   void drawFsJpg(int32_t x, int32_t y, const char *path, fs::FS &fs = LittleFS)
   {
     drawJpgFile(fs, path, x, y);
-  }  void drawJpgFile(fs::FS &fs, const char *path, int32_t x = 0, int32_t y = 0) {
+  }
+  void drawJpgFile(fs::FS &fs, const char *path, int32_t x = 0, int32_t y = 0) {
     File f = fs.open(path, "r");
     if (!f) return;
     size_t sz = f.size();
     uint8_t *buf = (uint8_t *)ps_malloc(sz);
-    if (!buf) { f.close(); tft.drawJpgFile(fs, path, x, y); return; }
+    if (!buf) {
+      f.close();
+      if (_targetSpr != nullptr) _targetSpr->drawJpgFile(fs, path, x, y);
+      else tft.drawJpgFile(fs, path, x, y);
+      return;
+    }
     f.read(buf, sz);
     f.close();
     drawJpg(x, y, buf, sz);
     free(buf);
   }
-};
-static TJpgDecCompat TJpgDec;
+};static TJpgDecCompat TJpgDec;
 
 inline void ws43cSetBacklight(bool on)
 {

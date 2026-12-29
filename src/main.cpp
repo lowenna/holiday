@@ -628,7 +628,9 @@ void loop()
 #ifdef BOARD_WAVESHARE_43C
     if (!inDimClockMode && !isWeatherPopupOpen)
     {
+      extern void drawWaveshareCockpitWidgets(bool isArrived, long diffSecs);
       extern void drawWaveshareTopAndBottomChrome();
+      if (!gF1ModeEnabled) drawWaveshareCockpitWidgets(isArrived, (long)diffSecs);
       drawWaveshareTopAndBottomChrome();
     }
 #endif

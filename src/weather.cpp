@@ -344,9 +344,9 @@ void drawHourlyForecastBar()
     const uint8_t cardBgAlpha = 145;
     const uint8_t detailAlpha = 225;
 
-    const int16_t slotW = (DISP_W >= 600) ? 96 : 38;
+    const int16_t slotW = (DISP_W >= 600) ? 59 : 38;
     const int16_t startX = 8;
-    const int16_t boxH = (DISP_W >= 600) ? 94 : 51;
+    const int16_t boxH = (DISP_W >= 600) ? 88 : 51;
     const int16_t bandH = (DISP_W >= 600) ? 56 : 31;
 
     if (countdownFgSprite.width() != WX_SCREEN_W || countdownFgSprite.height() < bandH)
@@ -494,7 +494,7 @@ void drawHourlyForecastBar()
             }
         }
 
-        countdownFgSprite.pushSprite(0, HOURLY_Y + yOff, 0, 0, WX_SCREEN_W, curH);
+        countdownFgSprite.pushSprite(0, HOURLY_Y + yOff, 0, 0, (DISP_W >= 600) ? 492 : WX_SCREEN_W, curH);
     }
 
     cardMask.deleteSprite();
