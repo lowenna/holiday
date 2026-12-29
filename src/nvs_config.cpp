@@ -1,4 +1,5 @@
 #include "nvs_config.h"
+int gTargetYear = 2026, gTargetMonth = 12, gTargetDay = 5, gTargetHour = 10, gTargetMinute = 5;
 #include <Preferences.h>
 #include <WiFi.h>
 #ifdef BOARD_WAVESHARE_43C
@@ -86,18 +87,29 @@ void readPreferences()
   String year = prefs.getString("year", "");
   String where = prefs.getString("destination", "");
   gIslandPlusOne = prefs.getBool("island_plus_one", false);
-  hour.trim(); mins.trim(); day.trim(); month.trim(); year.trim(); where.trim();
+
+  if (prefs.isKey("year")) { int v = prefs.getInt("year", 0); if (v == 0) { String s = prefs.getString("year", ""); if (s.length() > 0) v = s.toInt(); } if (v > 2000) gTargetYear = v; }
+  if (prefs.isKey("month")) { int v = prefs.getInt("month", 0); if (v == 0) { String s = prefs.getString("month", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 1 && v <= 12) gTargetMonth = v; }
+  if (prefs.isKey("day")) { int v = prefs.getInt("day", 0); if (v == 0) { String s = prefs.getString("day", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 1 && v <= 31) gTargetDay = v; }
+  if (prefs.isKey("hour")) { int v = prefs.getInt("hour", -1); if (v < 0) { String s = prefs.getString("hour", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 0 && v <= 23) gTargetHour = v; }
+  if (prefs.isKey("minute")) { int v = prefs.getInt("minute", -1); if (v < 0) { String s = prefs.getString("minute", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 0 && v <= 59) gTargetMinute = v; }
+  gHasReturnDate = prefs.getBool("has_ret", false);
+  gRetYear = prefs.getInt("ret_year", 2026);
+  gRetMonth = prefs.getInt("ret_month", 12);
+  gRetDay = prefs.getInt("ret_day", 21);
+  gRetHour = prefs.getInt("ret_hour", 23);
+  gRetMinute = prefs.getInt("ret_minute", 0);  hour.trim(); mins.trim(); day.trim(); month.trim(); year.trim(); where.trim();
 
   if (hour.length() == 0 || day.length() == 0 || month.length() == 0 || year.length() == 0)
   {
     hour = "10"; mins = "00"; day = "05"; month = "12"; year = "2026";
     if (where.length() == 0) where = "Horubadhoo";
     prefs.putString("destination", where);
-    prefs.putString("year", year);
-    prefs.putString("month", month);
-    prefs.putString("day", day);
-    prefs.putString("hour", hour);
-    prefs.putString("minute", mins);
+    prefs.putInt("year", gTargetYear);
+    prefs.putInt("month", gTargetMonth);
+    prefs.putInt("day", gTargetDay);
+    prefs.putInt("hour", gTargetHour);
+    prefs.putInt("minute", gTargetMinute);
     prefs.putBool("island_plus_one", gIslandPlusOne);
   }
   prefs.end();
@@ -179,11 +191,11 @@ void writePreferences(String hour, String mins, String day, String month, String
 
   bool tzChanged = (prefs.getBool("island_plus_one", false) != gIslandPlusOne);
   prefs.putString("destination", destClean);
-  prefs.putString("year", year);
-  prefs.putString("month", month);
-  prefs.putString("day", day);
-  prefs.putString("hour", hour);
-  prefs.putString("minute", mins);
+  prefs.putInt("year", gTargetYear);
+  prefs.putInt("month", gTargetMonth);
+  prefs.putInt("day", gTargetDay);
+  prefs.putInt("hour", gTargetHour);
+  prefs.putInt("minute", gTargetMinute);
   prefs.putBool("island_plus_one", gIslandPlusOne);
   prefs.end();
 
@@ -303,4 +315,78 @@ void purgeLegacyNvsNamespaces()
   {
     if (prefs.begin(ns.c_str(), false)) { prefs.clear(); prefs.end(); }
   }
+}
+
+extern char gWhere[21];
+extern bool gIslandPlusOne;
+long gHomeUtcOffsetSec = 0;
+bool hasHomeUtcOffset = false;
+int gRetYear = 0, gRetMonth = 0, gRetDay = 0, gRetHour = 0, gRetMinute = 0;
+bool gHasReturnDate = false;
+
+static time_t makeUtcFromParts(int y, int mo, int d, int h, int mi) {
+  if (y < 2020 || mo < 1 || mo > 12 || d < 1 || d > 31) return 0;
+  int yr = y - (mo <= 2 ? 1 : 0);
+  int era = (yr >= 0 ? yr : yr - 399) / 400;
+  unsigned yoe = (unsigned)(yr - era * 400);
+  unsigned doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  long days = era * 146097L + (long)doe - 719468L;
+  return (time_t)(days * 86400L + h * 3600L + mi * 60L);
+}
+
+time_t getDepartureUtcEpoch() {
+  time_t localDep = makeUtcFromParts(gTargetYear, gTargetMonth, gTargetDay, gTargetHour, gTargetMinute);
+  if (localDep <= 0) return 0;
+  return localDep - (hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L);
+}
+
+time_t getReturnUtcEpoch() {
+  if (!gHasReturnDate) return 0;
+  time_t localRet = makeUtcFromParts(gRetYear, gRetMonth, gRetDay, gRetHour, gRetMinute);
+  if (localRet <= 0) return 0;
+  extern long getEffectiveDestOffsetSec();
+  extern bool hasDestUtcOffset;
+  long destOff = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
+  return localRet - destOff;
+}
+
+HolidayState getHolidayState(time_t nowUtc) {
+  if (strlen(gWhere) == 0) return HOLIDAY_ENDED;
+  time_t depUtc = getDepartureUtcEpoch();
+  if (depUtc <= 0) return HOLIDAY_ENDED;
+  if (nowUtc < depUtc) return HOLIDAY_COUNTDOWN;
+  time_t retUtc = getReturnUtcEpoch();
+  if (retUtc > depUtc && nowUtc < retUtc) return HOLIDAY_ACTIVE;
+  return HOLIDAY_ENDED;
+}
+
+long getActiveLocalOffsetSec(time_t nowUtc) {
+  if (getHolidayState(nowUtc) == HOLIDAY_ACTIVE) {
+    extern long getEffectiveDestOffsetSec();
+    extern bool hasDestUtcOffset;
+    return hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
+  }
+  return hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L;
+}
+
+time_t getHomeLocalEpoch(time_t nowUtc) { return nowUtc + (hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L); }
+time_t getDestLocalEpoch(time_t nowUtc) {
+  extern long getEffectiveDestOffsetSec();
+  extern bool hasDestUtcOffset;
+  long off = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
+  return nowUtc + off;
+}
+time_t getActiveLocalEpoch(time_t nowUtc) { return nowUtc + getActiveLocalOffsetSec(nowUtc); }
+
+void saveReturnDateSettings() {
+  Preferences p;
+  p.begin("holiday", false);
+  p.putInt("ret_year", gRetYear);
+  p.putInt("ret_month", gRetMonth);
+  p.putInt("ret_day", gRetDay);
+  p.putInt("ret_hour", gRetHour);
+  p.putInt("ret_minute", gRetMinute);
+  p.putBool("has_ret", gHasReturnDate);
+  p.end();
 }

@@ -1,3 +1,4 @@
+#include "nvs_config.h"
 #include "planets.h"
 #include "display_config.h"
 #include "audio.h"
@@ -438,7 +439,7 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
       }
       else
       {
-        localtime_r(&riseUtc, &rTm);
+        { time_t _ae = getActiveLocalEpoch(riseUtc); gmtime_r(&_ae, &rTm); };
       }
       char tBuf[12];
       snprintf(tBuf, sizeof(tBuf), "%02d:%02d", rTm.tm_hour, rTm.tm_min);

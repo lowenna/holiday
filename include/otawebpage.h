@@ -169,10 +169,14 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             <input type="date" id="fDate" name="date" required>
           </div>
           <div>
-            <label class="field">Departure Time (UK)</label>
+            <label class="field">Departure Time (Local)</label>
             <input type="time" id="fTime" name="time" required>
           </div>
         </div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px;">
+<div><label for="ret_date">Return Date (Destination)</label><input type="date" id="ret_date" name="ret_date"></div>
+<div><label for="ret_time">Return Time (Destination Local)</label><input type="time" id="ret_time" name="ret_time"></div>
+</div>
         <label class="chk" style="margin-top:10px;"><input type="checkbox" id="cIsl1h" name="isl1h" value="1">Resort uses +1 hour time (common in Maldives)</label>
 
         <label class="field" style="margin-top:14px;">Background Image</label>

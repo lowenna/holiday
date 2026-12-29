@@ -122,7 +122,7 @@ void displayCurrentTimeSprite(time_t rawLocal){
   const int16_t midY=TOP_BAR_H/2;drawWifiSignalBars(5,midY-7);
   topTimeSprite.setFreeFont(nullptr);topTimeSprite.setTextFont(2);topTimeSprite.setTextSize(1);topTimeSprite.setTextDatum(ML_DATUM);
   int x=27,mx=SCREEN_W-26;
-  if(rawLocal>1700000000L&&rawhol>0&&difftime(rawLocal,rawhol)>=0){String d="Day "+String(((int)difftime(rawLocal,rawhol)/86400)+1);topTimeSprite.setTextColor(TFT_GOLD);topTimeSprite.drawString(d,x,midY,2);x+=topTimeSprite.textWidth(d,2)+8;}
+  if(rawLocal>1700000000L&&getHolidayState(rawLocal)==HOLIDAY_ACTIVE&&rawhol>0&&difftime(rawLocal,rawhol)>=0){String d="Day "+String(((int)difftime(rawLocal,rawhol)/86400)+1);topTimeSprite.setTextColor(TFT_GOLD);topTimeSprite.drawString(d,x,midY,2);x+=topTimeSprite.textWidth(d,2)+8;}
   String st,sc;taskENTER_CRITICAL(&gWeatherMux);st=weatherTempStr;sc=weatherCondStr;taskEXIT_CRITICAL(&gWeatherMux);topTimeSprite.setTextColor(TFT_WHITE);
   if((weatherGeoFailed||homeGeoFailed)&&x<mx){topTimeSprite.setTextColor(TFT_ORANGE);topTimeSprite.drawString(weatherGeoFailed?"Destination not found":"Home not found",x,midY,2);}
   else if(gWeatherEnabled&&st.length()>0&&x<mx){topTimeSprite.drawString(st,x,midY,2);int tw=topTimeSprite.textWidth(st,2);topTimeSprite.drawCircle(x+tw+2,midY-4,2,TFT_WHITE);String sf="C "+(sc.startsWith("C ")?sc.substring(2):sc);while(sf.length()>0&&(x+tw+6+topTimeSprite.textWidth(sf,2))>mx)sf.remove(sf.length()-1);if(sf.length()>0)topTimeSprite.drawString(sf,x+tw+6,midY,2);}
@@ -131,7 +131,7 @@ void displayCurrentTimeSprite(time_t rawLocal){
 }
 void displaySSIDAndWhen(){displayCurrentTimeSprite(time(nullptr));}
 void drawWhere(bool isArrived){
-  String labelText=String(gWhere),subPillText="";
+  HolidayState _hs = getHolidayState(time(nullptr)); String labelText=String((_hs == HOLIDAY_ENDED && strlen(gHomeWhere) > 0 ? gHomeWhere : gWhere)); String subPillText="";
   if(gF1ModeEnabled){F1SessionInfo ns={};String gp,loc;int r=0,sn=2026;if(getNextF1Session(ns,gp,loc,r,sn)){labelText=loc.length()>0?loc:gp;subPillText="Next: "+String(ns.fullName);}else{labelText="Formula 1";subPillText=f1FetchInProgress?"Syncing schedule...":"Waiting for F1 data";}}
   if(labelText.length()==0)labelText="Holiday";
   if(DISP_W>=600){
@@ -147,7 +147,7 @@ void drawWhere(bool isArrived){
       countdownFgSprite.setTextColor(gF1ModeEnabled?TFT_WHITE:(isArrived?TFT_GOLD:TFT_WHITE));countdownFgSprite.drawString(labelText,cx,cy);
       countdownFgSprite.unloadFont();countdownFgSprite.pushSprite(0,boxY+yOff,0,0,SCREEN_W,curH);
     }
-    if(gF1ModeEnabled&&subPillText.length()>0){tft.setFreeFont(nullptr);tft.setTextFont(2);int16_t pw=tft.textWidth(subPillText,2)+18,ph=22,px=(SCREEN_W-pw)/2,py=boxY+boxH+4;tft.fillRoundRect(px,py,pw,ph,11,0x3000);tft.drawRoundRect(px,py,pw,ph,11,UI_DANGER);tft.setTextDatum(MC_DATUM);tft.setTextColor(TFT_WHITE,0x3000);tft.drawString(subPillText,SCREEN_W/2,py+(ph/2),2);tft.setTextDatum(TL_DATUM);}
+    if(gF1ModeEnabled&&subPillText.length()>0){tft.setFreeFont(nullptr);tft.setTextFont(2);int16_t pw=tft.textWidth(subPillText,2)+18; int16_t ph=22; int16_t px=(SCREEN_W-pw)/2; int16_t py=boxY+boxH+4;tft.fillRoundRect(px,py,pw,ph,11,0x3000);tft.drawRoundRect(px,py,pw,ph,11,UI_DANGER);tft.setTextDatum(MC_DATUM);tft.setTextColor(TFT_WHITE,0x3000);tft.drawString(subPillText,SCREEN_W/2,py+(ph/2),2);tft.setTextDatum(TL_DATUM);}
     return;
   }
   tft.loadFont(NotoSansBold36);bool useSmooth=(tft.textWidth(labelText)<=308);int16_t fontH=useSmooth?tft.fontHeight():26;
@@ -164,7 +164,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   const int16_t boxH = bigCd ? 104 : 52;
   const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : (bigCd ? 286 : 164);
   const int16_t halfH = boxH / 2;
-  int activeMode = (isArrived && countdownClockMode == 0) ? 1 : countdownClockMode;
+  HolidayState _hsNow = getHolidayState(rawLocal); int activeMode = (countdownClockMode == 0) ? ((_hsNow == HOLIDAY_ACTIVE) ? 1 : ((_hsNow == HOLIDAY_ENDED) ? 2 : 0)) : countdownClockMode;
   uint16_t mainCol = inDimClockMode ? 0x5AEB : gClockColor565;
   uint16_t shadowCol = (inDimClockMode || gClockColorIsBright) ? 0x0008 : TFT_WHITE;
   char mainStr[20];
@@ -174,7 +174,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   } else {
     struct tm dispTm = {};
     if (activeMode == 1) { long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L)); time_t destEp = rawLocal + effOffset; gmtime_r(&destEp, &dispTm); }
-    else localtime_r(&rawLocal, &dispTm);
+    else { time_t homeEp = getHomeLocalEpoch(rawLocal); gmtime_r(&homeEp, &dispTm); }
     snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", dispTm.tm_hour, dispTm.tm_min, dispTm.tm_sec);
   }
   int len = strlen(mainStr);
@@ -247,8 +247,8 @@ void hideClockModePill() {
 }
 void showClockModePill(bool isArrived) {
   if (isForecastPillVisible) hideForecastPill();
-  int activeMode = (isArrived && countdownClockMode == 0) ? 1 : countdownClockMode;
-  String label = (activeMode == 1 && hasDestUtcOffset) ? (String(gWhere) + " Time") : ((activeMode == 1 || activeMode == 2) ? "UK Time" : "Countdown");
+  HolidayState _hsNow = getHolidayState(time(nullptr)); int activeMode = (countdownClockMode == 0) ? ((_hsNow == HOLIDAY_ACTIVE) ? 1 : ((_hsNow == HOLIDAY_ENDED) ? 2 : 0)) : countdownClockMode;
+  String label = (activeMode == 1 && hasDestUtcOffset) ? (String(gWhere) + " Time") : ((activeMode == 1 || activeMode == 2) ? "Local Time" : "Countdown");
   int16_t stripY = inDimClockMode ? (SCREEN_H / 2 + 40) : (SCREEN_H - 26), stripH = inDimClockMode ? 24 : (SCREEN_H - stripY), pillY = inDimClockMode ? 3 : 2, pillH = 20;
   TFT_eSprite bgSpr(&tft), fgSpr(&tft); bgSpr.setColorDepth(16); if (bgSpr.createSprite(SCREEN_W, stripH) == nullptr) return;
   if (inDimClockMode) bgSpr.fillSprite(TFT_BLACK); else fillSpriteWithMaldivesSlice(bgSpr, stripY, stripH);
@@ -262,7 +262,7 @@ void showClockModePill(bool isArrived) {
   fgSpr.deleteSprite(); bgSpr.pushSprite(0, stripY); bgSpr.deleteSprite(); isClockModePillVisible = true; clockModePillShownMs = millis();
 }
 void cycleCountdownClockMode(bool isArrived) {
-  if (isArrived) countdownClockMode = (countdownClockMode == 2) ? 1 : 2;
+  HolidayState _hsTap = getHolidayState(time(nullptr)); if (_hsTap == HOLIDAY_ENDED) { countdownClockMode = 2; } else if (_hsTap == HOLIDAY_ACTIVE) { countdownClockMode = (countdownClockMode == 2) ? 1 : 2; }
   else { countdownClockMode = (countdownClockMode + 1) % 3; if (countdownClockMode == 1 && !hasDestUtcOffset) countdownClockMode = 2; }
   const int beeps[] = {784, 1047, 1319}; playBeep(beeps[countdownClockMode], 45); showClockModePill(isArrived);
 }

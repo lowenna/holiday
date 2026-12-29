@@ -559,7 +559,7 @@ void loop()
 
   time_t rawlocal = mktime(&timeinfo), nowUtc = time(nullptr);
   double diffSecs = difftime(rawhol, rawlocal);
-  bool isArrived = !gF1ModeEnabled && (diffSecs <= 0) && (rawlocal > 1700000000L);
+  bool isArrived = (getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
   if (gF1ModeEnabled)
   {
     time_t targetEp = getSelectedF1TargetEpoch(nowUtc);

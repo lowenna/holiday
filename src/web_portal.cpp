@@ -361,6 +361,18 @@ static void handleSaveSettings()
   if (!isValidDateTime(hr.toInt(), mn.toInt(), dy.toInt(), mo.toInt(), yr.toInt())) { otaServer.send(400, "text/plain", "Out of range"); return; }
 
   gIslandPlusOne = otaServer.hasArg("isl1h");
+    if (otaServer.hasArg("ret_date")) {
+      String rd = otaServer.arg("ret_date"), rt = otaServer.arg("ret_time");
+      if (rd.length() >= 10) {
+        gRetYear = rd.substring(0, 4).toInt();
+        gRetMonth = rd.substring(5, 7).toInt();
+        gRetDay = rd.substring(8, 10).toInt();
+        gRetHour = (rt.length() >= 2) ? rt.substring(0, 2).toInt() : 0;
+        gRetMinute = (rt.length() >= 5) ? rt.substring(3, 5).toInt() : 0;
+        gHasReturnDate = (gRetYear >= 2020);
+      } else { gHasReturnDate = false; }
+      saveReturnDateSettings();
+    }
   String bg = otaServer.arg("bg"); bg.trim();
   strlcpy(gBgSetting, bg.length() > 0 ? bg.c_str() : "builtin", sizeof(gBgSetting));
   String col = otaServer.arg("clkcol"); col.trim();
@@ -374,6 +386,15 @@ static void handleSaveSettings()
   else if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
 
   writePreferences(hr, mn, dy, mo, yr, where);
+  extern bool hasHomeCoords; extern void drawStaticBackgroundImage(); extern void drawWhere(bool isArrived); extern void displayCurrentTimeSprite(time_t rawLocal); extern void drawHourlyStrip();
+  hasHomeCoords = false; hasHomeUtcOffset = false; gHomeUtcOffsetSec = 0;
+  hasCachedCoords = false; hasDestUtcOffset = false;
+  prefs.begin("geocode", false); prefs.remove("home_utc_off"); prefs.remove("home_name"); prefs.remove("dest_name"); prefs.end();
+  lastWeatherFetchMs = 0;
+  drawStaticBackgroundImage();
+  drawWhere(getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
+  displayCurrentTimeSprite(time(nullptr));
+  drawHourlyStrip();
   otaServer.send(200, "text/plain", "OK");
 }
 

@@ -1,3 +1,4 @@
+#include <time.h>
 #pragma once
 #include <Arduino.h>
 #include <WiFiMulti.h>
@@ -28,3 +29,16 @@ void purgeLegacyNvsNamespaces();
 
 // Parses a hex RGB string (#RRGGBB) into RGB565 and updates brightness flag
 void setClockColorFromHex(const String &hexIn);
+extern long gHomeUtcOffsetSec;
+extern bool hasHomeUtcOffset;
+extern int gRetYear, gRetMonth, gRetDay, gRetHour, gRetMinute;
+extern bool gHasReturnDate;
+enum HolidayState { HOLIDAY_COUNTDOWN = 0, HOLIDAY_ACTIVE = 1, HOLIDAY_ENDED = 2 };
+HolidayState getHolidayState(time_t nowUtc);
+long getActiveLocalOffsetSec(time_t nowUtc);
+time_t getHomeLocalEpoch(time_t nowUtc);
+time_t getDestLocalEpoch(time_t nowUtc);
+time_t getActiveLocalEpoch(time_t nowUtc);
+time_t getDepartureUtcEpoch();
+time_t getReturnUtcEpoch();
+void saveReturnDateSettings();

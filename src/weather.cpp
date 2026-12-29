@@ -1,3 +1,4 @@
+#include "nvs_config.h"
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
 #else
@@ -515,7 +516,7 @@ void drawWeatherDetailPopup()
     tft.setTextSize(1);
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_WHITE, WX_CARD_ALT);
-    tft.drawString(String(gWhere) + " Weather", popX + 18, popY + 14, 2);
+    tft.drawString(String((getHolidayState(time(nullptr)) == HOLIDAY_ENDED && strlen(gHomeWhere) > 0) ? gHomeWhere : gWhere) + " Weather", popX + 18, popY + 14, 2);
 
     // Page indicator dots on right of header (Page 1 / Page 2)
     int16_t dot1X = popX + popW - 26;
@@ -1065,15 +1066,18 @@ void fetchDestinationWeather()
         }
     }
 
-    if (!gWeatherEnabled || !hasCachedCoords)
+    bool useHomeWx = (getHolidayState(time(nullptr)) == HOLIDAY_ENDED && hasHomeCoords);
+    float wxLat = useHomeWx ? homeLat : cachedLat;
+    float wxLon = useHomeWx ? homeLon : cachedLon;
+    if (!gWeatherEnabled || (!useHomeWx && !hasCachedCoords))
         return;
 
     const char *hourlyRainField = gRainAsPercent ? "precipitation_probability" : "precipitation";
     const char *dailyRainField  = gRainAsPercent ? "precipitation_probability_max" : "precipitation_sum";
 
     String wxUrl = String("http://") + "api." + "open-meteo.com" +
-                   "/v1/forecast?latitude=" + String(cachedLat, 4) +
-                   "&longitude=" + String(cachedLon, 4) +
+                   "/v1/forecast?latitude=" + String(wxLat, 4) +
+                   "&longitude=" + String(wxLon, 4) +
                    "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,weather_code,is_day" +
                    "&hourly=temperature_2m,weathercode,is_day," + String(hourlyRainField) + "&forecast_hours=25" +
                    "&daily=weathercode,temperature_2m_max," + String(dailyRainField) + ",uv_index_max,sunrise,sunset&forecast_days=16&timezone=auto";
@@ -1149,8 +1153,17 @@ void fetchDestinationWeather()
         float utcOff = 0.0f;
         if (extractJsonNumber(wxPayload, "utc_offset_seconds", utcOff))
         {
-            destUtcOffsetSec = (long)roundf(utcOff);
-            hasDestUtcOffset = true;
+            if (useHomeWx) {
+                gHomeUtcOffsetSec = (long)roundf(utcOff);
+                hasHomeUtcOffset = true;
+                Preferences gp;
+                gp.begin("geocode", false);
+                gp.putLong("home_utc_off", gHomeUtcOffsetSec);
+                gp.end();
+            } else {
+                destUtcOffsetSec = (long)roundf(utcOff);
+                hasDestUtcOffset = true;
+            }
         }
 
         String curKey = String(char(34)) + "current" + String(char(34)) + ":{";
