@@ -297,6 +297,7 @@ static void performCloudOTA(const String &binUrl)
   int lastPct = -1;
   unsigned long lastDataMs = millis();
 
+  stream->setTimeout(15000);
   unsigned long lastRxMs = millis();
   while (totalLen <= 0 || written < (size_t)totalLen)
   {

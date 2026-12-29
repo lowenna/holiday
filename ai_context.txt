@@ -7187,6 +7187,7 @@ static void performCloudOTA(const String &binUrl)
   int lastPct = -1;
   unsigned long lastDataMs = millis();
 
+  stream->setTimeout(15000);
   unsigned long lastRxMs = millis();
   while (totalLen <= 0 || written < (size_t)totalLen)
   {
@@ -10582,7 +10583,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.29.1336"
+#define FW_VERSION "2026.12.29.1348"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
