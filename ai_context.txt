@@ -6900,6 +6900,7 @@ extern void playBeep(uint16_t freq, uint16_t durMs);
 #include <HTTPClient.h>
 #include <WebServer.h>
 #include <Update.h>
+#include <ESPmDNS.h>
 #include "esp_heap_caps.h"
 #include "esp_bt.h"
 #ifdef BOARD_WAVESHARE_43C
@@ -7106,6 +7107,8 @@ static void performCloudOTA(const String &binUrl)
   countdownFgSprite.deleteSprite();
   freeCustomBgBuffer();
   otaServer.stop();
+  MDNS.end();
+  WiFi.setSleep(false);
   WiFi.scanDelete();
 
   otaInProgress = false;
@@ -7126,36 +7129,12 @@ static void performCloudOTA(const String &binUrl)
   WiFiClientSecure client;
   client.setInsecure();
 
-  String finalUrl = binUrl;
-  {
-    WiFiClientSecure redirClient;
-    redirClient.setInsecure();
-    HTTPClient redirHttp;
-    redirHttp.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-    redirHttp.setConnectTimeout(10000);
-    redirHttp.setTimeout(10000);
-    const char *hdrs[] = {"Location"};
-    redirHttp.collectHeaders(hdrs, 1);
-    if (redirHttp.begin(redirClient, binUrl))
-    {
-      int rc = redirHttp.sendRequest("HEAD");
-      if ((rc == 301 || rc == 302 || rc == 307 || rc == 308) && redirHttp.hasHeader("Location"))
-      {
-        finalUrl = redirHttp.header("Location");
-      }
-      redirHttp.end();
-    }
-  }
-  Serial.printf("[OTA] Resolved bin URL (max8bit=%u): %s\n",
-                heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL),
-                finalUrl.c_str());
-
   HTTPClient http;
-  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setConnectTimeout(10000);
   http.setTimeout(20000);
 
-  if (!http.begin(client, finalUrl))
+  if (!http.begin(client, binUrl))
   {
     otaInProgress = false;
     otaServer.begin();
@@ -10586,7 +10565,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.29.1315"
+#define FW_VERSION "2026.12.29.1326"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -12492,41 +12471,117 @@ exit /b 0
 ===== FILE: README.md =====
 # Dual-Board ESP32 Holiday & Formula 1 Countdown (`lowenna/holiday`)
 
-Multi-target PlatformIO firmware supporting both:
-1. **AZ-Touch MOD (`az-delivery-devkit-v4`)**: ESP32-D0WDQ6, 4 MB Flash, `320x240` ILI9341 SPI TFT + XPT2046 resistive touch + PWM piezo audio.
-2. **Waveshare ESP32-S3-Touch-LCD-4.3C / ESP32-S3-DevKitC-1 N16R8 (`waveshare-43c`)**: ESP32-S3-WROOM-1-N16R8 (16 MB Flash, 8 MB OPI PSRAM), `800x480` ST7262 RGB IPS + GT911 capacitive touch + CH422G I2C expander + ES8311 I2S DAC.
+Multi-target PlatformIO firmware for a live Holiday & Formula 1 countdown clock with automatic weather/marine forecasts, ISS orbital pass tracking, Solar System planet visibility, web configuration portal, and dual-channel OTA updates.
 
 ---
 
-## Current Architecture & Recent Updates
-* **Waveshare 4.3C (`800x480`) Clean Touchscreen UI (`#ifdef BOARD_WAVESHARE_43C`)**:
-  * **Matching Top & Bottom Pull Bars**: Clean top-center grab bar opens the slide-down menu (**Holiday / Formula 1** mode toggle, **Brightness** slider, **Volume** slider, **Settings & QR**, **Dim Screen**, and **Lights Game**).
-  * **macOS-Style Auto-Hiding Icon Dock**: 6-icon bottom dock (`Holiday`, `ISS`, `Sky`, `Rain`, `Formula 1`, `Settings`) that auto-hides into the bottom grab bar after 5.5 seconds of inactivity.
-  * **Flowing Startup Screen**: Smooth ocean-wave startup animation in `src/boot_wifi.cpp`.
-  * **Full-Screen `800x480` Scaling**: All screens (`Holiday`, `Formula 1` + 4-tab F1 Hub, `Weather` + `Rain` chart, `ISS Tracker`, `Planets & Moon`, and `Settings QR`) scale dynamically via `DISP_W` / `DISP_H` (`include/display_config.h`), with automatic `800x480` JPEG block upscaling for `320x240` images.
-* **Headless ESP32-S3-DevKitC-1 N16R8 Safe Boot (`include/waveshare_43c_hal.h` & `src/audio.cpp`)**:
-  * Probes I2C (`SDA=8, SCL=9`) once on boot for CH422G (`0x24`), GT911 (`0x5D`/`0x14`), and ES8311 (`0x18`), skipping I2C bus calls cleanly when running on a bare DevKitC-1 without an LCD attached.
-* **Dynamic Web Portal & Remote Screen (`src/web_portal.cpp` & `include/otawebpage.h`)**:
-  * Device mDNS hostname: `countdown-xxxx.local` (4-hex-digit MAC suffix).
-  * `/screen.bmp` streams `DISP_W x DISP_H` (`800x480` on S3, `320x240` on AZ-Touch) in 32-row PSRAM bursts and accepts remote `/tap?x=...&y=...` clicks from the browser.
-  * `/sysinfo` exposes full silicon, OPI PSRAM (`psramTotal` / `psramFree`), flash mode, coordinates, timezone, and weather sync telemetry.
-* **AZ-Touch Calibration & Touch Zone Fixes (`src/touch_backlight.cpp` & `src/main.cpp`)**:
-  * Fixed signed negative denominators for inverted XPT2046 axes in `getTouchPixel()` and restored the top-right Settings gear hitbox.
+## Supported Hardware Targets
+
+| PlatformIO Environment | Board / SoC | Display & Touch | Audio | Flash / RAM |
+| :--- | :--- | :--- | :--- | :--- |
+| **`az-delivery-devkit-v4-com3`**<br>**`az-delivery-devkit-v4-ota`** | **AZ-Touch MOD** (`esp32dev`, ESP32-D0WDQ6) | `320x240` ILI9341 SPI TFT + XPT2046 resistive touch (PWM backlight on GPIO 15) | Passive piezo beeper (LEDC PWM on GPIO 21) | 4 MB Flash, 520 KB SRAM (no PSRAM) |
+| **`waveshare-43c-usb`**<br>**`waveshare-43c-ota`** | **Waveshare ESP32-S3-Touch-LCD-4.3C** & **ESP32-S3-DevKitC-1 N16R8** (`BOARD_WAVESHARE_43C`) | `800x480` ST7262 16-bit RGB IPS + GT911 capacitive touch + CH422G I2C expander | ES8311 I2S DAC + speaker amp | 16 MB Flash (QIO), 8 MB OPI PSRAM |
 
 ---
 
-## Build, Upload & Release Scripts
-* **`build.cmd`**: Compiles both `az-delivery-devkit-v4-ota` and `waveshare-43c-ota` without committing or pushing.
-* **`upload.cmd`**:
-  * `upload az com3` / `upload az ota` â€” flashes AZ-Touch via USB or Wi-Fi OTA (`http://countdown-3811.local/update`).
-  * `upload ws comX` / `upload ws ota` â€” flashes Waveshare / ESP32-S3 via USB (`UART` port) or Wi-Fi OTA.
-* **`publish.cmd`**: Builds both targets, stamps `FW_VERSION`, writes `firmware/firmware-aztouch.bin`, `firmware/firmware-waveshare-43c.bin`, and `firmware/version.json`, regenerates `ai_context.txt`, and commits/pushes to GitHub.
+## Architecture & Directory Layout
+
+```text
+â”œâ”€â”€ platformio.ini              # Dual-board build & OTA upload environments
+â”œâ”€â”€ build.cmd                   # Compiles both AZ-Touch and Waveshare S3 OTA binaries
+â”œâ”€â”€ upload.cmd                  # Flashes AZ-Touch or Waveshare S3 via COM port or Wi-Fi OTA
+â”œâ”€â”€ publish.cmd                 # Builds both targets, stamps FW_VERSION, updates firmware/, bundles ai_context.txt, pushes to GitHub
+â”œâ”€â”€ serial.cmd                  # Opens PlatformIO serial monitor (115200 baud)
+â”œâ”€â”€ ota_push.py                 # Standalone HTTP multipart OTA pusher
+â”œâ”€â”€ make_clock_font.py          # Custom font generator for large countdown digits
+â”œâ”€â”€ backgrounds/
+â”‚   â”œâ”€â”€ manifest.json           # Preset background catalog ({ "id": "<slug>", "name": "<Label>" })
+â”‚   â”œâ”€â”€ <slug>_320x240.jpg      # 4:3 preset image for AZ-Touch (< 64 KB)
+â”‚   â””â”€â”€ <slug>_800x480.jpg      # 5:3 widescreen preset image for Waveshare S3 (< 256 KB)
+â”œâ”€â”€ firmware/
+â”‚   â”œâ”€â”€ firmware-aztouch.bin    # Published AZ-Touch OTA binary (chip_id 0x0000)
+â”‚   â”œâ”€â”€ firmware-waveshare-43c.bin # Published Waveshare S3 OTA binary (chip_id 0x0009)
+â”‚   â””â”€â”€ version.json            # Cloud OTA manifest ("version", "url", "urls": { "aztouch", "waveshare-43c" })
+â”œâ”€â”€ scripts/
+â”‚   â”œâ”€â”€ publish_firmware.py     # PlatformIO pre/post build hook: stamps FW_VERSION & writes firmware/ artifacts
+â”‚   â””â”€â”€ make_commit_msg.py      # Generates commit message stamped with FW_VERSION
+â”œâ”€â”€ include/
+â”‚   â”œâ”€â”€ display_config.h        # DISP_W, DISP_H, MAX_BG_BYTES (64 KB vs 256 KB), UI scaling constants
+â”‚   â”œâ”€â”€ waveshare_43c_hal.h     # LovyanGFX Panel_RGB + Bus_RGB, CH422G I2C expander, GT911 touch, safe headless I2C probe
+â”‚   â”œâ”€â”€ gpiopins.h              # Pin assignments for AZ-Touch SPI TFT, touch, backlight, and piezo
+â”‚   â”œâ”€â”€ otawebpage.h            # Embedded 4-tab responsive Web Portal (Settings, Screen, Update, Info)
+â”‚   â”œâ”€â”€ fw_version.h            # Auto-stamped build version (YYYY.MM.DD.HHMM)
+â”‚   â””â”€â”€ ...                     # Module headers (f1.h, holiday_ui.h, iss.h, nvs_config.h, planets.h, weather.h, web_portal.h)
+â””â”€â”€ src/
+    â”œâ”€â”€ main.cpp                # Setup, FreeRTOS task orchestration, main loop, touch routing, dim clock mode
+    â”œâ”€â”€ boot_wifi.cpp           # 5-slot NVS Wi-Fi manager, captive setup AP + QR code, NTP + HTTPS Date fallback time sync
+    â”œâ”€â”€ holiday_ui.cpp          # Countdown rendering, Maldives/custom JPEG rendering, Waveshare pull-down menu & auto-hiding dock
+    â”œâ”€â”€ f1.cpp                  # Formula 1 mode, 4-tab F1 Hub (Weekend, Drivers, Teams, Calendar), background Jolpi/Sportstimes sync
+    â”œâ”€â”€ weather.cpp             # Open-Meteo geocoding, 16-day + 25-hour weather & marine sea/wave forecast, full-width forecast strip
+    â”œâ”€â”€ iss.cpp                 # Live ISS orbital telemetry (wheretheiss.at) + 72-hour visible pass predictor
+    â”œâ”€â”€ planets.cpp             # Solar System planet horizon positions, visibility windows, and lunar phase illumination
+    â”œâ”€â”€ touch_backlight.cpp     # XPT2046 resistive calibration & auto-dimming backlight controller
+    â”œâ”€â”€ audio.cpp               # Dual-target audio engine (LEDC PWM piezo on ESP32; ES8311 I2S synth on ESP32-S3)
+    â”œâ”€â”€ nvs_config.cpp          # NVS Preferences load/save/migration across namespaces
+    â”œâ”€â”€ ota_updater.cpp         # Boot-time GitHub cloud OTA check/prompt + manual/cloud flasher with chip-ID guard
+    â””â”€â”€ web_portal.cpp          # WebServer endpoints (/sysinfo, /screen.bmp, /tap, /save, /uploadbg, /checkota, /cloudota, /reboot, /update)
+```
 
 ---
 
-## AI Context Bundle (`ai_context.txt`)
-* `bundle_ai.ps1` packs the repository headers, source files, and configuration into `ai_context.txt` (automatically regenerated on every `publish.cmd` run).
-* Attach both `ai_context.txt` and `README.md` at the start of any new AI session for full project context.
+## Key Technical Subsystems
+
+### 1. Waveshare 4.3C (`800x480`) & Headless ESP32-S3 Support
+* **LovyanGFX RGB Framebuffer (`include/waveshare_43c_hal.h`):** Configures `lgfx::Panel_RGB` + `lgfx::Bus_RGB` with an `800x480x2` (`768 KB`) framebuffer allocated in **8 MB OPI PSRAM**.
+* **Headless DevKitC-1 Safe Boot:** Probes I2C (`SDA=8, SCL=9`, `50 ms` timeout) once on boot for CH422G (`0x24`), GT911 (`0x5D`/`0x14`), and ES8311 (`0x18`). When running on a bare ESP32-S3-DevKitC-1 without peripherals attached, I2C and I2S calls are cleanly bypassed while `/screen.bmp` still streams the `800x480` PSRAM framebuffer to the browser.
+* **Touchscreen Chrome (`src/holiday_ui.cpp`):**
+  * **Top Pull-Down Panel:** Slide-down control center with **Brightness** slider, **Volume** slider, **Settings & QR**, and **Dim Screen**.
+  * **Auto-Hiding 6-Icon Dock:** Bottom dock (`Holiday`, `ISS`, `Sky`, `Rain`, `Formula 1`, `Settings`) that tucks into a bottom pull bar after 5.5 seconds of inactivity.
+  * **Factory-Calibrated Touch:** GT911 capacitive touch bypasses the AZ-Touch resistive calibration prompt on boot.
+
+### 2. Web Portal & Remote Screen Mirror (`src/web_portal.cpp` & `include/otawebpage.h`)
+* **mDNS Discovery:** Advertises `http://countdown-xxxx.local` (4-hex-digit MAC suffix).
+* **Live Screen & Remote Touch:**
+  * `GET /screen.bmp` streams a `DISP_W x DISP_H` 24-bit BMP (`320x240` on AZ-Touch, `800x480` on S3 using `ps_malloc`) in 32-row bursts.
+  * `POST /tap?x=...&y=...` injects touch coordinates directly into the main UI loop for full remote control from a browser.
+* **Dual-Resolution Background Pipeline:**
+  * Selecting a photo or image URL in **Settings** encodes both a `320x240` (4:3) JPEG and an `800x480` (5:3) JPEG in the browser, uploads the target board's resolution to `/littlefs/bg.jpg`, and provides download links for both files to add to `backgrounds/`.
+* **Telemetry & NVS Inspector (`GET /sysinfo`):**
+  * Reports dual-core CPU load (`Core 0` / `Core 1`), loop Hz, internal DRAM heap, 8 MB OPI PSRAM usage, LittleFS usage, decoded NVS keys (including 4-byte `float` geocode blobs and `int16` touch keys), and provides **Reboot Device** (`POST /reboot`) and per-namespace NVS reset controls.
+
+### 3. NVS Namespaces
+| Namespace | Contents |
+| :--- | :--- |
+| `holiday` | `where`, `year`, `month`, `day`, `hour`, `minute`, `isl1h`, `bg`, `clkcol`, `f1_mode` |
+| `location` | `home_city` |
+| `display` | `weather_enabled`, `rain_as_percent`, `sound_enabled`, `auto_dim` |
+| `touch` | `min_x`, `max_x`, `min_y`, `max_y`, `tl_x..bl_y` (AZ-Touch resistive calibration only) |
+| `geocode` | `home_name`, `home_latitude`, `home_longitude`, `dest_name`, `dest_latitude`, `dest_longitude` (4-byte floats) |
+| `wifi_networks` | `ssid_0..ssid_4`, `password_0..password_4` (up to 5 saved Wi-Fi networks) |
+
+### 4. Dual-Board OTA & Chip-ID Protection (`src/ota_updater.cpp`)
+* Every firmware upload inspects byte `0` (`0xE9` ESP image magic) and bytes `12-13` (`esp_chip_id_t`: `0x0000` for ESP32, `0x0009` for ESP32-S3) to reject cross-board binaries before erasing flash.
+* On the 4 MB AZ-Touch (which has no PSRAM), cloud OTA resolves GitHub's `302` redirect in a scoped `HEAD` request and frees display sprites + `otaServer` before opening the firmware TLS stream.
+
+---
+
+## Build, Upload & Release Commands
+
+```bat
+:: Compile both AZ-Touch and Waveshare S3 OTA binaries
+build.cmd
+
+:: Flash AZ-Touch via USB (COM3) or Wi-Fi OTA
+upload.cmd az com3
+upload.cmd az ota
+
+:: Flash Waveshare 4.3C / ESP32-S3 via USB or Wi-Fi OTA
+upload.cmd ws com5
+upload.cmd ws ota
+
+:: Build both targets, stamp FW_VERSION, update firmware/, regenerate ai_context.txt, and push
+publish.cmd
+```
 
 https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/ai_context.txt
 ===== FILE: serial.cmd =====

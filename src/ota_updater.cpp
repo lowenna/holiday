@@ -10,6 +10,7 @@ extern void playBeep(uint16_t freq, uint16_t durMs);
 #include <HTTPClient.h>
 #include <WebServer.h>
 #include <Update.h>
+#include <ESPmDNS.h>
 #include "esp_heap_caps.h"
 #include "esp_bt.h"
 #ifdef BOARD_WAVESHARE_43C
@@ -216,6 +217,8 @@ static void performCloudOTA(const String &binUrl)
   countdownFgSprite.deleteSprite();
   freeCustomBgBuffer();
   otaServer.stop();
+  MDNS.end();
+  WiFi.setSleep(false);
   WiFi.scanDelete();
 
   otaInProgress = false;
@@ -236,36 +239,12 @@ static void performCloudOTA(const String &binUrl)
   WiFiClientSecure client;
   client.setInsecure();
 
-  String finalUrl = binUrl;
-  {
-    WiFiClientSecure redirClient;
-    redirClient.setInsecure();
-    HTTPClient redirHttp;
-    redirHttp.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-    redirHttp.setConnectTimeout(10000);
-    redirHttp.setTimeout(10000);
-    const char *hdrs[] = {"Location"};
-    redirHttp.collectHeaders(hdrs, 1);
-    if (redirHttp.begin(redirClient, binUrl))
-    {
-      int rc = redirHttp.sendRequest("HEAD");
-      if ((rc == 301 || rc == 302 || rc == 307 || rc == 308) && redirHttp.hasHeader("Location"))
-      {
-        finalUrl = redirHttp.header("Location");
-      }
-      redirHttp.end();
-    }
-  }
-  Serial.printf("[OTA] Resolved bin URL (max8bit=%u): %s\n",
-                heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL),
-                finalUrl.c_str());
-
   HTTPClient http;
-  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setConnectTimeout(10000);
   http.setTimeout(20000);
 
-  if (!http.begin(client, finalUrl))
+  if (!http.begin(client, binUrl))
   {
     otaInProgress = false;
     otaServer.begin();
