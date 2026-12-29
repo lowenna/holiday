@@ -132,7 +132,11 @@ void readPreferences()
 
   loadCustomBgFromFlash();
 
-  prefs.begin("touch", true);
+  prefs.begin("touch", false);
+  const char *legacyTouchKeys[] = {"ccal", "tlx", "tly", "trx", "try", "brx", "bry", "blx", "bly"};
+  for (const char *lk : legacyTouchKeys) {
+    if (prefs.isKey(lk)) prefs.remove(lk);
+  }
   gTouchMinX = (int16_t)prefs.getInt("min_x", 370);
   gTouchMaxX = (int16_t)prefs.getInt("max_x", 3700);
   gTouchMinY = (int16_t)prefs.getInt("min_y", 3600);

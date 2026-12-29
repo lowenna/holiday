@@ -35,3 +35,5 @@ Multi-target PlatformIO firmware supporting both:
 ## AI Context Bundle (`ai_context.txt`)
 * `bundle_ai.ps1` packs the repository headers, source files, and configuration into `ai_context.txt` (automatically regenerated on every `publish.cmd` run).
 * Attach both `ai_context.txt` and `README.md` at the start of any new AI session for full project context.
+
+https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/ai_context.txt

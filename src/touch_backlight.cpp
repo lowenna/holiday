@@ -193,6 +193,10 @@ void runTouchCalibration()
     p.putInt("br_y", gCalBRY);
     p.putInt("bl_x", gCalBLX);
     p.putInt("bl_y", gCalBLY);
+    const char *legacyKeys[] = {"ccal", "tlx", "tly", "trx", "try", "brx", "bry", "blx", "bly"};
+    for (const char *lk : legacyKeys) {
+      if (p.isKey(lk)) p.remove(lk);
+    }
     p.end();
   }
 

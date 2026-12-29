@@ -16,7 +16,7 @@ if errorlevel 1 (
 )
 
 echo [3/4] Regenerating ai_context.txt...
-powershell -NoProfile -Command "$root = (Get-Location).Path; $files = @(Get-ChildItem -Path 'src\*','include\*' -File -Include *.c,*.cpp,*.h -Exclude maldives.h,NotoSansBold36.h,NotoSansBold48Digits.h,FreeSans7pt7b.h) + @(Get-ChildItem -Path $root -File -Include *.ini,*.py,*.cmd,*.md,*.txt -Exclude ai_context.txt) + @(Get-ChildItem -Path 'scripts\*' -File -Include *.py -ErrorAction SilentlyContinue); $files | ForEach-Object { '===== FILE: ' + $_.FullName.Replace($root + '\','') + ' ====='; Get-Content $_.FullName } | Out-File -Encoding utf8 ai_context.txt"
+powershell -NoProfile -Command "$root = (Get-Location).Path; $files = @(Get-ChildItem -Path 'src\*','include\*' -File -Include *.c,*.cpp,*.h -Exclude maldives.h,NotoSansBold36.h,NotoSansBold48Digits.h,FreeSans7pt7b.h) + @(Get-ChildItem -Path ($root + '\*') -File -Include *.ini,*.py,*.cmd,*.md,*.txt -Exclude ai_context.txt) + @(Get-ChildItem -Path 'scripts\*' -File -Include *.py -ErrorAction SilentlyContinue); $files | ForEach-Object { '===== FILE: ' + $_.FullName.Replace($root + '\','') + ' ====='; Get-Content $_.FullName } | Out-File -Encoding utf8 ai_context.txt"
 
 echo [4/4] Staging and committing to GitHub...
 powershell -NoProfile -Command "[IO.File]::WriteAllText('README.md', ([IO.File]::ReadAllText('README.md') -replace '\r?\n', \"`r`n\"), (New-Object System.Text.UTF8Encoding $false))"

@@ -80,7 +80,7 @@ bool loadCustomBgFromFlash()
   size_t n = f.read(hdr, 2);
   f.close();
 
-  if (sz < 512 || sz > 65536 || n != 2 || hdr[0] != 0xFF || hdr[1] != 0xD8) return false;
+  if (sz < 512 || sz > MAX_BG_BYTES || n != 2 || hdr[0] != 0xFF || hdr[1] != 0xD8) return false;
   gHasValidFlashBg = true;
   return true;
 }
@@ -100,7 +100,7 @@ bool downloadPresetBgToFlash(const String &fileName)
 
   if (http.GET() != HTTP_CODE_OK) { http.end(); return false; }
   int len = http.getSize();
-  if (len <= 512 || len > 65536 || !LittleFS.begin(true)) { http.end(); return false; }
+  if (len <= 512 || len > MAX_BG_BYTES || !LittleFS.begin(true)) { http.end(); return false; }
 
   File f = LittleFS.open("/bg.jpg", "w");
   if (!f) { http.end(); return false; }
@@ -144,7 +144,7 @@ static void handleBgUpload()
   else if (up.status == UPLOAD_FILE_END)
   {
     if (bgFile) bgFile.close();
-    if (!bgOk || up.totalSize < 512 || up.totalSize > 65536) LittleFS.remove("/bg.jpg");
+    if (!bgOk || up.totalSize < 512 || up.totalSize > MAX_BG_BYTES) LittleFS.remove("/bg.jpg");
   }
   else if (up.status == UPLOAD_FILE_ABORTED)
   {
@@ -168,7 +168,7 @@ static void handleScreenBmp()
   client.setNoDelay(true);
   constexpr uint32_t w = DISP_W, h = DISP_H, rowBytes = w * 3, imageSize = rowBytes * h, fileSize = 54 + imageSize;
   uint32_t negH = (uint32_t)(-(int32_t)h);
-  uint8_t *buf = (uint8_t *)malloc(rowBytes * 32);
+  uint8_t *buf = (uint8_t *)ps_malloc(rowBytes * 32); if (!buf) buf = (uint8_t *)malloc(rowBytes * 32);
   if (!buf) { gScreenCaptureBusy = false; otaServer.send(503, "text/plain", "Busy"); return; }
 
   client.print("HTTP/1.1 200 OK\r\nContent-Type: image/bmp\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + String(fileSize) + "\r\n\r\n");
@@ -225,9 +225,21 @@ static String buildNvsJson()
           else val = "(str)";
         }
         else if (info.type == NVS_TYPE_U8) { uint8_t v = 0; nvs_get_u8(h, info.key, &v); val = (ns == "holiday" || ns == "display") ? (v ? "true" : "false") : String(v); }
+        else if (info.type == NVS_TYPE_I16) { int16_t v = 0; nvs_get_i16(h, info.key, &v); val = String(v); }
+        else if (info.type == NVS_TYPE_U16) { uint16_t v = 0; nvs_get_u16(h, info.key, &v); val = String(v); }
         else if (info.type == NVS_TYPE_I32) { int32_t v = 0; nvs_get_i32(h, info.key, &v); val = String(v); }
         else if (info.type == NVS_TYPE_U32) { uint32_t v = 0; nvs_get_u32(h, info.key, &v); val = String(v); }
-        else if (info.type == NVS_TYPE_BLOB) { size_t l = 0; nvs_get_blob(h, info.key, nullptr, &l); val = "blob(" + String(l) + "B)"; }
+        else if (info.type == NVS_TYPE_BLOB) {
+          size_t l = 0;
+          nvs_get_blob(h, info.key, nullptr, &l);
+          if (l == sizeof(float) && (key.endsWith("latitude") || key.endsWith("longitude"))) {
+            float fv = 0.0f;
+            if (nvs_get_blob(h, info.key, &fv, &l) == ESP_OK) val = String(fv, 4);
+            else val = "blob(4B)";
+          } else {
+            val = "blob(" + String(l) + "B)";
+          }
+        }
         else val = "type " + String((int)info.type);
         nvs_close(h);
       }
@@ -266,19 +278,55 @@ static void handleSysInfo()
   snprintf(dBuf, sizeof(dBuf), "%04d-%02d-%02d", atoi(gYear), atoi(gMonth), atoi(gDay));
   snprintf(tBuf, sizeof(tBuf), "%02d:%02d", atoi(gHour), atoi(gMins));
 
-  String j; j.reserve(1600);
-  j = "{\"cpu0\":" + String(gCpu0LoadPct) + ",\"cpu1\":" + String(gCpu1LoadPct) +
+  esp_chip_info_t ci;
+  esp_chip_info(&ci);
+  String featStr = String(ci.cores) + "C";
+  if (ci.features & CHIP_FEATURE_WIFI_BGN) featStr += "/WiFi";
+  if (ci.features & CHIP_FEATURE_BT)       featStr += "/BT";
+  if (ci.features & CHIP_FEATURE_BLE)      featStr += "/BLE";
+  if (ESP.getPsramSize() > 0)              featStr += "/PSRAM";
+
+  FlashMode_t fm = ESP.getFlashChipMode();
+  const char *fmStr = (fm == FM_QIO) ? "QIO" : ((fm == FM_QOUT) ? "QOUT" : ((fm == FM_DIO) ? "DIO" : ((fm == FM_DOUT) ? "DOUT" : "OPI")));
+
+  String touchStr = (gLastTouchX >= 0) ? (String(gLastTouchX) + ", " + String(gLastTouchY) + ", " + String(gLastTouchZ)) : "None";
+  String coordStr = hasCachedCoords ? (String(cachedLat, 4) + ", " + String(cachedLon, 4)) : "Not resolved";
+
+  String tzStr = "Pending";
+  if (hasDestUtcOffset) {
+    long effSec = getEffectiveDestOffsetSec();
+    float hrs = effSec / 3600.0f;
+    tzStr = String("UTC") + (hrs >= 0 ? "+" : "") + String(hrs, (effSec % 3600 == 0) ? 0 : 1);
+    if (gIslandPlusOne) tzStr += " (+1h)";
+  }
+
+  String wxAgeStr = "Disabled";
+  if (gWeatherEnabled) {
+    if (lastWeatherFetchMs == 0) wxAgeStr = "Pending";
+    else {
+      unsigned long ageSec = (millis() - lastWeatherFetchMs) / 1000UL;
+      wxAgeStr = (ageSec < 60) ? (String(ageSec) + "s ago") : (String(ageSec / 60UL) + "m ago");
+    }
+  }
+
+  String j; j.reserve(2200);
+  j = "{\"board\":\"" + String(boardKey) + "\"" +
+      ",\"cpu0\":" + String(gCpu0LoadPct) + ",\"cpu1\":" + String(gCpu1LoadPct) +
       ",\"loopHz\":" + String(gLoopHz) + ",\"maxLoopMs\":" + String(gMaxLoopMs) +
-      ",\"screenMode\":\"" + scrMode + "\",\"taps\":" + String(gTotalTaps) +
+      ",\"screenMode\":\"" + scrMode + "\",\"lastTouch\":\"" + touchStr + "\",\"taps\":" + String(gTotalTaps) +
       ",\"fw\":\"" + String(FW_VERSION) + "\",\"sdk\":\"" + String(ESP.getSdkVersion()) +
       "\",\"hostname\":\"" + String(otaHostname) + ".local\",\"uptime\":\"" + String(upBuf) +
-      "\",\"chipModel\":\"" + String(ESP.getChipModel()) + "\",\"cpuMhz\":" + String(ESP.getCpuFreqMHz()) +
+      "\",\"chipModel\":\"" + String(ESP.getChipModel()) + "\",\"features\":\"" + featStr +
+      "\",\"cpuMhz\":" + String(ESP.getCpuFreqMHz()) +
       ",\"xtalMhz\":" + String(getXtalFrequencyMhz()) + ",\"chipTemp\":" + String(temperatureRead(), 1) +
       ",\"otaPart\":\"" + String(part ? part->label : "unknown") +
       "\",\"heapTotal\":" + String(heapTot) + ",\"heapUsed\":" + String(heapTot - heapFree) +
       ",\"heapFree\":" + String(heapFree) + ",\"heapMinFree\":" + String(ESP.getMinFreeHeap()) +
-      ",\"heapMaxAlloc\":" + String(ESP.getMaxAllocHeap()) + ",\"flashSize\":" + String(ESP.getFlashChipSize()) +
-      ",\"flashMhz\":" + String(ESP.getFlashChipSpeed() / 1000000UL) + ",\"sketchSize\":" + String(ESP.getSketchSize()) +
+      ",\"heapMaxAlloc\":" + String(ESP.getMaxAllocHeap()) +
+      ",\"psramTotal\":" + String(ESP.getPsramSize()) + ",\"psramFree\":" + String(ESP.getFreePsram()) +
+      ",\"flashSize\":" + String(ESP.getFlashChipSize()) +
+      ",\"flashMhz\":" + String(ESP.getFlashChipSpeed() / 1000000UL) + ",\"flashMode\":\"" + String(fmStr) +
+      "\",\"sketchSize\":" + String(ESP.getSketchSize()) +
       ",\"freeSketch\":" + String(ESP.getFreeSketchSpace()) + ",\"fsTotal\":" + String(fsTot) +
       ",\"fsUsed\":" + String(fsUse) + ",\"nvsFree\":" + String(nvsFree) +
       ",\"ssid\":\"" + WiFi.SSID() + "\",\"rssi\":" + String(WiFi.RSSI()) +
@@ -286,6 +334,7 @@ static void handleSysInfo()
       "\",\"gateway\":\"" + WiFi.gatewayIP().toString() + "\",\"dns\":\"" + WiFi.dnsIP().toString() +
       "\",\"mac\":\"" + WiFi.macAddress() + "\",\"resetReason\":" + String((int)esp_reset_reason()) +
       ",\"timeSync\":\"" + String(gUsedHttpTimeFallback ? "HTTPS Date" : "UDP NTP") +
+      "\",\"coords\":\"" + coordStr + "\",\"destTz\":\"" + tzStr + "\",\"wxAge\":\"" + wxAgeStr +
       "\",\"homewhere\":\"" + String(gHomeWhere) + "\",\"where\":\"" + String(gWhere) +
       "\",\"date\":\"" + String(dBuf) + "\",\"time\":\"" + String(tBuf) +
       "\",\"bg\":\"" + String(gBgSetting) + "\",\"clkcol\":\"" + String(gClockHex) +
