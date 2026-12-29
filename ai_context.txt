@@ -9929,7 +9929,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.29.1813"
+#define FW_VERSION "2026.12.29.1822"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11629,7 +11629,11 @@ with open("include/NotoSansBold48Digits.h", "w") as f:
     f.write("};\n")
 print(f"Generated include/NotoSansBold48Digits.h ({len(buf)} bytes)")
 ===== FILE: ota_push.py =====
-Import("env")
+try:
+    Import("env")
+    IN_SCOPED_SCONS = True
+except NameError:
+    IN_SCOPED_SCONS = False
 import urllib.request
 import uuid
 
@@ -11676,8 +11680,55 @@ def push_ota(source, target, env):
             sys.exit(1)
         print(f'[OTA] Upload finished or device rebooted: {e}')
 
-env.Replace(UPLOADCMD="cmd /c exit 0")
-env.AddPostAction("upload", push_ota)
+if IN_SCOPED_SCONS: env.Replace(UPLOADCMD="cmd /c exit 0")
+if IN_SCOPED_SCONS: env.AddPostAction("upload", push_ota)
+
+def _get_ini_host(fw_path):
+    ini = os.path.join(os.path.dirname(os.path.abspath(fw_path)), "..", "platformio.ini")
+    if not os.path.isfile(ini): ini = "platformio.ini"
+    if not os.path.isfile(ini): return "countdown.local"
+    want_ws = "waveshare" in os.path.basename(fw_path).lower()
+    cur, fb = "", ""
+    for raw in open(ini, encoding="utf-8", errors="ignore"):
+        s = raw.split(";", 1)[0].split("#", 1)[0].strip()
+        if s.startswith("[env:") and s.endswith("]"):
+            cur = s[5:-1].strip().lower()
+        elif ("ota" in cur or "env" in cur) and "=" in s:
+            k, v = [x.strip() for x in s.split("=", 1)]
+            if k.lower() in ("upload_port", "custom_ota_host", "custom_ota_url", "ota_host"):
+                if not v or v.lower().startswith("com"): continue
+                is_ws = ("waveshare" in cur) or ("43c" in cur) or ("s3" in cur)
+                if want_ws == is_ws: return v
+                if not fb: fb = v
+    return fb or "countdown.local"
+
+if __name__ == "__main__":
+    import os, sys, urllib.request, urllib.error, http.client
+    if len(sys.argv) < 2: sys.exit(1)
+    fw = sys.argv[1]
+    host = sys.argv[2] if len(sys.argv) >= 3 else _get_ini_host(fw)
+    host = host.rstrip("/")
+    if host.lower().endswith("/update"): host = host[:-7]
+    if not host.startswith("http"): host = "http://" + host
+    sz = os.path.getsize(fw)
+    url = f"{host}/update?size={sz}"
+    print(f"[OTA] Uploading {sz} bytes to {url} ...")
+    data = open(fw, "rb").read()
+    bnd = "----EspOtaBoundary7MA4YWxkTrZu0gW"
+    body = f"--{bnd}\r\nContent-Disposition: form-data; name=\"update\"; filename=\"{os.path.basename(fw)}\"\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + data + f"\r\n--{bnd}--\r\n".encode()
+    req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": f"multipart/form-data; boundary={bnd}", "Content-Length": str(len(body))})
+    try:
+        with urllib.request.urlopen(req, timeout=45) as r:
+            print(f"[OTA] Response {r.status}: {r.read().decode('utf-8','ignore').strip()}")
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode("utf-8", "ignore").strip()
+        print(f"[OTA] ERROR: HTTP {e.code} {e.reason}: {msg}")
+        sys.exit(1)
+    except (http.client.RemoteDisconnected, ConnectionResetError) as e:
+        print(f"[OTA] Device rebooted after receiving firmware: {e}")
+    except Exception as e:
+        print(f"[OTA] ERROR: OTA upload failed to {host}: {e}")
+        sys.exit(1)
 ===== FILE: patch.cmd =====
 @echo off
 powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand CgAkAHAAIAA9ACAAJwBzAHIAYwBcAG8AdABhAF8AdQBwAGQAYQB0AGUAcgAuAGMAcABwACcACgAkAHQAIAA9ACAAWwBJAE8ALgBGAGkAbABlAF0AOgA6AFIAZQBhAGQAQQBsAGwAVABlAHgAdAAoACQAcAApACAALQByAGUAcABsAGEAYwBlACAAJwBcAHIAXABuACcALAAgACcAYABuACcACgAKACQAbwBsAGQAIAA9ACAAQAAnAAoAcwB0AGEAdABpAGMAIAB2AG8AaQBkACAAcABlAHIAZgBvAHIAbQBDAGwAbwB1AGQATwBUAEEAKABjAG8AbgBzAHQAIABTAHQAcgBpAG4AZwAgACYAYgBpAG4AVQByAGwAKQAKAHsACgAgACAAbwB0AGEASQBuAFAAcgBvAGcAcgBlAHMAcwAgAD0AIABmAGEAbABzAGUAOwAKACAAIABkAHIAYQB3AE8AdABhAFAAcgBvAGcAcgBlAHMAcwBTAGMAcgBlAGUAbgAoACIAQwBvAG4AbgBlAGMAdABpAG4AZwAgAHQAbwAgAEcAaQB0AEgAdQBiAC4ALgAuACIALAAgADAAKQA7AAoACgAgACAAdABvAHAAVABpAG0AZQBTAHAAcgBpAHQAZQAuAGQAZQBsAGUAdABlAFMAcAByAGkAdABlACgAKQA7AAoAIAAgAGMAbwB1AG4AdABkAG8AdwBuAEYAZwBTAHAAcgBpAHQAZQAuAGQAZQBsAGUAdABlAFMAcAByAGkAdABlACgAKQA7AAoAIAAgAGYAcgBlAGUAQwB1AHMAdABvAG0AQgBnAEIAdQBmAGYAZQByACgAKQA7AAoACgAgACAAVwBpAEYAaQBDAGwAaQBlAG4AdABTAGUAYwB1AHIAZQAgAGMAbABpAGUAbgB0ADsACgAgACAAYwBsAGkAZQBuAHQALgBzAGUAdABJAG4AcwBlAGMAdQByAGUAKAApADsACgAKACAAIABIAFQAVABQAFAAQwBsAGkAZQBuAHQAIABoAHQAdABwADsACgAgACAAaAB0AHQAcAAuAHMAZQB0AEYAbwBsAGwAbwB3AFIAZQBkAGkAcgBlAGMAdABzACgASABUAFQAUABDAF8AUwBUAFIASQBDAFQAXwBGAE8ATABMAE8AVwBfAFIAEQBEAEkAUgBFAEMAVABTACkAOwAKACAAIABoAHQAdABwAC4AcwBlAHQAVABpAG0AZQBvAHUAdAAoADEANQAwADAAMAApADsACgAnAEAAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAGAAcgBgAG4AIgAsACAAIgBgAG4AIgAKAAoAJABuAGUAdwAgAD0AIABAACcACgBzAHQAYQB0AGkAYwAgAHYAbwBpAGQAIABwAGUAcgBmAG8AcgBtAEMAbABvAHUAZABPAFQASQAoAGMAbwBuAHMAdAAgAFMAdAByAGkAbgBnACAAJgBiAGkAbgBVAHIAbAApAAoAewAKACAAIAB0AG8AcABUAGkAbQBlAFMAcAByAGkAdABlAC4AZABlAGwAZQB0AGUAUwBwAHIAaQB0AGUAKAApADsACgAgACAAYwBvAHUAbgB0AGQAbwB3AG4ARgBnAFMAcAByAGkAdABlAC4AZABlAGwAZQB0AGUAUwBwAHIAaQB0AGUAKAApADsACgAgACAAZgByAGUAZQBDAHUAcwB0AG8AbQBCAGcAQgB1AGYAZgBlAHIAKAApADsACgAgACAAbwB0AGEAUwBlAHIAdgBlAHIALgBzAHQAbwBwACgAKQA7AAoACgAgACAAbwB0AGEASQBuAFAAcgBvAGcAcgBlAHMAcwAgAD0AIABmAGEAbABzAGUAOwAKACAAIABkAHIAYQB3AE8AdABhAFAAcgBvAGcAcgBlAHMAcwBTAGMAcgBlAGUAbgAoACIAQwBvAG4AbgBlAGMAdABpAG4AZwAgAHQAbwAgAEcAaQB0AEgAdQBiAC4ALgAuACIALAAgADAAKQA7AAoACgAgACAAUwBlAHIAaQBhAGwALgBwAHIAaQBuAHQAZgAoACIAWwBPAFQAXQAgAEMAaABvAHUAbABkACAATwBUAEEAIABoAGUAYQBwAD0AJQB1ACwAIABtAGEAeABBAGwAbABvAGMAPQAlAHUAXABuACIALAAgAEUAUwBQAC4AZwBlAHQARgByAGUAZQBIAGUAYQBwACgAKQAsACAARQBTAFAALgBnAGUAdABNAGEAeABBAGwAbABvAGMASABlAGEAcAAoACkAKQA7AAoAIAAgAFcAaQBGAGkAQwBsAGkAZQBuAHQAUwBlAGMAdQByAGUAIABjAGwAaQBlAG4AdAA7AAoAIAAgAGMAbABpAGUAbgB0AC4AcwBlAHQASQBuAHMAZQBjAHUAcgBlACgAKQA7AAoAIAAgAGMAbABpAGUAbgB0AC4AcwBlAHQASABhAG4AZABzAGgAYQBrAGUAVABpAG0AZQBvAHUAdAAoADEANQApADsACgAKACAAIABIAFQAVABQAFAAQwBsAGkAZQBuAHQAIABoAHQAdABwADsACgAgACAAaAB0AHQAcAAuAHUAcwBlAEgAVABUAFAAMQAwACgAdAByAHUAZQApADsACgAgACAAaAB0AHQAcAAuAHMAZQB0AFIAZQB1AHMAZQAoAGYAYQBsAHMAZQApADsACgAgACAAaAB0AHQAcAAuAHMAZQB0AEYAbwBsAGwAbwB3AFIAZQBkAGkAcgBlAGMAdABzACgASABUAFQAUABDAF8AUwBUAFIASQBDAFQAXwBGAE8ATABMAE8AVwBfAFIAEQBEAEkAUgBFAEMAVABTACkAOwAKACAAIABoAHQAdABwAC4AcwBlAHQAVABpAG0AZQBvAHUAdAAoADEANQAwADAAMAApADsACgAnAEAAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAGAAcgBgAG4AIgAsACAAIgBgAG4AIgAKAAoAJABuAGUAdwAgAD0AIAAkAG4AZQB3AC4AUgBlAHAAbABhAGMAZQAoACcASABUAFQAUABQAEMAbABpAGUAbgB0ACcALAAgACcASABUAFQAUABDAGwAaQBlAG4AdAAnACkACgBpAGYAIAAoAC0AbgBvAHQAIAAkAHQALgBDAG8AbgB0AGEAaQBuAHMAKAAnAHAAZQByAGYAbwByAG0AQwBsAG8AdQBkAE8AVABBACcAKQApACAAewAgAHQAaAByAG8AdwAgACcATQBJAFMAUwAnACAAfQAKACQAdAAgAD0AIAAkAHQALgBSAGUAcABsAGEAYwBlACgAJABvAGwAZAAuAFIAZQBwAGwAYQBjAGUAKAAnAEgAVABUAFAAUABDAGwAaQBlAG4AdAAnACwAIAAnAEgAVABUAFAAQwBsAGkAZQBuAHQAJwApACwAIAAkAG4AZQB3ACkACgBbAEkATwAuAEYAaQBsAGUAXQA6ADoAVwByAGkAdABlAEEAbABsAFQAZQB4AHQAKAAkAHAAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAGAAbgAiACwAIAAiAGAAcgBgAG4AIgApACwAIABbAFQAZQB4AHQALgBVAFQARgA4AEUAbgBjAG8AZABpAG4AZwBdADoAOgBuAGUAdwAoACQAZgBhAGwAcwBlACkAKQAKAFcAcgBpAHQAZQAtAEgAbwBzAHQAIAAiAE8ASwA6ACAAUABhAHQAYwBoAGUAZAAgACQAcAAiAAo=
