@@ -223,8 +223,6 @@ static void performCloudOTA(const String &binUrl)
   // then release it right before Update.begin() so Updater::begin() is guaranteed a 4KB block.
   Serial.printf("[OTA] Cloud OTA heap=%u, maxAlloc=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 
-  btStop();
-  esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
   WiFiClientSecure client;
   client.setInsecure();
 
