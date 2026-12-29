@@ -3058,10 +3058,14 @@ static void startF1AudioSequence(F1AudioSeqType type)
   gF1SeqType = type;
   gF1SeqIndex = 0;
 
+#ifndef BOARD_WAVESHARE_43C
   if (seq[0].freqHz > 0)
     tone(AZTOUCH_BEEPER, seq[0].freqHz);
   else
     noTone(AZTOUCH_BEEPER);
+#else
+  (void)seq;
+#endif
 
   gF1StepEndMs = millis() + seq[0].durMs;
 }
@@ -3078,7 +3082,9 @@ void stopF1Audio()
   {
     gF1SeqType = F1_SEQ_NONE;
     gF1SeqIndex = 0;
+#ifndef BOARD_WAVESHARE_43C
     noTone(AZTOUCH_BEEPER);
+#endif
   }
 }
 
@@ -3107,10 +3113,12 @@ void updateF1Audio()
     return;
   }
 
+#ifndef BOARD_WAVESHARE_43C
   if (seq[gF1SeqIndex].freqHz > 0)
     tone(AZTOUCH_BEEPER, seq[gF1SeqIndex].freqHz);
   else
     noTone(AZTOUCH_BEEPER);
+#endif
 
   gF1StepEndMs = now + seq[gF1SeqIndex].durMs;
 }

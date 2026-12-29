@@ -99,7 +99,11 @@ time_t rawhol = 0;
 // Plays a short UI feedback tone when audio is enabled
 void playBeep(uint16_t freq, uint16_t durMs)
 {
+#ifndef BOARD_WAVESHARE_43C
   if (gSoundEnabled) tone(AZTOUCH_BEEPER, freq, durMs);
+#else
+  (void)freq; (void)durMs;
+#endif
 }
 
 // Returns effective destination timezone offset including optional +1h resort shift
@@ -119,12 +123,16 @@ void playHolidayFanfare()
 
   const int notes[] = {523, 659, 784, 1047};
   const int durations[] = {140, 140, 140, 420};
+#ifndef BOARD_WAVESHARE_43C
   for (int i = 0; i < 4; i++)
   {
     tone(AZTOUCH_BEEPER, notes[i], durations[i]);
     delay(durations[i] + 40);
   }
   noTone(AZTOUCH_BEEPER);
+#else
+  (void)notes; (void)durations;
+#endif
 }
 
 // Converts a broken-down UTC struct tm into Unix epoch seconds

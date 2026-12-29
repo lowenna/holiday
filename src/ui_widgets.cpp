@@ -2,6 +2,7 @@
 #include "display_config.h"
 #include "display_config.h"
 #include "gpiopins.h"
+extern void playBeep(uint16_t freq, uint16_t durMs);
 #include <WiFi.h>
 #include <WebServer.h>
 #include <qrcode.h>
@@ -213,7 +214,7 @@ void showSystemMonitorScreen()
     if (touching && !wasTouching &&
         tx >= backX && tx <= (backX + backW) && ty >= backY && ty <= (backY + backH))
     {
-      tone(AZTOUCH_BEEPER, 880, 60);
+      playBeep(880, 60);
       break;
     }
     wasTouching = touching;

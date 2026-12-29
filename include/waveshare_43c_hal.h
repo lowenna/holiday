@@ -106,6 +106,7 @@ public:
     static int8_t cached = -1;
     if (cached < 0) {
       Wire.begin(8, 9);
+      Wire.setTimeOut(50);
       Wire.beginTransmission(0x5D);
       bool ok5d = (Wire.endTransmission() == 0);
       Wire.beginTransmission(0x14);
@@ -302,7 +303,7 @@ static TJpgDecCompat TJpgDec;
 
 inline void ws43cSetBacklight(bool on)
 {
-  static int8_t hasCh422g = -1;   if (hasCh422g == 0) return;   Wire.begin(8, 9);   if (hasCh422g < 0) {     Wire.beginTransmission(0x24);     hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;     if (hasCh422g == 0) return;   }
+  static int8_t hasCh422g = -1;   if (hasCh422g == 0) return;   Wire.begin(8, 9);   Wire.setTimeOut(50);   if (hasCh422g < 0) {     Wire.beginTransmission(0x24);     hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;     if (hasCh422g == 0) return;   }
   Wire.begin(8, 9);
   Wire.beginTransmission(0x24);
   Wire.write(0x01); // CH422G output mode

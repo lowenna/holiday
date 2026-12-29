@@ -4,6 +4,7 @@
 #include "ui_widgets.h"
 #include "fw_version.h"
 #include "gpiopins.h"
+extern void playBeep(uint16_t freq, uint16_t durMs);
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -199,6 +200,7 @@ void handleOTAUpload()
   {
     Update.end();
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     Serial.println("OTA Update Aborted");
@@ -208,23 +210,29 @@ void handleOTAUpload()
 // Downloads and flashes a firmware binary from GitHub over TLS
 static void performCloudOTA(const String &binUrl)
 {
-  otaInProgress = false;
-  drawOtaProgressScreen("Connecting to GitHub...", 0);
-
   topTimeSprite.deleteSprite();
   countdownFgSprite.deleteSprite();
   freeCustomBgBuffer();
+  otaServer.stop();
 
+  otaInProgress = false;
+  drawOtaProgressScreen("Connecting to GitHub...", 0);
+
+  Serial.printf("[OTA] Cloud OTA heap=%u, maxAlloc=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   WiFiClientSecure client;
   client.setInsecure();
+  client.setHandshakeTimeout(15);
 
   HTTPClient http;
+  http.useHTTP10(true);
+  http.setReuse(false);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setTimeout(15000);
 
   if (!http.begin(client, binUrl))
   {
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     showScreenError("UPDATE ERROR", "Could not connect to server.", true, 3000);
@@ -236,6 +244,7 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     String err = "Download failed (HTTP " + String(httpCode) + ")";
@@ -248,6 +257,7 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     showScreenError("UPDATE ERROR", totalLen <= 0 ? "Invalid firmware size." : "Not enough flash space.", true, 3000);
@@ -306,6 +316,7 @@ static void performCloudOTA(const String &binUrl)
   {
     Update.abort();
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
@@ -400,12 +411,12 @@ void checkAndPromptFirmwareUpdate()
     {
       if (tx >= skipX && tx <= (skipX + btnW) && ty >= btnY && ty <= (btnY + btnH))
       {
-        tone(AZTOUCH_BEEPER, 880, 60);
+        playBeep(880, 60);
         break;
       }
       if (tx >= instX && tx <= (instX + btnW) && ty >= btnY && ty <= (btnY + btnH))
       {
-        tone(AZTOUCH_BEEPER, 880, 60);
+        playBeep(880, 60);
         performCloudOTA(binUrl);
         break;
       }

@@ -3679,10 +3679,14 @@ static void startF1AudioSequence(F1AudioSeqType type)
   gF1SeqType = type;
   gF1SeqIndex = 0;
 
+#ifndef BOARD_WAVESHARE_43C
   if (seq[0].freqHz > 0)
     tone(AZTOUCH_BEEPER, seq[0].freqHz);
   else
     noTone(AZTOUCH_BEEPER);
+#else
+  (void)seq;
+#endif
 
   gF1StepEndMs = millis() + seq[0].durMs;
 }
@@ -3699,7 +3703,9 @@ void stopF1Audio()
   {
     gF1SeqType = F1_SEQ_NONE;
     gF1SeqIndex = 0;
+#ifndef BOARD_WAVESHARE_43C
     noTone(AZTOUCH_BEEPER);
+#endif
   }
 }
 
@@ -3728,10 +3734,12 @@ void updateF1Audio()
     return;
   }
 
+#ifndef BOARD_WAVESHARE_43C
   if (seq[gF1SeqIndex].freqHz > 0)
     tone(AZTOUCH_BEEPER, seq[gF1SeqIndex].freqHz);
   else
     noTone(AZTOUCH_BEEPER);
+#endif
 
   gF1StepEndMs = now + seq[gF1SeqIndex].durMs;
 }
@@ -6041,7 +6049,11 @@ time_t rawhol = 0;
 // Plays a short UI feedback tone when audio is enabled
 void playBeep(uint16_t freq, uint16_t durMs)
 {
+#ifndef BOARD_WAVESHARE_43C
   if (gSoundEnabled) tone(AZTOUCH_BEEPER, freq, durMs);
+#else
+  (void)freq; (void)durMs;
+#endif
 }
 
 // Returns effective destination timezone offset including optional +1h resort shift
@@ -6061,12 +6073,16 @@ void playHolidayFanfare()
 
   const int notes[] = {523, 659, 784, 1047};
   const int durations[] = {140, 140, 140, 420};
+#ifndef BOARD_WAVESHARE_43C
   for (int i = 0; i < 4; i++)
   {
     tone(AZTOUCH_BEEPER, notes[i], durations[i]);
     delay(durations[i] + 40);
   }
   noTone(AZTOUCH_BEEPER);
+#else
+  (void)notes; (void)durations;
+#endif
 }
 
 // Converts a broken-down UTC struct tm into Unix epoch seconds
@@ -6878,6 +6894,7 @@ void purgeLegacyNvsNamespaces()
 #include "ui_widgets.h"
 #include "fw_version.h"
 #include "gpiopins.h"
+extern void playBeep(uint16_t freq, uint16_t durMs);
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -7073,6 +7090,7 @@ void handleOTAUpload()
   {
     Update.end();
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     Serial.println("OTA Update Aborted");
@@ -7082,23 +7100,29 @@ void handleOTAUpload()
 // Downloads and flashes a firmware binary from GitHub over TLS
 static void performCloudOTA(const String &binUrl)
 {
-  otaInProgress = false;
-  drawOtaProgressScreen("Connecting to GitHub...", 0);
-
   topTimeSprite.deleteSprite();
   countdownFgSprite.deleteSprite();
   freeCustomBgBuffer();
+  otaServer.stop();
 
+  otaInProgress = false;
+  drawOtaProgressScreen("Connecting to GitHub...", 0);
+
+  Serial.printf("[OTA] Cloud OTA heap=%u, maxAlloc=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   WiFiClientSecure client;
   client.setInsecure();
+  client.setHandshakeTimeout(15);
 
   HTTPClient http;
+  http.useHTTP10(true);
+  http.setReuse(false);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setTimeout(15000);
 
   if (!http.begin(client, binUrl))
   {
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     showScreenError("UPDATE ERROR", "Could not connect to server.", true, 3000);
@@ -7110,6 +7134,7 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     String err = "Download failed (HTTP " + String(httpCode) + ")";
@@ -7122,6 +7147,7 @@ static void performCloudOTA(const String &binUrl)
   {
     http.end();
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     showScreenError("UPDATE ERROR", totalLen <= 0 ? "Invalid firmware size." : "Not enough flash space.", true, 3000);
@@ -7180,6 +7206,7 @@ static void performCloudOTA(const String &binUrl)
   {
     Update.abort();
     otaInProgress = false;
+    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
@@ -7274,12 +7301,12 @@ void checkAndPromptFirmwareUpdate()
     {
       if (tx >= skipX && tx <= (skipX + btnW) && ty >= btnY && ty <= (btnY + btnH))
       {
-        tone(AZTOUCH_BEEPER, 880, 60);
+        playBeep(880, 60);
         break;
       }
       if (tx >= instX && tx <= (instX + btnW) && ty >= btnY && ty <= (btnY + btnH))
       {
-        tone(AZTOUCH_BEEPER, 880, 60);
+        playBeep(880, 60);
         performCloudOTA(binUrl);
         break;
       }
@@ -8234,6 +8261,7 @@ void updateWaveshareGestures()
 #include "display_config.h"
 #include "display_config.h"
 #include "gpiopins.h"
+extern void playBeep(uint16_t freq, uint16_t durMs);
 #include <WiFi.h>
 #include <WebServer.h>
 #include <qrcode.h>
@@ -8445,7 +8473,7 @@ void showSystemMonitorScreen()
     if (touching && !wasTouching &&
         tx >= backX && tx <= (backX + backW) && ty >= backY && ty <= (backY + backH))
     {
-      tone(AZTOUCH_BEEPER, 880, 60);
+      playBeep(880, 60);
       break;
     }
     wasTouching = touching;
@@ -10508,7 +10536,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.29.1134"
+#define FW_VERSION "2026.12.29.1140"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11782,6 +11810,7 @@ public:
     static int8_t cached = -1;
     if (cached < 0) {
       Wire.begin(8, 9);
+      Wire.setTimeOut(50);
       Wire.beginTransmission(0x5D);
       bool ok5d = (Wire.endTransmission() == 0);
       Wire.beginTransmission(0x14);
@@ -11978,7 +12007,7 @@ static TJpgDecCompat TJpgDec;
 
 inline void ws43cSetBacklight(bool on)
 {
-  static int8_t hasCh422g = -1;   if (hasCh422g == 0) return;   Wire.begin(8, 9);   if (hasCh422g < 0) {     Wire.beginTransmission(0x24);     hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;     if (hasCh422g == 0) return;   }
+  static int8_t hasCh422g = -1;   if (hasCh422g == 0) return;   Wire.begin(8, 9);   Wire.setTimeOut(50);   if (hasCh422g < 0) {     Wire.beginTransmission(0x24);     hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;     if (hasCh422g == 0) return;   }
   Wire.begin(8, 9);
   Wire.beginTransmission(0x24);
   Wire.write(0x01); // CH422G output mode
@@ -12196,6 +12225,10 @@ def push_ota(source, target, env):
 
 env.Replace(UPLOADCMD="cmd /c exit 0")
 env.AddPostAction("upload", push_ota)
+===== FILE: patch.cmd =====
+@echo off
+powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand CgAkAHAAIAA9ACAAJwBzAHIAYwBcAG8AdABhAF8AdQBwAGQAYQB0AGUAcgAuAGMAcABwACcACgAkAHQAIAA9ACAAWwBJAE8ALgBGAGkAbABlAF0AOgA6AFIAZQBhAGQAQQBsAGwAVABlAHgAdAAoACQAcAApACAALQByAGUAcABsAGEAYwBlACAAJwBcAHIAXABuACcALAAgACcAYABuACcACgAKACQAbwBsAGQAIAA9ACAAQAAnAAoAcwB0AGEAdABpAGMAIAB2AG8AaQBkACAAcABlAHIAZgBvAHIAbQBDAGwAbwB1AGQATwBUAEEAKABjAG8AbgBzAHQAIABTAHQAcgBpAG4AZwAgACYAYgBpAG4AVQByAGwAKQAKAHsACgAgACAAbwB0AGEASQBuAFAAcgBvAGcAcgBlAHMAcwAgAD0AIABmAGEAbABzAGUAOwAKACAAIABkAHIAYQB3AE8AdABhAFAAcgBvAGcAcgBlAHMAcwBTAGMAcgBlAGUAbgAoACIAQwBvAG4AbgBlAGMAdABpAG4AZwAgAHQAbwAgAEcAaQB0AEgAdQBiAC4ALgAuACIALAAgADAAKQA7AAoACgAgACAAdABvAHAAVABpAG0AZQBTAHAAcgBpAHQAZQAuAGQAZQBsAGUAdABlAFMAcAByAGkAdABlACgAKQA7AAoAIAAgAGMAbwB1AG4AdABkAG8AdwBuAEYAZwBTAHAAcgBpAHQAZQAuAGQAZQBsAGUAdABlAFMAcAByAGkAdABlACgAKQA7AAoAIAAgAGYAcgBlAGUAQwB1AHMAdABvAG0AQgBnAEIAdQBmAGYAZQByACgAKQA7AAoACgAgACAAVwBpAEYAaQBDAGwAaQBlAG4AdABTAGUAYwB1AHIAZQAgAGMAbABpAGUAbgB0ADsACgAgACAAYwBsAGkAZQBuAHQALgBzAGUAdABJAG4AcwBlAGMAdQByAGUAKAApADsACgAKACAAIABIAFQAVABQAFAAQwBsAGkAZQBuAHQAIABoAHQAdABwADsACgAgACAAaAB0AHQAcAAuAHMAZQB0AEYAbwBsAGwAbwB3AFIAZQBkAGkAcgBlAGMAdABzACgASABUAFQAUABDAF8AUwBUAFIASQBDAFQAXwBGAE8ATABMAE8AVwBfAFIAEQBEAEkAUgBFAEMAVABTACkAOwAKACAAIABoAHQAdABwAC4AcwBlAHQAVABpAG0AZQBvAHUAdAAoADEANQAwADAAMAApADsACgAnAEAAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAGAAcgBgAG4AIgAsACAAIgBgAG4AIgAKAAoAJABuAGUAdwAgAD0AIABAACcACgBzAHQAYQB0AGkAYwAgAHYAbwBpAGQAIABwAGUAcgBmAG8AcgBtAEMAbABvAHUAZABPAFQASQAoAGMAbwBuAHMAdAAgAFMAdAByAGkAbgBnACAAJgBiAGkAbgBVAHIAbAApAAoAewAKACAAIAB0AG8AcABUAGkAbQBlAFMAcAByAGkAdABlAC4AZABlAGwAZQB0AGUAUwBwAHIAaQB0AGUAKAApADsACgAgACAAYwBvAHUAbgB0AGQAbwB3AG4ARgBnAFMAcAByAGkAdABlAC4AZABlAGwAZQB0AGUAUwBwAHIAaQB0AGUAKAApADsACgAgACAAZgByAGUAZQBDAHUAcwB0AG8AbQBCAGcAQgB1AGYAZgBlAHIAKAApADsACgAgACAAbwB0AGEAUwBlAHIAdgBlAHIALgBzAHQAbwBwACgAKQA7AAoACgAgACAAbwB0AGEASQBuAFAAcgBvAGcAcgBlAHMAcwAgAD0AIABmAGEAbABzAGUAOwAKACAAIABkAHIAYQB3AE8AdABhAFAAcgBvAGcAcgBlAHMAcwBTAGMAcgBlAGUAbgAoACIAQwBvAG4AbgBlAGMAdABpAG4AZwAgAHQAbwAgAEcAaQB0AEgAdQBiAC4ALgAuACIALAAgADAAKQA7AAoACgAgACAAUwBlAHIAaQBhAGwALgBwAHIAaQBuAHQAZgAoACIAWwBPAFQAXQAgAEMAaABvAHUAbABkACAATwBUAEEAIABoAGUAYQBwAD0AJQB1ACwAIABtAGEAeABBAGwAbABvAGMAPQAlAHUAXABuACIALAAgAEUAUwBQAC4AZwBlAHQARgByAGUAZQBIAGUAYQBwACgAKQAsACAARQBTAFAALgBnAGUAdABNAGEAeABBAGwAbABvAGMASABlAGEAcAAoACkAKQA7AAoAIAAgAFcAaQBGAGkAQwBsAGkAZQBuAHQAUwBlAGMAdQByAGUAIABjAGwAaQBlAG4AdAA7AAoAIAAgAGMAbABpAGUAbgB0AC4AcwBlAHQASQBuAHMAZQBjAHUAcgBlACgAKQA7AAoAIAAgAGMAbABpAGUAbgB0AC4AcwBlAHQASABhAG4AZABzAGgAYQBrAGUAVABpAG0AZQBvAHUAdAAoADEANQApADsACgAKACAAIABIAFQAVABQAFAAQwBsAGkAZQBuAHQAIABoAHQAdABwADsACgAgACAAaAB0AHQAcAAuAHUAcwBlAEgAVABUAFAAMQAwACgAdAByAHUAZQApADsACgAgACAAaAB0AHQAcAAuAHMAZQB0AFIAZQB1AHMAZQAoAGYAYQBsAHMAZQApADsACgAgACAAaAB0AHQAcAAuAHMAZQB0AEYAbwBsAGwAbwB3AFIAZQBkAGkAcgBlAGMAdABzACgASABUAFQAUABDAF8AUwBUAFIASQBDAFQAXwBGAE8ATABMAE8AVwBfAFIAEQBEAEkAUgBFAEMAVABTACkAOwAKACAAIABoAHQAdABwAC4AcwBlAHQAVABpAG0AZQBvAHUAdAAoADEANQAwADAAMAApADsACgAnAEAAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAGAAcgBgAG4AIgAsACAAIgBgAG4AIgAKAAoAJABuAGUAdwAgAD0AIAAkAG4AZQB3AC4AUgBlAHAAbABhAGMAZQAoACcASABUAFQAUABQAEMAbABpAGUAbgB0ACcALAAgACcASABUAFQAUABDAGwAaQBlAG4AdAAnACkACgBpAGYAIAAoAC0AbgBvAHQAIAAkAHQALgBDAG8AbgB0AGEAaQBuAHMAKAAnAHAAZQByAGYAbwByAG0AQwBsAG8AdQBkAE8AVABBACcAKQApACAAewAgAHQAaAByAG8AdwAgACcATQBJAFMAUwAnACAAfQAKACQAdAAgAD0AIAAkAHQALgBSAGUAcABsAGEAYwBlACgAJABvAGwAZAAuAFIAZQBwAGwAYQBjAGUAKAAnAEgAVABUAFAAUABDAGwAaQBlAG4AdAAnACwAIAAnAEgAVABUAFAAQwBsAGkAZQBuAHQAJwApACwAIAAkAG4AZQB3ACkACgBbAEkATwAuAEYAaQBsAGUAXQA6ADoAVwByAGkAdABlAEEAbABsAFQAZQB4AHQAKAAkAHAAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAGAAbgAiACwAIAAiAGAAcgBgAG4AIgApACwAIABbAFQAZQB4AHQALgBVAFQARgA4AEUAbgBjAG8AZABpAG4AZwBdADoAOgBuAGUAdwAoACQAZgBhAGwAcwBlACkAKQAKAFcAcgBpAHQAZQAtAEgAbwBzAHQAIAAiAE8ASwA6ACAAUABhAHQAYwBoAGUAZAAgACQAcAAiAAo=
+pause
 ===== FILE: platformio.ini =====
 ; PlatformIO Project Configuration File
 ; Dual-board configuration:
