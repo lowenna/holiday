@@ -90,16 +90,19 @@ void drawStaticBackgroundImage()
 void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t sliceH)
 {
 #ifdef BOARD_WAVESHARE_43C
-  static uint16_t *sBgBuf = nullptr;
+  static lgfx::LGFX_Sprite *sBgSpr = nullptr;
   static bool sFl = false, sOk = false;
   bool wf = (gHasValidFlashBg && LittleFS.exists("/bg.jpg"));
-  if (!sBgBuf) sBgBuf = (uint16_t *)ps_malloc((size_t)SCREEN_W * (size_t)SCREEN_H * 2);
-  if (sBgBuf) {
-    if (!sOk || sFl != wf) { drawStaticBackgroundImage(); tft.readRect(0, 0, SCREEN_W, SCREEN_H, sBgBuf); sFl = wf; sOk = true; }
-    int16_t y0 = constrain(screenY, (int16_t)0, (int16_t)(SCREEN_H - 1));
-    int16_t rows = min(sliceH, (int16_t)(SCREEN_H - y0));
-    spr.setSwapBytes(false); spr.fillSprite(TFT_BLACK);
-    if (rows > 0) spr.pushImage(0, 0, SCREEN_W, rows, sBgBuf + ((size_t)y0 * (size_t)SCREEN_W));
+  if (!sBgSpr) { sBgSpr = new lgfx::LGFX_Sprite(&tft); sBgSpr->setPsram(true); sBgSpr->setColorDepth(16); sBgSpr->createSprite(SCREEN_W, SCREEN_H); }
+  if (sBgSpr && sBgSpr->width() == SCREEN_W && sBgSpr->height() == SCREEN_H) {
+    if (!sOk || sFl != wf) {
+      sBgSpr->fillSprite(TFT_BLACK);
+      if (wf) sBgSpr->drawJpgFile(LittleFS, "/bg.jpg", 0, 0, 0, 0, 0, 0, 800.0f / 320.0f, 480.0f / 240.0f);
+      else sBgSpr->drawJpg(maldives__esp32__jpg, sizeof(maldives__esp32__jpg), 0, 0, 0, 0, 0, 0, 800.0f / 320.0f, 480.0f / 240.0f);
+      sFl = wf; sOk = true;
+    }
+    spr.fillSprite(TFT_BLACK);
+    sBgSpr->pushSprite(&spr, 0, -screenY);
     return;
   }
 #endif
@@ -175,40 +178,45 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", dispTm.tm_hour, dispTm.tm_min, dispTm.tm_sec);
   }
   int len = strlen(mainStr);
-  bool compact = (len >= 11); const int16_t digitW = compact ? 27 : 28, sepW = compact ? 11 : 13; int16_t totalW = 0; for (int i = 0; i < len; i++) totalW += (mainStr[i] == 58 || mainStr[i] == 46) ? sepW : digitW; const int16_t startX = (SCREEN_W - totalW) / 2;
+  bool compact = (len >= 11);
+  const int16_t digitW = compact ? 27 : 28, sepW = compact ? 11 : 13;
+  int16_t totalW = 0;
+  for (int i = 0; i < len; i++) totalW += (mainStr[i] == 58 || mainStr[i] == 46) ? sepW : digitW;
+  const int16_t startX = (SCREEN_W - totalW) / 2;
+
 #ifdef BOARD_WAVESHARE_43C
   if (bigCd) {
-    const int16_t hW = 400, hH = 52, dw = compact ? 27 : 28, sw = compact ? 11 : 13;
-    int16_t tot = 0; for (int i = 0; i < len; i++) tot += (mainStr[i] == ':' || mainStr[i] == '.') ? sw : dw;
-    int16_t sx = (hW - tot) / 2;
+    const int16_t hW = 400, hH = 52;
+    int16_t sx = (hW - totalW) / 2;
     TFT_eSprite halfSpr(&tft); halfSpr.setColorDepth(16);
     if (halfSpr.createSprite(hW, hH) != nullptr) {
       if (inDimClockMode) halfSpr.fillSprite(TFT_BLACK);
       else {
         if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); countdownFgSprite.createSprite(SCREEN_W, boxH); }
         fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
-        for (int16_t y = 0; y < hH; y++) for (int16_t x = 0; x < hW; x++) halfSpr.drawPixel(x, y, countdownFgSprite.readPixel(x * 2, y * 2));
+        for (int16_t y = 0; y < hH; y++) for (int16_t x = 0; x < hW; x++) { halfSpr.drawPixel(x, y, countdownFgSprite.readPixel(x * 2, y * 2)); }
       }
       uint16_t aaBg = inDimClockMode ? TFT_BLACK : halfSpr.readPixel(hW / 2, hH / 2);
       uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg);
-      halfSpr.loadFont(NotoSansBold48Digits); halfSpr.setTextDatum(MC_DATUM);
+      halfSpr.setFreeFont(&FreeSansBold24pt7b); halfSpr.setTextSize(1); halfSpr.setTextDatum(MC_DATUM);
       auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
         int16_t cx = sx; char chStr[2] = {0, 0};
         for (int i = 0; i < len; i++) {
-          char ch = mainStr[i]; int16_t cw = (ch == ':' || ch == '.') ? sw : dw;
-          if (ch == ':' && !showColon) { cx += cw; continue; }
+          char ch = mainStr[i]; int16_t cw = (ch == 58 || ch == 46) ? sepW : digitW;
+          if (ch == 58 && !showColon) { cx += cw; continue; }
           halfSpr.setTextColor(fg); chStr[0] = ch;
-          halfSpr.drawString(chStr, cx + (cw / 2) + dx, (hH / 2) + 1 + dy); cx += cw;
+          halfSpr.drawString(chStr, cx + (cw / 2) + dx, (hH / 2) - 2 + dy); cx += cw;
         }
       };
       if (!inDimClockMode) drawPass(2, 2, shCol);
-      drawPass(0, 0, mainCol); halfSpr.unloadFont();
+      drawPass(0, 0, mainCol); halfSpr.setFreeFont(nullptr);
       halfSpr.pushRotateZoom(SCREEN_W / 2, boxY + (boxH / 2), 0.0f, 2.0f, 2.0f);
       halfSpr.deleteSprite();
     }
     return;
   }
 #endif
+
   if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); if (countdownFgSprite.createSprite(SCREEN_W, halfH) == nullptr) return; }
   for (int half = 0; half < 2; half++) {
     int16_t yOff = half * halfH;
@@ -220,8 +228,8 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
       int16_t cx = startX; char chStr[2] = {0, 0};
       for (int i = 0; i < len; i++) {
-        char ch = mainStr[i]; int16_t cellW = (ch == ':' || ch == '.') ? (compact ? 11 : 13) : (compact ? 27 : 28);
-        if (ch == ':' && !showColon) { cx += cellW; continue; }
+        char ch = mainStr[i]; int16_t cellW = (ch == 58 || ch == 46) ? sepW : digitW;
+        if (ch == 58 && !showColon) { cx += cellW; continue; }
         countdownFgSprite.setTextColor(fg); chStr[0] = ch;
         countdownFgSprite.drawString(chStr, cx + (cellW / 2) + dx, cy + dy); cx += cellW;
       }
@@ -231,6 +239,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     countdownFgSprite.pushSprite(0, boxY + yOff, 0, 0, SCREEN_W, halfH);
   }
 }
+
 void hideClockModePill() {
   if (!isClockModePillVisible) return; isClockModePillVisible = false;
   if (inDimClockMode) tft.fillRect(0, 152, SCREEN_W, 24, TFT_BLACK);

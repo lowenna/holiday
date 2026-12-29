@@ -1,56 +1,80 @@
 @echo off
 setlocal
 
+set "PIO_DIR=%USERPROFILE%\.platformio"
+set "PIO=%PIO_DIR%\penv\Scripts\pio.exe"
+if not exist "%PIO%" set "PIO=pio"
+
+if "%~1"=="" goto :usage
+if "%~2"=="" goto :usage
+
 set "TARGET=%~1"
 set "MODE=%~2"
-set "PORT=%~3"
-
-if /I "%MODE:~0,3%"=="com" if /I not "%MODE%"=="com" (
-  set "PORT=%MODE%"
-  set "MODE=com"
-)
+set "OTA_HOST=%~3"
+set "BIN="
+set "CHIP="
 
 if /I "%TARGET%"=="az" (
-  if /I "%MODE%"=="com" (
-    set "ENV=az-delivery-devkit-v4-com3"
-  ) else if /I "%MODE%"=="ota" (
-    set "ENV=az-delivery-devkit-v4-ota"
-  ) else (
-    goto :usage
-  )
+  set "BIN=%~dp0firmware\firmware-aztouch.bin"
+  set "CHIP=esp32"
+) else if /I "%TARGET%"=="aztouch" (
+  set "BIN=%~dp0firmware\firmware-aztouch.bin"
+  set "CHIP=esp32"
 ) else if /I "%TARGET%"=="ws" (
-  if /I "%MODE%"=="com" (
-    set "ENV=waveshare-43c-usb"
-  ) else if /I "%MODE%"=="ota" (
-    set "ENV=waveshare-43c-ota"
-  ) else (
-    goto :usage
-  )
+  set "BIN=%~dp0firmware\firmware-waveshare-43c.bin"
+  set "CHIP=esp32s3"
+) else if /I "%TARGET%"=="waveshare" (
+  set "BIN=%~dp0firmware\firmware-waveshare-43c.bin"
+  set "CHIP=esp32s3"
 ) else (
+  echo [ERROR] Unknown target: %TARGET%
   goto :usage
 )
 
-set "PIO=%USERPROFILE%\.platformio\penv\Scripts\pio.exe"
-if not exist "%PIO%" set "PIO=pio"
-
-if not "%PORT%"=="" (
-  echo Uploading prebuilt firmware via %ENV% on %PORT%...
-  "%PIO%" run -d "%~dp0." -e "%ENV%" -t nobuild -t upload --upload-port "%PORT%"
-) else (
-  echo Uploading prebuilt firmware via %ENV%...
-  "%PIO%" run -d "%~dp0." -e "%ENV%" -t nobuild -t upload
-)
-
-if errorlevel 1 (
-  echo [ERROR] PlatformIO upload failed for %ENV%.
+if not exist "%BIN%" (
+  echo [ERROR] Firmware binary not found: %BIN%
+  echo Run build.cmd first!
   exit /b 1
 )
+
+if /I "%MODE%"=="ota" goto :do_ota
+
+set "PY=%PIO_DIR%\penv\Scripts\python.exe"
+if not exist "%PY%" set "PY=python"
+
+"%PY%" -c "import intelhex, serial" >nul 2>&1
+if errorlevel 1 (
+  echo Installing esptool Python dependencies into PlatformIO penv...
+  "%PY%" -m pip install -q intelhex pyserial
+)
+
+echo Uploading %BIN% to %MODE% via esptool...
+"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud 460800 write_flash -z 0x10000 "%BIN%"
+if errorlevel 1 (
+  echo [ERROR] USB upload failed on %MODE%.
+  exit /b 1
+)
+echo [OK] USB upload complete!
+exit /b 0
+
+:do_ota
+echo Uploading %BIN% via Wi-Fi OTA...
+if "%OTA_HOST%"=="" (
+  "%PIO_DIR%\penv\Scripts\python.exe" "%~dp0ota_push.py" "%BIN%"
+) else (
+  "%PIO_DIR%\penv\Scripts\python.exe" "%~dp0ota_push.py" "%BIN%" "%OTA_HOST%"
+)
+if errorlevel 1 (
+  echo [ERROR] OTA upload failed.
+  exit /b 1
+)
+echo [OK] OTA upload complete!
 exit /b 0
 
 :usage
-echo Usage: upload ^<az^|ws^> ^<com^|ota^> [comX]
-echo   e.g. upload az com com6   (or: upload az com6)
-echo        upload ws com com6   (or: upload ws com6)
-echo        upload az ota
-echo        upload ws ota
+echo Usage:
+echo   upload.cmd az com3
+echo   upload.cmd az ota [ip_or_mdns]
+echo   upload.cmd ws com6
+echo   upload.cmd ws ota [ip_or_mdns]
 exit /b 1

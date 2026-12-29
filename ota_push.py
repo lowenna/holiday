@@ -39,7 +39,11 @@ def push_ota(source, target, env):
         with urllib.request.urlopen(req, timeout=45) as resp:
             print("[OTA] Response:", resp.read().decode("utf-8", errors="replace"))
     except Exception as e:
-        print(f"[OTA] Upload finished or device rebooted: {e}")
+        reason_str = str(getattr(e, 'reason', e))
+        if any(k in reason_str for k in ('getaddrinfo failed', 'Name or service not known', 'timed out', 'refused', 'No route to host')):
+            print(f'[OTA] ERROR: Could not connect to {host}: {reason_str}')
+            sys.exit(1)
+        print(f'[OTA] Upload finished or device rebooted: {e}')
 
 env.Replace(UPLOADCMD="cmd /c exit 0")
 env.AddPostAction("upload", push_ota)
