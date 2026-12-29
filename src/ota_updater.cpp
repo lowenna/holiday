@@ -222,6 +222,9 @@ static void performCloudOTA(const String &binUrl)
 
   // Pre-allocate the 4096-byte flash write buffer BEFORE mbedTLS fragments heap,
   // then release it right before Update.begin() so Updater::begin() is guaranteed a 4KB block.
+#if !defined(BOARD_WAVESHARE_43C)
+  esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
+#endif
   Serial.printf("[OTA] Cloud OTA heap=%u, maxAlloc=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 
   WiFiClientSecure client;
