@@ -216,6 +216,7 @@ static void performCloudOTA(const String &binUrl)
   countdownFgSprite.deleteSprite();
   freeCustomBgBuffer();
   otaServer.stop();
+  WiFi.scanDelete();
 
   otaInProgress = false;
   drawOtaProgressScreen("Connecting to GitHub...", 0);
@@ -228,26 +229,49 @@ static void performCloudOTA(const String &binUrl)
 #if !defined(BOARD_WAVESHARE_43C)
   esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
 #endif
-  void *updBufGuard = heap_caps_malloc(4608, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
   Serial.printf("[OTA] Cloud OTA heap=%u, max8bit=%u, guard=%p\n",
                 ESP.getFreeHeap(),
-                heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL),
-                updBufGuard);
+                heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
 
   WiFiClientSecure client;
   client.setInsecure();
 
-  HTTPClient http;
-  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  http.setTimeout(25000);
+  String finalUrl = binUrl;
+  {
+    WiFiClientSecure redirClient;
+    redirClient.setInsecure();
+    HTTPClient redirHttp;
+    redirHttp.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    redirHttp.setConnectTimeout(10000);
+    redirHttp.setTimeout(10000);
+    const char *hdrs[] = {"Location"};
+    redirHttp.collectHeaders(hdrs, 1);
+    if (redirHttp.begin(redirClient, binUrl))
+    {
+      int rc = redirHttp.sendRequest("HEAD");
+      if ((rc == 301 || rc == 302 || rc == 307 || rc == 308) && redirHttp.hasHeader("Location"))
+      {
+        finalUrl = redirHttp.header("Location");
+      }
+      redirHttp.end();
+    }
+  }
+  Serial.printf("[OTA] Resolved bin URL (max8bit=%u): %s\n",
+                heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL),
+                finalUrl.c_str());
 
-  if (!http.begin(client, binUrl))
+  HTTPClient http;
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  http.setConnectTimeout(10000);
+  http.setTimeout(20000);
+
+  if (!http.begin(client, finalUrl))
   {
     otaInProgress = false;
     otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
-    if (updBufGuard) { free(updBufGuard); updBufGuard = nullptr; } showScreenError("UPDATE ERROR", "Could not connect to server.", true, 3000);
+    showScreenError("UPDATE ERROR", "Could not connect to server.", true, 3000);
     return;
   }
 
@@ -265,7 +289,6 @@ static void performCloudOTA(const String &binUrl)
   }
 
   int totalLen = http.getSize();
-  if (updBufGuard) { free(updBufGuard); updBufGuard = nullptr; }
   Serial.printf("[OTA] totalLen=%d, freeSketch=%u, freeHeap=%u, max8bit=%u\n",
                 totalLen, ESP.getFreeSketchSpace(), ESP.getFreeHeap(),
                 heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
