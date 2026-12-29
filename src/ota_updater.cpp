@@ -218,7 +218,11 @@ static void performCloudOTA(const String &binUrl)
   otaInProgress = false;
   drawOtaProgressScreen("Connecting to GitHub...", 0);
 
-  Serial.printf("[OTA] Cloud OTA heap=%u, maxAlloc=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+  // Pre-allocate the 4096-byte flash write buffer BEFORE mbedTLS fragments heap,
+  // then release it right before Update.begin() so Updater::begin() is guaranteed a 4KB block.
+  void *otaReserve = malloc(4608);
+  Serial.printf("[OTA] Cloud OTA heap=%u, maxAlloc=%u, reserve=%p\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap(), otaReserve);
+
   WiFiClientSecure client;
   client.setInsecure();
   client.setHandshakeTimeout(15);
@@ -231,6 +235,7 @@ static void performCloudOTA(const String &binUrl)
 
   if (!http.begin(client, binUrl))
   {
+    if (otaReserve) { free(otaReserve); otaReserve = nullptr; }
     otaInProgress = false;
     otaServer.begin();
     loadCustomBgFromFlash();
@@ -254,6 +259,7 @@ static void performCloudOTA(const String &binUrl)
 
   int totalLen = http.getSize();
   Serial.printf("[OTA] totalLen=%d, freeSketch=%u, freeHeap=%u, maxAlloc=%u\n", totalLen, ESP.getFreeSketchSpace(), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+  if (otaReserve) { free(otaReserve); otaReserve = nullptr; }
   size_t bSz = (totalLen > 0) ? (size_t)totalLen : UPDATE_SIZE_UNKNOWN; if (!Update.begin(bSz))
   {
     http.end();
