@@ -225,7 +225,14 @@ static void performCloudOTA(const String &binUrl)
 #if !defined(BOARD_WAVESHARE_43C)
   esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
 #endif
-  Serial.printf("[OTA] Cloud OTA heap=%u, maxAlloc=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+#if !defined(BOARD_WAVESHARE_43C)
+  esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
+#endif
+  void *updBufGuard = heap_caps_malloc(4608, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+  Serial.printf("[OTA] Cloud OTA heap=%u, max8bit=%u, guard=%p\n",
+                ESP.getFreeHeap(),
+                heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL),
+                updBufGuard);
 
   WiFiClientSecure client;
   client.setInsecure();
@@ -240,7 +247,7 @@ static void performCloudOTA(const String &binUrl)
     otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
-    showScreenError("UPDATE ERROR", "Could not connect to server.", true, 3000);
+    if (updBufGuard) { free(updBufGuard); updBufGuard = nullptr; } showScreenError("UPDATE ERROR", "Could not connect to server.", true, 3000);
     return;
   }
 
@@ -258,7 +265,10 @@ static void performCloudOTA(const String &binUrl)
   }
 
   int totalLen = http.getSize();
-  Serial.printf("[OTA] totalLen=%d, freeSketch=%u, freeHeap=%u, maxAlloc=%u\n", totalLen, ESP.getFreeSketchSpace(), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+  if (updBufGuard) { free(updBufGuard); updBufGuard = nullptr; }
+  Serial.printf("[OTA] totalLen=%d, freeSketch=%u, freeHeap=%u, max8bit=%u\n",
+                totalLen, ESP.getFreeSketchSpace(), ESP.getFreeHeap(),
+                heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
   size_t bSz = (totalLen > 0) ? (size_t)totalLen : UPDATE_SIZE_UNKNOWN; if (!Update.begin(bSz))
   {
     http.end();
