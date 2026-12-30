@@ -1,0 +1,701 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Ports;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace CountdownTool
+{
+    public partial class MainForm
+    {
+        private class ProbedDevice
+        {
+            public string Host;
+            public string Board;
+            public string Version;
+        }
+
+        private async Task AutoScanOnStartupAsync()
+        {
+            await Task.Delay(250);
+            RefreshComPorts();
+            await RefreshAvailableVersionAsync();
+
+            lblFlashStatus.Text = "Scanning local network for Countdown devices...";
+            var found = await ProbeLanDevicesAsync();
+            if (found.Count > 0)
+            {
+                var preferred = found.FirstOrDefault(d => d.Board == selectedBoard) ?? found[0];
+                SelectBoard(preferred.Board);
+                SelectConnection(false);
+                txtHost.Text = preferred.Host;
+                discoveredDeviceHost = preferred.Host;
+                discoveredDeviceBoard = preferred.Board;
+                discoveredDeviceVersion = preferred.Version;
+                UpdateVersionComparisonPill();
+                lblFlashStatus.Text = string.Format("Found {0} at {1} ({2}). Ready.",
+                    preferred.Board == "waveshare-43c" ? "Waveshare 4.3C" : "AZ-Touch MOD",
+                    preferred.Host,
+                    string.IsNullOrEmpty(preferred.Version) ? "unknown version" : preferred.Version);
+            }
+            else if (cmbComPort != null && cmbComPort.Items.Count > 0)
+            {
+                SelectConnection(true);
+                lblFlashStatus.Text = "No Wi-Fi device found; selected USB COM port.";
+            }
+            else
+            {
+                lblFlashStatus.Text = "Ready. Connect a device via USB or enter its Wi-Fi IP/hostname.";
+            }
+        }
+
+                private async Task ScanWifiDevicesAsync()
+        {
+            lblFlashStatus.Text = "Scanning local network for Countdown devices...";
+            var found = await ProbeLanDevicesAsync();
+            waveshareHost = ""; waveshareVersion = "";
+            aztouchHost = ""; aztouchVersion = "";
+
+            foreach (var d in found)
+            {
+                if (d.Board == "waveshare-43c") { waveshareHost = d.Host; waveshareVersion = d.Version; }
+                else if (d.Board == "aztouch") { aztouchHost = d.Host; aztouchVersion = d.Version; }
+            }
+
+            if (found.Count > 0)
+            {
+                var preferred = found.FirstOrDefault(d => d.Board == selectedBoard) ?? found[0];
+                SelectConnection(false);
+                SelectBoard(preferred.Board);
+                txtHost.Text = preferred.Host;
+                discoveredDeviceHost = preferred.Host;
+                discoveredDeviceBoard = preferred.Board;
+                discoveredDeviceVersion = preferred.Version;
+                UpdateVersionComparisonPill();
+
+                var summary = string.Join(" | ", found.Select(d =>
+                    (d.Board == "waveshare-43c" ? "Waveshare" : "AZ-Touch") + ": " + d.Host +
+                    (string.IsNullOrEmpty(d.Version) ? "" : " (" + d.Version + ")")));
+                lblFlashStatus.Text = "Found " + summary;
+            }
+            else
+            {
+                lblFlashStatus.Text = "No Countdown Wi-Fi devices found on local network.";
+                UpdateVersionComparisonPill();
+            }
+        }
+
+        private async Task<List<ProbedDevice>> ProbeLanDevicesAsync()
+        {
+            var results = new List<ProbedDevice>();
+            var seenHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // Phase 1: Known mDNS hostnames + current textbox value
+            var mdnsCandidates = new List<string>();
+            string cur = (txtHost.Text ?? "").Trim();
+            if (!string.IsNullOrEmpty(cur)) mdnsCandidates.Add(cur);
+            if (!mdnsCandidates.Contains("countdown-9420.local", StringComparer.OrdinalIgnoreCase)) mdnsCandidates.Add("countdown-9420.local");
+            if (!mdnsCandidates.Contains("countdown-3811.local", StringComparer.OrdinalIgnoreCase)) mdnsCandidates.Add("countdown-3811.local");
+
+            var mdnsTasks = mdnsCandidates.Select(h => ProbeSingleHostAsync(h, 900)).ToArray();
+            var mdnsHits = await Task.WhenAll(mdnsTasks);
+            foreach (var hit in mdnsHits)
+            {
+                if (hit != null && seenHosts.Add(hit.Host))
+                {
+                    results.Add(hit);
+                    AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + " (" + hit.Version + ")");
+                }
+            }
+
+            if (results.Count >= 2) return results;
+
+            // Phase 2: Parallel /24 IPv4 subnet TCP:80 sweep for when Windows mDNS stalls
+            var subnets = GetLocalIpv4Prefixes();
+            var ips = new List<string>();
+            foreach (var prefix in subnets)
+            {
+                for (int i = 1; i <= 254; i++) ips.Add(prefix + i);
+            }
+
+            using (var sem = new SemaphoreSlim(48))
+            {
+                var ipTasks = ips.Select(async ip =>
+                {
+                    await sem.WaitAsync();
+                    try
+                    {
+                        if (!await IsTcpPortOpenAsync(ip, 80, 220)) return null;
+                        return await ProbeSingleHostAsync(ip, 900);
+                    }
+                    finally
+                    {
+                        sem.Release();
+                    }
+                }).ToArray();
+
+                var ipHits = await Task.WhenAll(ipTasks);
+                foreach (var hit in ipHits)
+                {
+                    if (hit != null && seenHosts.Add(hit.Host))
+                    {
+                        results.Add(hit);
+                        AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + " (" + hit.Version + ")");
+                    }
+                }
+            }
+
+            return results;
+        }
+
+        private List<string> GetLocalIpv4Prefixes()
+        {
+            var prefixes = new HashSet<string>();
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    var props = ni.GetIPProperties();
+                    foreach (var ua in props.UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        var bytes = ua.Address.GetAddressBytes();
+                        if (bytes[0] == 169 && bytes[1] == 254) continue;
+                        prefixes.Add(bytes[0] + "." + bytes[1] + "." + bytes[2] + ".");
+                    }
+                }
+            }
+            catch { }
+            return prefixes.ToList();
+        }
+
+        private async Task<bool> IsTcpPortOpenAsync(string host, int port, int timeoutMs)
+        {
+            try
+            {
+                using (var client = new TcpClient())
+                {
+                    var connectTask = client.ConnectAsync(host, port);
+                    var done = await Task.WhenAny(connectTask, Task.Delay(timeoutMs));
+                    return done == connectTask && client.Connected;
+                }
+            }
+            catch { return false; }
+        }
+
+        private async Task<ProbedDevice> ProbeSingleHostAsync(string host, int timeoutMs)
+        {
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create("http://" + host + "/sysinfo");
+                req.Method = "GET";
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                using (var resp = (HttpWebResponse)await req.GetResponseAsync())
+                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string json = await sr.ReadToEndAsync();
+                    var mBoard = Regex.Match(json, "\"board\"\\s*:\\s*\"([^\"]+)\"");
+                    if (!mBoard.Success) return null;
+                    string board = mBoard.Groups[1].Value;
+                    string ver = "";
+                    var mVer = Regex.Match(json, "\"(?:fw|fw_version|fwVersion|version)\"\\s*:\\s*\"([^\"]+)\"");
+                    if (mVer.Success) ver = mVer.Groups[1].Value;
+                    return new ProbedDevice { Host = host, Board = board, Version = ver };
+                }
+            }
+            catch { return null; }
+        }
+
+                private async Task RefreshAvailableVersionAsync()
+        {
+            try
+            {
+                string json = null;
+                bool useLocal = (cmbSource != null && cmbSource.SelectedIndex == 0);
+                string localVerPath = Path.Combine(workspaceRoot, "firmware", "version.json");
+                if (useLocal && File.Exists(localVerPath))
+                {
+                    json = File.ReadAllText(localVerPath, Encoding.UTF8);
+                }
+                else
+                {
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers.Add("User-Agent", "CountdownTool");
+                        json = await wc.DownloadStringTaskAsync(new Uri(GITHUB_RAW_BASE + "/firmware/version.json?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(json))
+                {
+                    string key = selectedBoard == "aztouch" ? "aztouch" : "waveshare-43c";
+                    var mBlock = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\\{([^}]*)\\}");
+                    if (mBlock.Success)
+                    {
+                        var mVer = Regex.Match(mBlock.Groups[1].Value, "\"(?:version|fw|fwVersion)\"\\s*:\\s*\"([^\"]+)\"");
+                        if (mVer.Success) availableFirmwareVersion = mVer.Groups[1].Value.Trim();
+                    }
+                    if (string.IsNullOrEmpty(availableFirmwareVersion))
+                    {
+                        var mAny = Regex.Match(json, "\"(?:version|fw|fwVersion)\"\\s*:\\s*\"([^\"]+)\"");
+                        if (mAny.Success) availableFirmwareVersion = mAny.Groups[1].Value.Trim();
+                    }
+                }
+            }
+            catch { }
+            
+        }
+
+        private string ExtractVersionFromBinary(string path)
+        {
+            try
+            {
+                byte[] data = File.ReadAllBytes(path);
+                string ascii = Encoding.ASCII.GetString(data);
+                var m = Regex.Match(ascii, @"v20\d{2}\.\d{2}\.\d{2}\.\d{4}");
+                if (m.Success) return m.Value;
+            }
+            catch { }
+            return "";
+        }
+
+        private void UpdateVersionComparisonPill()
+        {
+            string curHost = (txtHost.Text ?? "").Trim();
+            bool matchesDevice = !useUsb &&
+                                 !string.IsNullOrEmpty(discoveredDeviceHost) &&
+                                 string.Equals(curHost, discoveredDeviceHost, StringComparison.OrdinalIgnoreCase) &&
+                                 discoveredDeviceBoard == selectedBoard &&
+                                 !string.IsNullOrEmpty(discoveredDeviceVersion);
+
+            if (!matchesDevice)
+            {
+                lblVersionBadge.Visible = false;
+                return;
+            }
+
+            lblVersionBadge.Visible = true;
+            if (!string.IsNullOrEmpty(availableFirmwareVersion))
+            {
+                if (string.Equals(discoveredDeviceVersion, availableFirmwareVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    lblVersionBadge.Text = "UP TO DATE (" + discoveredDeviceVersion + ")";
+                    lblVersionBadge.BackColor = Color.FromArgb(223, 246, 221);
+                    lblVersionBadge.ForeColor = Color.FromArgb(16, 124, 16);
+                }
+                else
+                {
+                    lblVersionBadge.Text = "UPDATE AVAILABLE: " + discoveredDeviceVersion + " -> " + availableFirmwareVersion;
+                    lblVersionBadge.BackColor = Color.FromArgb(254, 243, 199);
+                    lblVersionBadge.ForeColor = Color.FromArgb(180, 83, 9);
+                }
+            }
+            else
+            {
+                lblVersionBadge.Text = "INSTALLED: " + discoveredDeviceVersion;
+                lblVersionBadge.BackColor = Color.FromArgb(232, 243, 254);
+                lblVersionBadge.ForeColor = Color.FromArgb(0, 103, 192);
+            }
+        }
+
+        private void RefreshComPorts()
+        {
+            string prevCom = null;
+            if (cmbComPort != null && cmbComPort.SelectedItem is PortItem)
+                prevCom = ((PortItem)cmbComPort.SelectedItem).Port;
+
+            string prevSer = null;
+            if (cmbSerialPort != null && cmbSerialPort.SelectedItem is PortItem)
+                prevSer = ((PortItem)cmbSerialPort.SelectedItem).Port;
+
+            var items = new System.Collections.Generic.List<PortItem>();
+            try
+            {
+                string[] names = System.IO.Ports.SerialPort.GetPortNames();
+                System.Array.Sort(names);
+                foreach (string p in names)
+                {
+                    string desc = p;
+                    items.Add(new PortItem { Port = p, Desc = desc });
+                }
+            }
+            catch { }
+
+            if (cmbComPort != null)
+            {
+                cmbComPort.Items.Clear();
+                foreach (var it in items) cmbComPort.Items.Add(it);
+                if (cmbComPort.Items.Count > 0)
+                {
+                    int sel = 0;
+                    for (int i = 0; i < cmbComPort.Items.Count; i++)
+                    {
+                        var pi = cmbComPort.Items[i] as PortItem;
+                        if (pi != null && prevCom != null && pi.Port == prevCom) { sel = i; break; }
+                    }
+                    cmbComPort.SelectedIndex = sel;
+                }
+            }
+
+            if (cmbSerialPort != null)
+            {
+                cmbSerialPort.Items.Clear();
+                foreach (var it in items) cmbSerialPort.Items.Add(it);
+                if (cmbSerialPort.Items.Count > 0)
+                {
+                    int sel = 0;
+                    for (int i = 0; i < cmbSerialPort.Items.Count; i++)
+                    {
+                        var pi = cmbSerialPort.Items[i] as PortItem;
+                        if (pi != null && prevSer != null && pi.Port == prevSer) { sel = i; break; }
+                    }
+                    cmbSerialPort.SelectedIndex = sel;
+                }
+            }
+        }
+
+        private async Task InstallFirmwareAsync()
+        {
+            SetBusy(true);
+            progressBar.Value = 0;
+            try
+            {
+                string binName = (selectedBoard == "waveshare-43c") ? "firmware-waveshare-43c.bin" : "firmware-aztouch.bin";
+                byte[] fwBytes;
+
+                if (cmbSource.SelectedIndex == 0)
+                {
+                    string root = FindWorkspaceRoot();
+                    if (string.IsNullOrEmpty(root)) root = Environment.CurrentDirectory;
+                    string localPath = Path.Combine(Path.Combine(root, "firmware"), binName);
+                    if (!File.Exists(localPath))
+                    {
+                        localPath = Path.Combine(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "firmware"), binName);
+                    }
+                    if (!File.Exists(localPath))
+                    {
+                        throw new FileNotFoundException("Local firmware file not found: " + localPath);
+                    }
+                    AppendLog("[FLASH] Loading local firmware: " + localPath);
+                    fwBytes = File.ReadAllBytes(localPath);
+                }
+                else
+                {
+                    string url = "https://github.com/johnstiles74/holiday/releases/latest/download/" + binName;
+                    AppendLog("[FLASH] Downloading firmware: " + url);
+                    using (var wc = new WebClient())
+                    {
+                        fwBytes = await wc.DownloadDataTaskAsync(url);
+                    }
+                }
+
+                // Validate ESP32 image magic (0xE9) and chip_id (0x0009 = ESP32-S3, 0x0000 = ESP32)
+                if (fwBytes.Length < 24 || fwBytes[0] != 0xE9)
+                {
+                    MessageBox.Show("Invalid ESP32 firmware image header (expected 0xE9).", "Invalid Firmware", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    SetBusy(false);
+                    return;
+                }
+                ushort chipId = (ushort)(fwBytes[12] | (fwBytes[13] << 8));
+                ushort expectedChipId = (ushort)(selectedBoard == "waveshare-43c" ? 0x0009 : 0x0000);
+                if (chipId != expectedChipId)
+                {
+                    MessageBox.Show(string.Format("Binary chip_id mismatch (0x{0:X4} vs expected 0x{1:X4}).", chipId, expectedChipId),
+                        "Wrong Board Binary", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    SetBusy(false);
+                    return;
+                }
+
+                if (useUsb)
+                {
+                    var pi = (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null) ?? (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null);
+                    if (pi == null)
+                    {
+                        MessageBox.Show("Select a USB COM port first.", "No COM Port", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        SetBusy(false);
+                        return;
+                    }
+                    await FlashViaUsbAsync(pi.Port, fwBytes);
+                }
+                else
+                {
+                    string host = (txtHost.Text ?? "").Trim();
+                    if (string.IsNullOrEmpty(host))
+                    {
+                        MessageBox.Show("Enter a Wi-Fi hostname or IP address.", "No Host", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        SetBusy(false);
+                        return;
+                    }
+                    // Pre-flight /sysinfo verification so we never send AZ-Touch firmware to Waveshare S3 or vice versa
+                    lblFlashStatus.Text = "Verifying target device at " + host + "...";
+                    var probe = await ProbeSingleHostAsync(host, 2000);
+                    if (probe != null && !string.IsNullOrEmpty(probe.Board) && probe.Board != selectedBoard)
+                    {
+                        MessageBox.Show(
+                            string.Format("Board mismatch!\n\nYou selected: {0}\nDevice at {1} is: {2}\n\nAborting update to protect the device.",
+                                selectedBoard, host, probe.Board),
+                            "Target Board Mismatch", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        SetBusy(false);
+                        return;
+                    }
+                    await FlashViaWifiOtaAsync(host, fwBytes);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog("[ERROR] " + ex.Message);
+                SetBusy(false);
+            }
+        }
+
+        private async Task FlashViaWifiOtaAsync(string host, byte[] fwBytes)
+        {
+            lblFlashStatus.Text = "Uploading firmware over Wi-Fi to " + host + "...";
+            AppendLog("[OTA] Uploading " + fwBytes.Length + " bytes to http://" + host + "/update ...");
+
+            await Task.Run(() =>
+            {
+                string boundary = "----CountdownOtaBoundary" + DateTime.UtcNow.Ticks.ToString("x");
+                byte[] headerBytes = Encoding.ASCII.GetBytes(
+                    "--" + boundary + "\r\n" +
+                    "Content-Disposition: form-data; name=\"update\"; filename=\"firmware.bin\"\r\n" +
+                    "Content-Type: application/octet-stream\r\n\r\n");
+                byte[] footerBytes = Encoding.ASCII.GetBytes("\r\n--" + boundary + "--\r\n");
+                long totalLen = headerBytes.Length + fwBytes.Length + footerBytes.Length;
+
+                var req = (HttpWebRequest)WebRequest.Create("http://" + host + "/update?size=" + fwBytes.Length);
+                req.Method = "POST";
+                req.ContentType = "multipart/form-data; boundary=" + boundary;
+                req.ContentLength = totalLen;
+                req.AllowWriteStreamBuffering = false;
+                req.SendChunked = false;
+                req.Timeout = 120000;
+                req.ReadWriteTimeout = 120000;
+                req.ServicePoint.UseNagleAlgorithm = false;
+
+                using (var reqStream = req.GetRequestStream())
+                {
+                    reqStream.Write(headerBytes, 0, headerBytes.Length);
+                    int offset = 0;
+                    int chunk = 32768;
+                    int lastPct = -1;
+                    while (offset < fwBytes.Length)
+                    {
+                        int n = Math.Min(chunk, fwBytes.Length - offset);
+                        reqStream.Write(fwBytes, offset, n);
+                        offset += n;
+                        int pct = (int)((offset * 100L) / fwBytes.Length);
+                        if (pct != lastPct)
+                        {
+                            lastPct = pct;
+                            BeginInvoke((Action)(() =>
+                            {
+                                progressBar.Value = Math.Min(100, pct);
+                                lblFlashStatus.Text = string.Format("Uploading firmware: {0}% ({1} / {2} KB)", pct, offset / 1024, fwBytes.Length / 1024);
+                            }));
+                        }
+                    }
+                    reqStream.Write(footerBytes, 0, footerBytes.Length);
+                }
+
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string body = sr.ReadToEnd();
+                    AppendLog("[OTA] Response " + (int)resp.StatusCode + ": " + body);
+                }
+            });
+
+            progressBar.Value = 100;
+            SetBusy(false);
+            await Task.Delay(4500);
+            var refreshed = await ProbeSingleHostAsync(host, 2000);
+            if (refreshed != null)
+            {
+                discoveredDeviceVersion = refreshed.Version;
+                UpdateVersionComparisonPill();
+            }
+        }
+
+                private string FindBootloaderOrPartitionFile(string board, string fileName)
+        {
+            string envName = (board == "waveshare-43c") ? "waveshare-43c-usb" : "az-delivery-devkit-v4-com3";
+            string otaEnvName = (board == "waveshare-43c") ? "waveshare-43c-ota" : "az-delivery-devkit-v4-ota";
+
+            string[] candidates = new string[]
+            {
+                Path.Combine(workspaceRoot, ".pio", "build", envName, fileName),
+                Path.Combine(workspaceRoot, ".pio", "build", otaEnvName, fileName),
+                Path.Combine(workspaceRoot, "firmware", board + "-" + fileName),
+                Path.Combine(workspaceRoot, "firmware", fileName)
+            };
+            foreach (string c in candidates)
+            {
+                if (!string.IsNullOrEmpty(c) && File.Exists(c)) return c;
+            }
+
+            if (fileName == "boot_app0.bin")
+            {
+                string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string pioBootApp0 = Path.Combine(userProfile, ".platformio", "packages", "framework-arduinoespressif32", "tools", "partitions", "boot_app0.bin");
+                if (File.Exists(pioBootApp0)) return pioBootApp0;
+            }
+            return "";
+        }
+
+        private async Task FlashViaUsbAsync(string portName, byte[] fwBytes)
+        {
+            if (serialPort != null && serialPort.IsOpen) ToggleSerialConnection();
+            string tempBin = Path.Combine(Path.GetTempPath(), "countdown_fw_" + Guid.NewGuid().ToString("N") + ".bin");
+            File.WriteAllBytes(tempBin, fwBytes);
+            try
+            {
+                bool isS3 = (selectedBoard == "waveshare-43c");
+                string chip = isS3 ? "esp32s3" : "esp32";
+                string baud = isS3 ? "921600" : "460800";
+                string bootOffset = isS3 ? "0x0" : "0x1000";
+
+                string esptool = FindEsptoolPath();
+                if (string.IsNullOrEmpty(esptool))
+                {
+                    throw new Exception("esptool.py not found in PlatformIO packages; use Wi-Fi OTA or install PlatformIO.");
+                }
+                string pythonExe = FindPythonPath();
+
+                string bootloaderPath = FindBootloaderOrPartitionFile(selectedBoard, "bootloader.bin");
+                string partitionsPath = FindBootloaderOrPartitionFile(selectedBoard, "partitions.bin");
+                string bootApp0Path = FindBootloaderOrPartitionFile(selectedBoard, "boot_app0.bin");
+
+                var flashParts = new System.Collections.Generic.List<string>();
+                if (!string.IsNullOrEmpty(bootloaderPath) && !string.IsNullOrEmpty(partitionsPath))
+                {
+                    flashParts.Add(string.Format("{0} \"{1}\"", bootOffset, bootloaderPath));
+                    flashParts.Add(string.Format("0x8000 \"{0}\"", partitionsPath));
+                    if (!string.IsNullOrEmpty(bootApp0Path))
+                    {
+                        flashParts.Add(string.Format("0xe000 \"{0}\"", bootApp0Path));
+                    }
+                    AppendLog("[USB] Full factory image detected (bootloader + partitions + app).");
+                }
+                else
+                {
+                    AppendLog("[USB] Writing app image at 0x10000 (bootloader/partitions not found locally).");
+                }
+                flashParts.Add(string.Format("0x10000 \"{0}\"", tempBin));
+
+                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode dio --flash_freq 80m --flash_size detect {4}",
+                    esptool, chip, portName, baud, string.Join(" ", flashParts.ToArray()));
+
+                lblFlashStatus.Text = "Flashing via USB on " + portName + "...";
+                AppendLog("[USB] " + pythonExe + " " + args);
+
+                int exitCode = await RunExternalProcessAsync(pythonExe, args, workspaceRoot, line =>
+                {
+                    AppendLog(line);
+                    var m = Regex.Match(line, @"\((\d+)\s*%\)");
+                    if (m.Success)
+                    {
+                        int pct = int.Parse(m.Groups[1].Value);
+                        BeginInvoke((Action)(() =>
+                        {
+                            progressBar.Value = Math.Min(100, pct);
+                            lblFlashStatus.Text = "Flashing USB (" + portName + "): " + pct + "%";
+                        }));
+                    }
+                });
+
+                if (exitCode != 0) throw new Exception("USB flash failed with exit code " + exitCode);
+                progressBar.Value = 100;
+                lblFlashStatus.Text = "USB flash complete on " + portName + "! Device rebooting...";
+                SetBusy(false);
+            }
+            finally
+            {
+                try { if (File.Exists(tempBin)) File.Delete(tempBin); } catch { }
+            }
+        }
+
+        private string FindPythonPath()
+        {
+            string pioPy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "penv", "Scripts", "python.exe");
+            if (File.Exists(pioPy)) return pioPy;
+            return "python";
+        }
+
+        private string FindEsptoolPath()
+        {
+            string toolPy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "packages", "tool-esptoolpy", "esptool.py");
+            if (File.Exists(toolPy)) return toolPy;
+            return "";
+        }
+
+        private void ToggleSerialConnection()
+        {
+            if (serialPort != null && serialPort.IsOpen)
+            {
+                try { serialPort.Close(); } catch { }
+                serialPort = null;
+                btnSerialConnect.Text = "Connect (115200)";
+                txtSerial.AppendText("\r\n[Disconnected]\r\n");
+                return;
+            }
+
+            var pi = (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null) ?? (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null);
+            if (pi == null)
+            {
+                MessageBox.Show("Select a COM port on the Flash Firmware tab first.", "No COM Port", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            try
+            {
+                serialPort = new SerialPort(pi.Port, 115200, Parity.None, 8, StopBits.One);
+                serialPort.DtrEnable = true;
+                serialPort.RtsEnable = false;
+                serialPort.DataReceived += (s, e) =>
+                {
+                    try
+                    {
+                        string data = serialPort.ReadExisting();
+                        if (!string.IsNullOrEmpty(data))
+                        {
+                            BeginInvoke((Action)(() => txtSerial.AppendText(data)));
+                        }
+                    }
+                    catch { }
+                };
+                serialPort.Open();
+                btnSerialConnect.Text = "Disconnect";
+                txtSerial.AppendText("[Connected to " + pi.Port + " @ 115200 baud]\r\n");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Failed to open " + pi.Port + ": " + ex.Message, "Serial Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
