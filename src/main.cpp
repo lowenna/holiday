@@ -428,7 +428,12 @@ static void updateBackgroundFetches(bool isArrived, bool &lastF1ModeState, unsig
   }
   lastF1ModeState = gF1ModeEnabled;
 
-  unsigned long wxInterval = (weatherTempStr.length() == 0 && !weatherGeoFailed) ? 120000UL : WEATHER_INTERVAL_MS;
+  extern portMUX_TYPE gWeatherMux;
+  bool hasWxTemp = false;
+  taskENTER_CRITICAL(&gWeatherMux);
+  hasWxTemp = (weatherTempStr.length() > 0);
+  taskEXIT_CRITICAL(&gWeatherMux);
+  unsigned long wxInterval = (!hasWxTemp && !weatherGeoFailed) ? 120000UL : WEATHER_INTERVAL_MS;
   if (!weatherFetchInProgress && (millis() - lastWeatherFetchMs >= wxInterval))
   {
     lastWeatherFetchMs = millis();
@@ -620,8 +625,9 @@ void loop()
   }
 #endif
 
-  uint16_t tx, ty;
-  bool touching = getTouchPixel(tx, ty);
+  extern volatile int gVirtualSwipeSteps;
+  uint16_t tx = 0, ty = 0;
+  bool touching = (gVirtualSwipeSteps > 0) ? false : getTouchPixel(tx, ty);
   bool freshTap = touching && !touchWasDown;
   touchWasDown = touching;
 

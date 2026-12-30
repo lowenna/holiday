@@ -831,7 +831,14 @@ void showForecastPill()
 
 bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
 {
-    if (!gWeatherEnabled || (hourlyForecastCount == 0 && dailyForecastCount == 0))
+    int hrSnap = 0, dySnap = 0;
+    bool hasTempSnap = false;
+    taskENTER_CRITICAL(&gWeatherMux);
+    hrSnap = hourlyForecastCount;
+    dySnap = dailyForecastCount;
+    hasTempSnap = (weatherTempStr.length() > 0);
+    taskEXIT_CRITICAL(&gWeatherMux);
+    if (!gWeatherEnabled || (hrSnap == 0 && dySnap == 0))
         return false;
 
     // 1. If popup is open: advance from Page 1 -> Page 2, then close on next tap
@@ -854,7 +861,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
     const int16_t topMaxY = (DISP_W >= 600) ? 56 : 28;
     const int16_t topMinX = (DISP_W >= 600) ? 92 : 46;
     const int16_t topMaxX = DISP_W - ((DISP_W >= 600) ? 120 : 95);
-    if (weatherTempStr.length() > 0 && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
+    if (hasTempSnap && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
     {
         isWeatherPopupOpen = true;
         weatherPopupPage = 0;
@@ -1340,6 +1347,9 @@ void fetchDestinationWeather()
     }
 
     wxPayload = String(); // Free forecast JSON buffer before marine request
+
+    if (!gWeatherEnabled)
+        return;
 
     HTTPClient http;
     http.useHTTP10(true);

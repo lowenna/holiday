@@ -648,13 +648,14 @@ static bool parseRaceResultsJson(const String &json, int seasonYear, int roundNu
 
 static int gNoResultsSeason = 0;
 static int gNoResultsRound = 0;
+static unsigned long gNoResultsAtMs = 0;
 
 static void requestF1RaceResults(int seasonYear, int roundNum)
 {
   if (seasonYear <= 0 || roundNum <= 0)
     return;
 
-  if (gNoResultsSeason == seasonYear && gNoResultsRound == roundNum)
+  if (gNoResultsSeason == seasonYear && gNoResultsRound == roundNum && (millis() - gNoResultsAtMs < 300000UL))
     return;
 
   bool alreadyCached = false;
@@ -1459,7 +1460,14 @@ static void f1FetchTask(void *pvParameters)
             {
               gNoResultsSeason = reqS;
               gNoResultsRound = reqR;
+              gNoResultsAtMs = millis();
             }
+          }
+          else
+          {
+            gNoResultsSeason = reqS;
+            gNoResultsRound = reqR;
+            gNoResultsAtMs = millis();
           }
           body = String();
         }
@@ -1857,7 +1865,7 @@ static String localityToCountryGp(const String &loc)
   if (l.indexOf("barcelona") >= 0)   return "Spanish Grand Prix";
   if (l.indexOf("spielberg") >= 0)   return "Austrian Grand Prix";
   if (l.indexOf("silverstone") >= 0) return "British Grand Prix";
-  if (l.indexOf("spa") >= 0)         return "Belgian Grand Prix";
+  if (l == "spa" || l.startsWith("spa-")) return "Belgian Grand Prix";
   if (l.indexOf("budapest") >= 0)    return "Hungarian Grand Prix";
   if (l.indexOf("zandvoort") >= 0)   return "Dutch Grand Prix";
   if (l.indexOf("monza") >= 0)       return "Italian Grand Prix";

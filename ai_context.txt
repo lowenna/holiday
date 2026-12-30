@@ -1300,13 +1300,14 @@ static bool parseRaceResultsJson(const String &json, int seasonYear, int roundNu
 
 static int gNoResultsSeason = 0;
 static int gNoResultsRound = 0;
+static unsigned long gNoResultsAtMs = 0;
 
 static void requestF1RaceResults(int seasonYear, int roundNum)
 {
   if (seasonYear <= 0 || roundNum <= 0)
     return;
 
-  if (gNoResultsSeason == seasonYear && gNoResultsRound == roundNum)
+  if (gNoResultsSeason == seasonYear && gNoResultsRound == roundNum && (millis() - gNoResultsAtMs < 300000UL))
     return;
 
   bool alreadyCached = false;
@@ -2111,7 +2112,14 @@ static void f1FetchTask(void *pvParameters)
             {
               gNoResultsSeason = reqS;
               gNoResultsRound = reqR;
+              gNoResultsAtMs = millis();
             }
+          }
+          else
+          {
+            gNoResultsSeason = reqS;
+            gNoResultsRound = reqR;
+            gNoResultsAtMs = millis();
           }
           body = String();
         }
@@ -2509,7 +2517,7 @@ static String localityToCountryGp(const String &loc)
   if (l.indexOf("barcelona") >= 0)   return "Spanish Grand Prix";
   if (l.indexOf("spielberg") >= 0)   return "Austrian Grand Prix";
   if (l.indexOf("silverstone") >= 0) return "British Grand Prix";
-  if (l.indexOf("spa") >= 0)         return "Belgian Grand Prix";
+  if (l == "spa" || l.startsWith("spa-")) return "Belgian Grand Prix";
   if (l.indexOf("budapest") >= 0)    return "Hungarian Grand Prix";
   if (l.indexOf("zandvoort") >= 0)   return "Dutch Grand Prix";
   if (l.indexOf("monza") >= 0)       return "Italian Grand Prix";
@@ -3867,7 +3875,8 @@ void showClockModePill(bool isArrived) {
   if (isForecastPillVisible) hideForecastPill();
   HolidayState _hsNow = getHolidayState(time(nullptr)); int activeMode = (countdownClockMode == 0) ? ((_hsNow == HOLIDAY_ACTIVE) ? 1 : ((_hsNow == HOLIDAY_ENDED) ? 2 : 0)) : countdownClockMode;
   String label = (activeMode == 1 && hasDestUtcOffset) ? (String(gWhere) + " Time") : ((activeMode == 1 || activeMode == 2) ? "Local Time" : "Countdown");
-  int16_t stripY = inDimClockMode ? (SCREEN_H / 2 + 40) : (SCREEN_H - 26), stripH = inDimClockMode ? 24 : (SCREEN_H - stripY), pillY = inDimClockMode ? 3 : 2, pillH = 20;
+  const bool bigP = (SCREEN_W >= 600);
+  int16_t stripH = bigP ? 36 : 24, stripY = inDimClockMode ? (SCREEN_H / 2 + (bigP ? 64 : 40)) : (SCREEN_H - stripH - (bigP ? 84 : 2)), pillY = 2, pillH = stripH - 4;
   TFT_eSprite bgSpr(&tft), fgSpr(&tft); bgSpr.setColorDepth(16); if (bgSpr.createSprite(SCREEN_W, stripH) == nullptr) return;
   if (inDimClockMode) bgSpr.fillSprite(TFT_BLACK); else fillSpriteWithMaldivesSlice(bgSpr, stripY, stripH);
   fgSpr.setColorDepth(8); if (fgSpr.createSprite(SCREEN_W, stripH) == nullptr) { bgSpr.deleteSprite(); return; }
@@ -5590,7 +5599,12 @@ static void updateBackgroundFetches(bool isArrived, bool &lastF1ModeState, unsig
   }
   lastF1ModeState = gF1ModeEnabled;
 
-  unsigned long wxInterval = (weatherTempStr.length() == 0 && !weatherGeoFailed) ? 120000UL : WEATHER_INTERVAL_MS;
+  extern portMUX_TYPE gWeatherMux;
+  bool hasWxTemp = false;
+  taskENTER_CRITICAL(&gWeatherMux);
+  hasWxTemp = (weatherTempStr.length() > 0);
+  taskEXIT_CRITICAL(&gWeatherMux);
+  unsigned long wxInterval = (!hasWxTemp && !weatherGeoFailed) ? 120000UL : WEATHER_INTERVAL_MS;
   if (!weatherFetchInProgress && (millis() - lastWeatherFetchMs >= wxInterval))
   {
     lastWeatherFetchMs = millis();
@@ -5782,8 +5796,9 @@ void loop()
   }
 #endif
 
-  uint16_t tx, ty;
-  bool touching = getTouchPixel(tx, ty);
+  extern volatile int gVirtualSwipeSteps;
+  uint16_t tx = 0, ty = 0;
+  bool touching = (gVirtualSwipeSteps > 0) ? false : getTouchPixel(tx, ty);
   bool freshTap = touching && !touchWasDown;
   touchWasDown = touching;
 
@@ -8835,7 +8850,14 @@ void showForecastPill()
 
 bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
 {
-    if (!gWeatherEnabled || (hourlyForecastCount == 0 && dailyForecastCount == 0))
+    int hrSnap = 0, dySnap = 0;
+    bool hasTempSnap = false;
+    taskENTER_CRITICAL(&gWeatherMux);
+    hrSnap = hourlyForecastCount;
+    dySnap = dailyForecastCount;
+    hasTempSnap = (weatherTempStr.length() > 0);
+    taskEXIT_CRITICAL(&gWeatherMux);
+    if (!gWeatherEnabled || (hrSnap == 0 && dySnap == 0))
         return false;
 
     // 1. If popup is open: advance from Page 1 -> Page 2, then close on next tap
@@ -8858,7 +8880,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
     const int16_t topMaxY = (DISP_W >= 600) ? 56 : 28;
     const int16_t topMinX = (DISP_W >= 600) ? 92 : 46;
     const int16_t topMaxX = DISP_W - ((DISP_W >= 600) ? 120 : 95);
-    if (weatherTempStr.length() > 0 && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
+    if (hasTempSnap && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
     {
         isWeatherPopupOpen = true;
         weatherPopupPage = 0;
@@ -9344,6 +9366,9 @@ void fetchDestinationWeather()
     }
 
     wxPayload = String(); // Free forecast JSON buffer before marine request
+
+    if (!gWeatherEnabled)
+        return;
 
     HTTPClient http;
     http.useHTTP10(true);
@@ -10166,7 +10191,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1954"
+#define FW_VERSION "2026.12.30.2001"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -10545,7 +10570,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         <button type="button" id="refreshScreenBtn" style="background:#00acc1;">Refresh</button>
         <label class="chk"><input type="checkbox" id="autoScreenChk" checked>Auto (5s)</label>
       </div>
-      <div style="display:flex;gap:10px;margin-top:10px"><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y=12').then(()=>setTimeout(loadScreenShot,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Top Menu</button><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y='+((DISP_H||480)-12)).then(()=>setTimeout(loadScreenShot,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Bottom Dock</button></div>
+      <div style="display:flex;gap:10px;margin-top:10px"><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y=12').then(()=>setTimeout(loadScreenShot,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Top Menu</button><button type="button" onclick="fetch('/bottomdock').then(()=>setTimeout(loadScreenShot,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Bottom Dock</button></div>
     </div>
   </div>
 

@@ -233,7 +233,8 @@ void showClockModePill(bool isArrived) {
   if (isForecastPillVisible) hideForecastPill();
   HolidayState _hsNow = getHolidayState(time(nullptr)); int activeMode = (countdownClockMode == 0) ? ((_hsNow == HOLIDAY_ACTIVE) ? 1 : ((_hsNow == HOLIDAY_ENDED) ? 2 : 0)) : countdownClockMode;
   String label = (activeMode == 1 && hasDestUtcOffset) ? (String(gWhere) + " Time") : ((activeMode == 1 || activeMode == 2) ? "Local Time" : "Countdown");
-  int16_t stripY = inDimClockMode ? (SCREEN_H / 2 + 40) : (SCREEN_H - 26), stripH = inDimClockMode ? 24 : (SCREEN_H - stripY), pillY = inDimClockMode ? 3 : 2, pillH = 20;
+  const bool bigP = (SCREEN_W >= 600);
+  int16_t stripH = bigP ? 36 : 24, stripY = inDimClockMode ? (SCREEN_H / 2 + (bigP ? 64 : 40)) : (SCREEN_H - stripH - (bigP ? 84 : 2)), pillY = 2, pillH = stripH - 4;
   TFT_eSprite bgSpr(&tft), fgSpr(&tft); bgSpr.setColorDepth(16); if (bgSpr.createSprite(SCREEN_W, stripH) == nullptr) return;
   if (inDimClockMode) bgSpr.fillSprite(TFT_BLACK); else fillSpriteWithMaldivesSlice(bgSpr, stripY, stripH);
   fgSpr.setColorDepth(8); if (fgSpr.createSprite(SCREEN_W, stripH) == nullptr) { bgSpr.deleteSprite(); return; }
