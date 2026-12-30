@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 using System.Collections.Generic;
 
@@ -388,7 +388,7 @@ private void RefreshVersionComparison() {
 
             lblSubtitle = new Label
             {
-                Text = "Install or update firmware on your display. This entire app was vibe coded by John & Google, so may (does) have bugs",
+                Text = "Install or update device. Vibe coded. John says there are many bugs",
                 Font = new Font("Segoe UI", 9f),
                 ForeColor = ColMuted,
                 Location = new Point(24, 42),
@@ -1166,7 +1166,83 @@ private void RefreshVersionComparison() {
             UpdateWindowHeight();
         }
 
-        private void UpdateWindowHeight() { int baseTop = isDeveloperMode ? 114 : 74; if (isDeveloperMode && txtLogs != null) txtLogs.Visible = true; bool logsOpen = isDeveloperMode || logsExpanded; if (!logsOpen) logsMaximized = false; int drawerY = logsMaximized ? (baseTop + 8) : (baseTop + 412); int drawerH = logsMaximized ? 584 : (logsOpen ? 184 : 36); if (panelLogDrawer != null) { panelLogDrawer.Location = new Point(22, drawerY); panelLogDrawer.Size = new Size(696, drawerH); panelLogDrawer.Visible = true; panelLogDrawer.BringToFront(); } if (btnToggleLogs != null) { btnToggleLogs.Visible = !isDeveloperMode && !logsMaximized; btnToggleLogs.Location = new Point(0, 0); btnToggleLogs.Text = logsOpen ? "Hide Activity Logs" : "Show Activity Logs"; } int bx = (isDeveloperMode || logsMaximized) ? 0 : 156; if (btnCopyLogs != null) { btnCopyLogs.Location = new Point(bx, 0); btnCopyLogs.Visible = logsOpen; } if (btnClearLogs != null) { btnClearLogs.Location = new Point(bx + 106, 0); btnClearLogs.Visible = logsOpen; } if (btnMaxLogs != null) { btnMaxLogs.Location = new Point(bx + 212, 0); btnMaxLogs.Text = logsMaximized ? "Restore Logs" : "Maximize Logs"; btnMaxLogs.Visible = logsOpen; } if (txtLogs != null) { txtLogs.Visible = logsOpen; txtLogs.Location = new Point(0, 36); txtLogs.Size = new Size(692, drawerH - 40); } int targetH = logsMaximized ? (baseTop + 604) : (drawerY + (logsOpen ? 196 : 48)); this.ClientSize = new Size(740, targetH); }
+        private void UpdateWindowHeight()
+        {
+            int baseTop = isDeveloperMode ? 114 : 74;
+            if (isDeveloperMode && txtLogs != null) txtLogs.Visible = true;
+            bool logsOpen = isDeveloperMode || logsExpanded;
+            if (!logsOpen) logsMaximized = false;
+
+            bool isLiveScreen = (isDeveloperMode && activeTabIndex == 3 && !logsMaximized);
+            int rawW = (pbLiveScreen != null && pbLiveScreen.Image != null) ? pbLiveScreen.Image.Width : 320;
+            int rawH = (pbLiveScreen != null && pbLiveScreen.Image != null) ? pbLiveScreen.Image.Height : 240;
+            int scaledW = Math.Max(160, (rawW * screenZoomPct) / 100);
+            int scaledH = Math.Max(120, (rawH * screenZoomPct) / 100);
+
+            int frameW = isLiveScreen ? Math.Max(696, scaledW + 24) : 696;
+            int frameH = isLiveScreen ? Math.Max(264, scaledH + 24) : 326;
+            int winW = isLiveScreen ? (frameW + 44) : 740;
+            int contentH = isLiveScreen ? (56 + frameH + 30) : 412;
+
+            if (headerPanel != null) headerPanel.Width = winW;
+            if (btnModeToggle != null) btnModeToggle.Location = new Point(winW - 176, 20);
+            if (tabStrip != null) tabStrip.Width = winW;
+
+            if (panelScreen != null)
+            {
+                panelScreen.Location = new Point(0, baseTop);
+                panelScreen.Size = new Size(winW, contentH);
+            }
+            if (pnlScreenToolbar != null)
+            {
+                pnlScreenToolbar.Width = frameW;
+            }
+            if (pnlScreenFrame != null)
+            {
+                pnlScreenFrame.Size = new Size(frameW, frameH);
+            }
+            if (pbLiveScreen != null && pnlScreenFrame != null)
+            {
+                pbLiveScreen.SizeMode = PictureBoxSizeMode.Normal;
+                pbLiveScreen.Size = new Size(scaledW, scaledH);
+                pbLiveScreen.Location = new Point((pnlScreenFrame.Width - scaledW) / 2, (pnlScreenFrame.Height - scaledH) / 2);
+            }
+            if (lblScreenInfo != null)
+            {
+                lblScreenInfo.Location = new Point(22, 56 + frameH + 6);
+                lblScreenInfo.Width = frameW;
+            }
+
+            int drawerY = logsMaximized ? (baseTop + 8) : (baseTop + contentH);
+            int drawerH = logsMaximized ? 584 : (logsOpen ? 184 : 36);
+            int drawerW = winW - 44;
+
+            if (panelLogDrawer != null)
+            {
+                panelLogDrawer.Location = new Point(22, drawerY);
+                panelLogDrawer.Size = new Size(drawerW, drawerH);
+                panelLogDrawer.Visible = true;
+                panelLogDrawer.BringToFront();
+            }
+            if (btnToggleLogs != null)
+            {
+                btnToggleLogs.Visible = !isDeveloperMode && !logsMaximized;
+                btnToggleLogs.Location = new Point(0, 0);
+                btnToggleLogs.Text = logsOpen ? "Hide Activity Logs" : "Show Activity Logs";
+            }
+            int bx = (isDeveloperMode || logsMaximized) ? 0 : 156;
+            if (btnCopyLogs != null) { btnCopyLogs.Location = new Point(bx, 0); btnCopyLogs.Visible = logsOpen; }
+            if (btnClearLogs != null) { btnClearLogs.Location = new Point(bx + 106, 0); btnClearLogs.Visible = logsOpen; }
+            if (btnMaxLogs != null) { btnMaxLogs.Location = new Point(bx + 212, 0); btnMaxLogs.Text = logsMaximized ? "Restore Logs" : "Maximize Logs"; btnMaxLogs.Visible = logsOpen; }
+            if (txtLogs != null)
+            {
+                txtLogs.Visible = logsOpen;
+                txtLogs.Location = new Point(0, 36);
+                txtLogs.Size = new Size(drawerW - 4, drawerH - 40);
+            }
+            int targetH = logsMaximized ? (baseTop + 604) : (drawerY + (logsOpen ? 196 : 48));
+            this.ClientSize = new Size(winW, targetH);
+        }
 
                 private void HideStartupSplash()
         {

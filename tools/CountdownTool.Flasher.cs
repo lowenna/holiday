@@ -27,6 +27,15 @@ namespace CountdownTool
             public string Version;
             public string DeviceId;
             public string Hostname;
+            public bool IsHeadless;
+            public string DisplayTag
+            {
+                get
+                {
+                    if (Board == "waveshare-43c") return IsHeadless ? "[Headless S3]" : "[Waveshare 4.3C]";
+                    return "[AZ-Touch]";
+                }
+            }
             public override string ToString()
             {
                 string meta = "";
@@ -34,7 +43,9 @@ namespace CountdownTool
                     meta = Hostname;
                 if (!string.IsNullOrEmpty(Version))
                     meta = string.IsNullOrEmpty(meta) ? Version : (meta + " - " + Version);
-                return string.IsNullOrEmpty(meta) ? Host : (Host + " (" + meta + ")");
+                string tagPrefix = (Board == "waveshare-43c" && IsHeadless) ? "Headless S3 - " : "";
+                string fullMeta = tagPrefix + meta;
+                return string.IsNullOrEmpty(fullMeta) ? Host : (Host + " (" + fullMeta + ")");
             }
         }
 
@@ -206,7 +217,8 @@ namespace CountdownTool
                     string idKey = !string.IsNullOrEmpty(hit.DeviceId) ? hit.DeviceId : (hit.Board + "@" + hit.Host);
                     if (!seenIds.Add(idKey)) return;
                     results.Add(hit);
-                    AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + (string.IsNullOrEmpty(hit.Version) ? "" : " (" + hit.Version + ")"));
+                    string kindLbl = (hit.Board == "waveshare-43c") ? (hit.IsHeadless ? "headless-s3" : "waveshare-43c") : hit.Board;
+                    AppendLog("[SCAN] Found " + kindLbl + " at " + hit.Host + (string.IsNullOrEmpty(hit.Version) ? "" : " (" + hit.Version + ")"));
                 };
 
                 // Phase 1: mDNS discovery + current textbox host
@@ -462,7 +474,8 @@ private async Task<ProbedDevice> ProbeSingleHostAsync(string host, int timeoutMs
                         if (mMac.Success) devId = mMac.Groups[1].Value;
                         else if (!string.IsNullOrEmpty(hostName)) devId = hostName;
 
-                        return new ProbedDevice { Host = host, Board = board, Version = ver, DeviceId = devId, Hostname = hostName };
+                        bool isHeadless = Regex.IsMatch(json, "\"headless\"\\s*:\\s*true", RegexOptions.IgnoreCase);
+                        return new ProbedDevice { Host = host, Board = board, Version = ver, DeviceId = devId, Hostname = hostName, IsHeadless = isHeadless };
                     }
                 }
             }

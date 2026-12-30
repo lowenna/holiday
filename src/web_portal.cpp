@@ -318,8 +318,10 @@ static void handleSysInfo()
 
   #ifdef BOARD_WAVESHARE_43C
   const char *boardKey = "waveshare-43c";
+  bool isHeadlessS3 = !tft.hasTouchHardware();
 #else
   const char *boardKey = "aztouch";
+  bool isHeadlessS3 = false;
 #endif
   uint32_t heapTot = ESP.getHeapSize(), heapFree = ESP.getFreeHeap();
   uint32_t fsTot = LittleFS.begin(true) ? (uint32_t)LittleFS.totalBytes() : 0;
@@ -375,7 +377,7 @@ static void handleSysInfo()
   }
 
   String j; j.reserve(2200);
-  j = "{\"board\":\"" + String(boardKey) + "\"" +
+  j = "{\"board\":\"" + String(boardKey) + "\",\"headless\":" + String(isHeadlessS3 ? "true" : "false") +
       ",\"cpu0\":" + String(gCpu0LoadPct) + ",\"cpu1\":" + String(gCpu1LoadPct) +
       ",\"loopHz\":" + String(gLoopHz) + ",\"maxLoopMs\":" + String(gMaxLoopMs) +
       ",\"screenMode\":\"" + scrMode + "\",\"lastTouch\":\"" + touchStr + "\",\"taps\":" + String(gTotalTaps) +
