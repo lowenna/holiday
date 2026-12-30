@@ -1,4 +1,4 @@
-#include "iss.h"
+﻿#include "iss.h"
 #include "display_config.h"
 #include "audio.h"
 #ifdef BOARD_WAVESHARE_43C
@@ -589,6 +589,389 @@ static void drawWorldContinents(int16_t mx, int16_t my, int16_t mw, int16_t mh)
   drawLandPolygon(POLY_NZL,  sizeof(POLY_NZL) / 4,  mx, my, mw, mh, landFill, coastCol);
 }
 
+#ifdef BOARD_WAVESHARE_43C
+static bool gIssMapZoomed = false;
+
+static void drawIssMissionControlMap(bool focusAbroad, int16_t mapX, int16_t mapY, int16_t mapW, int16_t mapH,
+                                     float issLat, float issLon, bool issValid, bool issVis,
+                                     float obsLat, float obsLon, bool hasObs)
+{
+    TFT_eSprite mapSpr(&tft);
+    mapSpr.setColorDepth(16);
+    if (mapSpr.createSprite(mapW, mapH) == nullptr)
+    {
+        return;
+    }
+
+    const uint16_t colOceanDay   = 0x0947;
+    const uint16_t colOceanNight = 0x0423;
+    const uint16_t colLandDay    = 0x1B87;
+    const uint16_t colLandNight  = 0x0A03;
+    const uint16_t colCoast      = 0x35C9;
+    const uint16_t colGrid       = 0x1145;
+
+    float zoom = gIssMapZoomed ? 2.8f : 1.0f;
+    float centerLat = (gIssMapZoomed && hasObs) ? constrain(obsLat, -55.0f, 55.0f) : 5.0f;
+    float centerLon = (gIssMapZoomed && hasObs) ? obsLon : 0.0f;
+
+    auto wrapLon = [](float lon) -> float {
+        while (lon > 180.0f) lon -= 360.0f;
+        while (lon < -180.0f) lon += 360.0f;
+        return lon;
+    };
+
+    auto lonToX = [&](float lon) -> int16_t {
+        float dLon = wrapLon(lon - centerLon);
+        float norm = 0.5f + (dLon / 360.0f) * zoom;
+        return (int16_t)roundf(norm * (float)mapW);
+    };
+
+    auto latToY = [&](float lat) -> int16_t {
+        float dLat = lat - centerLat;
+        float norm = 0.5f - (dLat / 170.0f) * zoom;
+        return (int16_t)roundf(norm * (float)mapH);
+    };
+
+    auto xToLon = [&](int16_t px) -> float {
+        float norm = ((float)px / (float)mapW) - 0.5f;
+        return wrapLon(centerLon + (norm / zoom) * 360.0f);
+    };
+
+    auto yToLat = [&](int16_t py) -> float {
+        float norm = 0.5f - ((float)py / (float)mapH);
+        return constrain(centerLat + (norm / zoom) * 170.0f, -85.0f, 85.0f);
+    };
+
+    // 1. Ocean fill
+    mapSpr.fillSprite(colOceanDay);
+
+    // 2. Graticule lines (30 deg grid + dashed Tropics)
+    for (int lon = -150; lon <= 180; lon += 30)
+    {
+        int16_t gx = lonToX((float)lon);
+        if (gx >= 0 && gx < mapW)
+            mapSpr.drawFastVLine(gx, 0, mapH, (lon == 0) ? 0x1A68 : colGrid);
+    }
+    for (int lat = -60; lat <= 60; lat += 30)
+    {
+        int16_t gy = latToY((float)lat);
+        if (gy >= 0 && gy < mapH)
+            mapSpr.drawFastHLine(0, gy, mapW, (lat == 0) ? 0x232B : colGrid);
+    }
+    // Tropics of Cancer & Capricorn (dashed)
+    const float tropics[2] = {23.44f, -23.44f};
+    for (int t = 0; t < 2; t++)
+    {
+        int16_t ty = latToY(tropics[t]);
+        if (ty >= 0 && ty < mapH)
+        {
+            for (int16_t x = 0; x < mapW; x += 8)
+                mapSpr.drawFastHLine(x, ty, 4, 0x19E7);
+        }
+    }
+
+    // 3. Detailed landmasses & major islands
+    struct GeoPt { int16_t lon; int16_t lat; };
+    auto drawPoly = [&](const GeoPt *pts, int count) {
+        if (count < 3) return;
+        int16_t xs[24], ys[24];
+        if (count > 24) count = 24;
+        int16_t minX = mapW, maxX = 0;
+        for (int i = 0; i < count; i++)
+        {
+            xs[i] = lonToX((float)pts[i].lon);
+            ys[i] = latToY((float)pts[i].lat);
+            if (xs[i] < minX) minX = xs[i];
+            if (xs[i] > maxX) maxX = xs[i];
+        }
+        // Skip anti-meridian wrap artifacts
+        if ((maxX - minX) > (int16_t)(mapW * 0.75f)) return;
+        for (int i = 1; i < count - 1; i++)
+        {
+            mapSpr.fillTriangle(xs[0], ys[0], xs[i], ys[i], xs[i + 1], ys[i + 1], colLandDay);
+        }
+        for (int i = 0; i < count; i++)
+        {
+            int j = (i + 1) % count;
+            mapSpr.drawLine(xs[i], ys[i], xs[j], ys[j], colCoast);
+        }
+    };
+
+    static const GeoPt pNAmerica[] = {
+        {-168, 66}, {-140, 70}, {-95, 72}, {-80, 63}, {-64, 60}, {-55, 48},
+        {-70, 41}, {-81, 25}, {-90, 21}, {-84, 10}, {-79, 9}, {-92, 15},
+        {-105, 20}, {-117, 32}, {-124, 48}, {-136, 58}, {-152, 60}
+    };
+    static const GeoPt pGreenland[] = {
+        {-58, 76}, {-22, 82}, {-18, 70}, {-43, 60}, {-52, 68}
+    };
+    static const GeoPt pSAmerica[] = {
+        {-78, 10}, {-62, 10}, {-35, -6}, {-39, -18}, {-53, -33},
+        {-68, -54}, {-74, -52}, {-71, -30}, {-81, -5}
+    };
+    static const GeoPt pEurope[] = {
+        {-9, 37}, {-9, 43}, {-2, 48}, {5, 53}, {10, 58}, {28, 60},
+        {40, 66}, {58, 68}, {58, 42}, {29, 41}, {24, 37}, {15, 38},
+        {13, 45}, {5, 43}, {-5, 36}
+    };
+    static const GeoPt pScandi[] = {
+        {5, 60}, {14, 68}, {28, 71}, {30, 61}, {18, 59}, {11, 58}
+    };
+    static const GeoPt pUK[] = {
+        {-6, 50}, {-5, 58}, {-2, 58}, {2, 52}, {0, 50}
+    };
+    static const GeoPt pIreland[] = {
+        {-10, 52}, {-9, 55}, {-6, 55}, {-6, 52}
+    };
+    static const GeoPt pIceland[] = {
+        {-24, 64}, {-22, 66}, {-14, 66}, {-15, 64}
+    };
+    static const GeoPt pAfrica[] = {
+        {-17, 15}, {-6, 35}, {10, 37}, {32, 31}, {43, 12}, {51, 11},
+        {40, -10}, {35, -24}, {20, -35}, {15, -28}, {12, -6}, {9, 4},
+        {-8, 5}, {-17, 14}
+    };
+    static const GeoPt pMadagascar[] = {
+        {44, -25}, {49, -13}, {50, -16}, {47, -25}
+    };
+    static const GeoPt pAsia[] = {
+        {28, 41}, {40, 42}, {58, 68}, {105, 76}, {145, 70}, {175, 66},
+        {162, 55}, {140, 52}, {130, 42}, {122, 31}, {114, 22}, {108, 12},
+        {103, 2}, {98, 16}, {88, 22}, {78, 8}, {68, 24}, {56, 26},
+        {48, 30}, {36, 36}
+    };
+    static const GeoPt pJapan[] = {
+        {130, 31}, {136, 35}, {141, 41}, {145, 44}, {140, 44}, {134, 34}
+    };
+    static const GeoPt pSriLanka[] = {
+        {80, 6}, {82, 7}, {81, 10}, {79, 8}
+    };
+    static const GeoPt pSumatra[] = {
+        {95, 5}, {105, -6}, {103, -6}, {95, 3}
+    };
+    static const GeoPt pJava[] = {
+        {106, -6}, {114, -7}, {114, -9}, {106, -7}
+    };
+    static const GeoPt pBorneo[] = {
+        {109, 1}, {117, 6}, {118, -3}, {111, -3}
+    };
+    static const GeoPt pPhilippines[] = {
+        {120, 18}, {126, 7}, {124, 6}, {119, 14}
+    };
+    static const GeoPt pAustralia[] = {
+        {114, -22}, {130, -12}, {142, -11}, {153, -27}, {148, -38},
+        {136, -35}, {128, -32}, {115, -34}
+    };
+    static const GeoPt pNewZealand[] = {
+        {167, -46}, {174, -41}, {178, -37}, {174, -35}, {170, -43}
+    };
+    static const GeoPt pCuba[] = {
+        {-85, 22}, {-75, 20}, {-75, 19}, {-84, 21}
+    };
+
+    drawPoly(pNAmerica, sizeof(pNAmerica) / sizeof(pNAmerica[0]));
+    drawPoly(pGreenland, sizeof(pGreenland) / sizeof(pGreenland[0]));
+    drawPoly(pSAmerica, sizeof(pSAmerica) / sizeof(pSAmerica[0]));
+    drawPoly(pEurope, sizeof(pEurope) / sizeof(pEurope[0]));
+    drawPoly(pScandi, sizeof(pScandi) / sizeof(pScandi[0]));
+    drawPoly(pUK, sizeof(pUK) / sizeof(pUK[0]));
+    drawPoly(pIreland, sizeof(pIreland) / sizeof(pIreland[0]));
+    drawPoly(pIceland, sizeof(pIceland) / sizeof(pIceland[0]));
+    drawPoly(pAfrica, sizeof(pAfrica) / sizeof(pAfrica[0]));
+    drawPoly(pMadagascar, sizeof(pMadagascar) / sizeof(pMadagascar[0]));
+    drawPoly(pAsia, sizeof(pAsia) / sizeof(pAsia[0]));
+    drawPoly(pJapan, sizeof(pJapan) / sizeof(pJapan[0]));
+    drawPoly(pSriLanka, sizeof(pSriLanka) / sizeof(pSriLanka[0]));
+    drawPoly(pSumatra, sizeof(pSumatra) / sizeof(pSumatra[0]));
+    drawPoly(pJava, sizeof(pJava) / sizeof(pJava[0]));
+    drawPoly(pBorneo, sizeof(pBorneo) / sizeof(pBorneo[0]));
+    drawPoly(pPhilippines, sizeof(pPhilippines) / sizeof(pPhilippines[0]));
+    drawPoly(pAustralia, sizeof(pAustralia) / sizeof(pAustralia[0]));
+    drawPoly(pNewZealand, sizeof(pNewZealand) / sizeof(pNewZealand[0]));
+    drawPoly(pCuba, sizeof(pCuba) / sizeof(pCuba[0]));
+
+    // 4. Live Solar Day/Night Terminator Overlay
+    time_t nowUtc = time(nullptr);
+    if (nowUtc > 1700000000L)
+    {
+        struct tm utcTm;
+        gmtime_r(&nowUtc, &utcTm);
+        int doy = utcTm.tm_yday + 1;
+        float declRad = 0.4091f * sinf(0.0172024f * (float)(doy - 81));
+        float utcHours = (float)utcTm.tm_hour + ((float)utcTm.tm_min / 60.0f) + ((float)utcTm.tm_sec / 3600.0f);
+        float subSolarLon = wrapLon((12.0f - utcHours) * 15.0f);
+        float sinDecl = sinf(declRad);
+        float cosDecl = cosf(declRad);
+
+        for (int16_t py = 0; py < mapH; py += 2)
+        {
+            float latRad = yToLat(py) * 0.01745329f;
+            float sinLat = sinf(latRad);
+            float cosLat = cosf(latRad);
+            uint16_t *row0 = (uint16_t *)mapSpr.getBuffer() + (py * mapW);
+            uint16_t *row1 = (py + 1 < mapH) ? ((uint16_t *)mapSpr.getBuffer() + ((py + 1) * mapW)) : nullptr;
+
+            for (int16_t px = 0; px < mapW; px += 2)
+            {
+                float dLonRad = (xToLon(px) - subSolarLon) * 0.01745329f;
+                float cosZ = sinLat * sinDecl + cosLat * cosDecl * cosf(dLonRad);
+                if (cosZ < 0.0f)
+                {
+                    bool isTwilight = (cosZ > -0.105f); // ~6 deg civil twilight band
+                    for (int dy = 0; dy < 2 && (py + dy) < mapH; dy++)
+                    {
+                        uint16_t *r = (dy == 0) ? row0 : row1;
+                        if (!r) continue;
+                        for (int dx = 0; dx < 2 && (px + dx) < mapW; dx++)
+                        {
+                            uint16_t c = r[px + dx];
+                            if (c == colLandDay)
+                                r[px + dx] = isTwilight ? 0x12A5 : colLandNight;
+                            else if (c == colOceanDay)
+                                r[px + dx] = isTwilight ? 0x06A5 : colOceanNight;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Curved 90-minute Orbital Ground Track (past 45m dashed + next 90m solid)
+    if (issValid)
+    {
+        const float incRad = 51.64f * 0.01745329f;
+        const float sinInc = sinf(incRad);
+        const float cosInc = cosf(incRad);
+        const float periodMin = 92.68f;
+        const float omegaOrb = 6.2831853f / periodMin;
+        const float earthRotDegPerMin = 360.0f / 1436.07f;
+
+        float sinLat0 = constrain(sinf(issLat * 0.01745329f) / sinInc, -1.0f, 1.0f);
+        float u0 = asinf(sinLat0);
+
+        // Estimate ascending vs descending node using observer/track slope
+        float lonAsc = issLon - (atan2f(sinf(u0) * cosInc, cosf(u0)) * 57.29578f);
+
+        auto orbitPt = [&](float dtMin, float &oLat, float &oLon) {
+            float u = u0 + omegaOrb * dtMin;
+            float latR = asinf(sinInc * sinf(u));
+            float lonNode = atan2f(sinf(u) * cosInc, cosf(u)) * 57.29578f;
+            oLat = latR * 57.29578f;
+            oLon = wrapLon(lonAsc + lonNode - (earthRotDegPerMin * dtMin));
+        };
+
+        int16_t prevX = -9999, prevY = -9999;
+        for (int m = -45; m <= 90; m += 3)
+        {
+            float pLat = 0, pLon = 0;
+            orbitPt((float)m, pLat, pLon);
+            int16_t sx = lonToX(pLon);
+            int16_t sy = latToY(pLat);
+            if (prevX != -9999 && abs(sx - prevX) < (mapW / 3))
+            {
+                if (m <= 0)
+                {
+                    if ((abs(m) % 6) == 0)
+                        mapSpr.drawLine(prevX, prevY, sx, sy, 0x4A69);
+                }
+                else
+                {
+                    uint16_t trkCol = (m <= 45) ? 0x07FF : 0x04D5;
+                    mapSpr.drawLine(prevX, prevY, sx, sy, trkCol);
+                }
+            }
+            prevX = sx;
+            prevY = sy;
+        }
+    }
+
+    // 6. Observer Markers (Home & Abroad) + Sightline Vector
+    int16_t hx = 0, hy = 0, ax = 0, ay = 0;
+    if (hasHomeCoords)
+    {
+        hx = lonToX(homeLon);
+        hy = latToY(homeLat);
+        mapSpr.fillCircle(hx, hy, 5, ISS_SUCCESS);
+        mapSpr.drawCircle(hx, hy, 7, TFT_WHITE);
+    }
+    if (hasCachedCoords)
+    {
+        ax = lonToX(cachedLon);
+        ay = latToY(cachedLat);
+        mapSpr.fillCircle(ax, ay, 5, TFT_GOLD);
+        mapSpr.drawCircle(ax, ay, 7, TFT_WHITE);
+    }
+
+    // 7. ISS Visibility Footprint Circle (~2,200 km radius) & ISS Marker
+    if (issValid)
+    {
+        int16_t ix = lonToX(issLon);
+        int16_t iy = latToY(issLat);
+
+        if (hasObs)
+        {
+            int16_t ox = lonToX(obsLon);
+            int16_t oy = latToY(obsLat);
+            if (abs(ix - ox) < (mapW / 2))
+                mapSpr.drawLine(ox, oy, ix, iy, issVis ? ISS_SUCCESS : 0xFD20);
+        }
+
+        // Draw ~20 deg geocentric horizon footprint ring
+        int16_t fPrevX = -9999, fPrevY = -9999;
+        const float fpDeg = 19.8f;
+        for (int a = 0; a <= 360; a += 15)
+        {
+            float ar = (float)a * 0.01745329f;
+            float fLat = constrain(issLat + fpDeg * cosf(ar), -85.0f, 85.0f);
+            float cosScale = max(0.25f, cosf(issLat * 0.01745329f));
+            float fLon = wrapLon(issLon + (fpDeg * sinf(ar)) / cosScale);
+            int16_t fx = lonToX(fLon);
+            int16_t fy = latToY(fLat);
+            if (fPrevX != -9999 && abs(fx - fPrevX) < (mapW / 3))
+            {
+                mapSpr.drawLine(fPrevX, fPrevY, fx, fy, issVis ? 0x07E0 : 0x3C7F);
+            }
+            fPrevX = fx;
+            fPrevY = fy;
+        }
+
+        uint16_t issCol = issVis ? ISS_SUCCESS : TFT_WHITE;
+        mapSpr.drawCircle(ix, iy, 10, issCol);
+        mapSpr.fillCircle(ix, iy, 5, issCol);
+        mapSpr.fillRect(ix - 13, iy - 3, 5, 6, TFT_GOLD);
+        mapSpr.fillRect(ix + 8, iy - 3, 5, 6, TFT_GOLD);
+    }
+
+    // 8. Top Legend & Zoom Mode Badge
+    mapSpr.setTextDatum(ML_DATUM);
+    mapSpr.setFreeFont(&fonts::DejaVu12);
+    int16_t legX = 12;
+    if (hasHomeCoords)
+    {
+        mapSpr.fillCircle(legX + 4, 14, 4, ISS_SUCCESS);
+        mapSpr.setTextColor(TFT_WHITE, colOceanDay);
+        mapSpr.drawString("Home", legX + 13, 14);
+        legX += 74;
+    }
+    if (hasCachedCoords)
+    {
+        mapSpr.fillCircle(legX + 4, 14, 4, TFT_GOLD);
+        mapSpr.setTextColor(TFT_WHITE, colOceanDay);
+        mapSpr.drawString(String(gWhere), legX + 13, 14);
+    }
+
+    // Zoom indicator pill (top right, below status badge)
+    const char *zoomLbl = gIssMapZoomed ? "2.8x Region (Tap)" : "World (Tap Zoom)";
+    mapSpr.setTextDatum(MR_DATUM);
+    mapSpr.setTextColor(0x07FF, colOceanDay);
+    mapSpr.drawString(zoomLbl, mapW - 14, 34);
+    mapSpr.setFreeFont(nullptr);
+
+    mapSpr.pushSprite(mapX, mapY);
+    mapSpr.deleteSprite();
+}
+#endif
+
 static void renderIssScreen(bool focusAbroad)
 {
   taskENTER_CRITICAL(&gIssMux);
@@ -608,6 +991,18 @@ static void renderIssScreen(bool focusAbroad)
   const int16_t cardY = footY - cardH - (big ? 10 : 5);
   const int16_t mapH = cardY - mapY - gapY;
 
+#ifdef BOARD_WAVESHARE_43C
+  if (big)
+  {
+    drawIssMissionControlMap(focusAbroad, mapX, mapY, mapW, mapH,
+                             snap.lat, snap.lon, snap.valid, (snap.visibility == "daylight"),
+                             (focusAbroad && hasCachedCoords) ? cachedLat : homeLat,
+                             (focusAbroad && hasCachedCoords) ? cachedLon : homeLon,
+                             false);
+  }
+  else
+#endif
+  {
   tft.fillRoundRect(mapX, mapY, mapW, mapH, 7, ISS_CARD_ALT);
   tft.drawRoundRect(mapX, mapY, mapW, mapH, 7, ISS_BORDER);
 
@@ -901,6 +1296,13 @@ extern void initSprites();
 extern bool gWeatherEnabled;
 extern void startBackgroundWeatherFetch();
 
+}
+
+extern TFT_eSprite topTimeSprite;
+extern TFT_eSprite countdownFgSprite;
+extern void startBackgroundWeatherFetch();
+extern void initSprites();
+
 void openIssTrackerScreen()
 {
   topTimeSprite.deleteSprite();
@@ -919,12 +1321,22 @@ void openIssTrackerScreen()
   const int16_t btnY = footY + (big ? 12 : 8);
   const int16_t btnH = big ? 52 : 34;
 
+  tft.fillRect(0, hdrH + 2, DISP_W, DISP_H - hdrH - 2, ISS_BG);
+#ifdef BOARD_WAVESHARE_43C
+  tft.setFont(&fonts::DejaVu24);
+  tft.setTextSize(1);
+  tft.setTextDatum(MR_DATUM);
+  tft.setTextColor(ISS_ACCENT, ISS_CARD);
+  tft.drawString("NORAD 25544", DISP_W - 14, hdrH / 2);
+  tft.setFont(nullptr);
+#else
   tft.setFreeFont(nullptr);
   tft.setTextFont(fnt);
   tft.setTextSize(1);
   tft.setTextDatum(MR_DATUM);
   tft.setTextColor(ISS_ACCENT, ISS_CARD);
   tft.drawString("NORAD 25544", DISP_W - 14, hdrH / 2, fnt);
+#endif
   tft.setTextDatum(TL_DATUM);
 
   if ((!hasCachedCoords || !hasHomeCoords) && WiFi.status() == WL_CONNECTED)
@@ -986,6 +1398,16 @@ void openIssTrackerScreen()
         gIssTaskShouldRun = false;
         break;
       }
+#ifdef BOARD_WAVESHARE_43C
+      if (big && ty >= (hdrH + 6) && ty <= (hdrH + 250))
+      {
+        lastToggleMs = now;
+        gIssMapZoomed = !gIssMapZoomed;
+        LcarsAudio::beepConfirm();
+        renderIssScreen(focusAbroad);
+      }
+      else
+#endif
       if ((tx >= focusX && tx <= (focusX + focusW) && ty >= btnY && ty <= (btnY + btnH)) ||
           (ty >= hdrH && ty <= footY))
       {

@@ -494,15 +494,91 @@ void wakeWaveshareDock()
   gWsDockVisible = true;
   gWsDockLastTouchMs = millis();
 }
+void drawWaveshareTopAndBottomChrome();
+
+void tickWaveshareDockAutoHide(bool isArrived)
+{
+  if (gWsDockVisible && (millis() - gWsDockLastTouchMs > 10000UL))
+  {
+    gWsDockVisible = false;
+    if (gF1ModeEnabled) { extern void drawF1RoundPanel(); drawF1RoundPanel(); } else { fillSpriteWithMaldivesSlice(countdownFgSprite, DISP_H - 82, 82); countdownFgSprite.pushSprite(0, DISP_H - 82, 0, 0, SCREEN_W, 82); } drawWaveshareTopAndBottomChrome();
+  }
+}
 
 static void drawDockIcon(int idx, int cx, int cy)
 {
-  if (idx == 0) { tft.fillCircle(cx, cy, 9, 0xFFE0); tft.drawCircle(cx, cy, 13, 0xFFE0); }
-  else if (idx == 1) { tft.drawRect(cx - 13, cy - 5, 7, 10, 0x07E0); tft.drawRect(cx + 6, cy - 5, 7, 10, 0x07E0); tft.fillRect(cx - 4, cy - 4, 8, 8, TFT_WHITE); }
-  else if (idx == 2) { tft.fillCircle(cx - 2, cy, 10, 0xFFE0); tft.fillCircle(cx + 4, cy - 3, 8, 0x0842); }
-  else if (idx == 3) { tft.fillCircle(cx, cy + 2, 9, 0x07FF); tft.fillTriangle(cx - 9, cy + 2, cx, cy - 11, cx + 9, cy + 2, 0x07FF); }
-  else if (idx == 4) { tft.fillRect(cx - 11, cy - 8, 11, 7, 0xF800); tft.fillRect(cx, cy - 8, 11, 7, TFT_WHITE); tft.fillRect(cx - 11, cy - 1, 11, 7, TFT_WHITE); tft.fillRect(cx, cy - 1, 11, 7, 0xF800); }
-  else { tft.drawCircle(cx, cy, 8, 0xCE79); tft.drawCircle(cx, cy, 9, 0xCE79); }
+  const uint16_t dockBg = 0x0842;
+  if (idx == 0) {
+    for (int a = 0; a < 360; a += 30) {
+      float rad = a * 0.0174533f;
+      int r1 = (a % 60 == 0) ? 11 : 12;
+      int r2 = (a % 60 == 0) ? 16 : 14;
+      uint16_t rayCol = (a % 60 == 0) ? 0xFFE0 : 0xFD20;
+      tft.drawLine(cx + (int)roundf(cosf(rad) * r1), cy + (int)roundf(sinf(rad) * r1),
+                   cx + (int)roundf(cosf(rad) * r2), cy + (int)roundf(sinf(rad) * r2), rayCol);
+    }
+    tft.fillCircle(cx, cy, 9, 0xFD20);
+    tft.fillCircle(cx, cy, 7, 0xFFE0);
+    tft.fillCircle(cx - 2, cy - 2, 3, 0xFFF4);
+  }
+  else if (idx == 1) {
+    tft.fillRoundRect(cx - 17, cy - 8, 9, 16, 2, 0xD480);
+    tft.drawRoundRect(cx - 17, cy - 8, 9, 16, 2, 0xFFE0);
+    tft.drawFastHLine(cx - 16, cy - 3, 7, 0x8B20);
+    tft.drawFastHLine(cx - 16, cy + 3, 7, 0x8B20);
+    tft.drawFastVLine(cx - 13, cy - 7, 14, 0x8B20);
+    tft.fillRoundRect(cx + 8, cy - 8, 9, 16, 2, 0xD480);
+    tft.drawRoundRect(cx + 8, cy - 8, 9, 16, 2, 0xFFE0);
+    tft.drawFastHLine(cx + 9, cy - 3, 7, 0x8B20);
+    tft.drawFastHLine(cx + 9, cy + 3, 7, 0x8B20);
+    tft.drawFastVLine(cx + 12, cy - 7, 14, 0x8B20);
+    tft.fillRect(cx - 8, cy - 1, 16, 3, 0xBDF7);
+    tft.fillRoundRect(cx - 4, cy - 5, 8, 10, 3, TFT_WHITE);
+    tft.drawRoundRect(cx - 4, cy - 5, 8, 10, 3, 0x9CD3);
+    tft.fillCircle(cx, cy + 5, 2, 0x07FF);
+  }
+  else if (idx == 2) {
+    tft.fillCircle(cx - 3, cy, 11, 0xFD60);
+    tft.fillCircle(cx - 4, cy - 1, 10, 0xFFE6);
+    tft.fillCircle(cx + 2, cy - 3, 9, dockBg);
+    tft.drawFastHLine(cx + 7, cy - 6, 5, TFT_WHITE);
+    tft.drawFastVLine(cx + 9, cy - 8, 5, TFT_WHITE);
+    tft.drawFastHLine(cx + 10, cy + 4, 3, 0x07FF);
+    tft.drawFastVLine(cx + 11, cy + 3, 3, 0x07FF);
+  }
+  else if (idx == 3) {
+    tft.fillCircle(cx, cy + 3, 9, 0x04BF);
+    tft.fillTriangle(cx - 9, cy + 2, cx, cy - 12, cx + 9, cy + 2, 0x04BF);
+    tft.fillCircle(cx, cy + 3, 7, 0x07FF);
+    tft.fillTriangle(cx - 7, cy + 2, cx, cy - 9, cx + 7, cy + 2, 0x07FF);
+    tft.fillCircle(cx - 3, cy + 2, 2, TFT_WHITE);
+    tft.drawLine(cx - 3, cy - 1, cx - 1, cy - 5, TFT_WHITE);
+  }
+  else if (idx == 4) {
+    int fx = cx - 9, fy = cy - 10;
+    tft.drawLine(fx - 1, fy - 1, fx - 1, fy + 22, 0xCE79);
+    tft.drawLine(fx, fy - 1, fx, fy + 22, TFT_WHITE);
+    const int cols = 5, rows = 3, cw = 4, ch = 4;
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        uint16_t sq = ((r + c) % 2 == 0) ? TFT_WHITE : 0x18E3;
+        tft.fillRect(fx + 1 + c * cw, fy + r * ch, cw, ch, sq);
+      }
+    }
+    tft.drawRect(fx + 1, fy, cols * cw, rows * ch, 0xF800);
+  }
+  else {
+    for (int a = 0; a < 360; a += 45) {
+      float rad = a * 0.0174533f;
+      int tx = cx + (int)roundf(cosf(rad) * 11.5f);
+      int ty = cy + (int)roundf(sinf(rad) * 11.5f);
+      tft.fillCircle(tx, ty, 3, 0xBDF7);
+    }
+    tft.fillCircle(cx, cy, 10, 0x9CD3);
+    tft.fillCircle(cx, cy, 9, 0xDEDB);
+    tft.fillCircle(cx, cy, 4, dockBg);
+    tft.drawCircle(cx, cy, 4, 0x6B4D);
+  }
 }
 
 void drawWaveshareTopAndBottomChrome()
@@ -534,7 +610,7 @@ void drawWaveshareTopAndBottomChrome()
     }
     return;
   }
-  if (gWsDockVisible && (millis() - gWsDockLastTouchMs > 5500UL)) gWsDockVisible = false;
+  if (gWsDockVisible && (millis() - gWsDockLastTouchMs > 10000UL)) gWsDockVisible = false;
   if (!gWsDockVisible)
   {
     tft.fillRoundRect((DISP_W - 160) / 2, DISP_H - 12, 160, 5, 2, 0xDEDB);
@@ -560,6 +636,7 @@ void drawWaveshareTopAndBottomChrome()
 bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
 {
   gWsDockLastTouchMs = millis();
+  Serial.printf("[DOCK] tap tx=%u ty=%u visible=%d topMenu=%d\n", tx, ty, (int)gWsDockVisible, (int)gWsTopMenuOpen);
   if (gWsTopMenuOpen) {
     int mx = 150, my = 18, mw = 500, mh = 248;
     if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh) {

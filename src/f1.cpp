@@ -2213,8 +2213,17 @@ static void renderF1HubPage(int activeTab, int pageOffset)
   const int16_t tabW = (DISP_W - (tabX * 2) - (tabGap * 3)) / 4;
   const int16_t tabH = big ? 44 : 26;
 
+#ifdef BOARD_WAVESHARE_43C
+  if (big) {
+    tft.setFreeFont(&fonts::DejaVu18);
+  } else {
+    tft.setFreeFont(nullptr);
+    tft.setTextFont(2);
+  }
+#else
   tft.setFreeFont(nullptr);
   tft.setTextFont(2);
+#endif
   tft.setTextSize(1);
   tft.setTextDatum(MC_DATUM);
 
@@ -2228,8 +2237,16 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     tft.fillRoundRect(tx, tabY, tabW, tabH, 6, bg);
     tft.drawRoundRect(tx, tabY, tabW, tabH, 6, bd);
     tft.setTextColor(fg, bg);
+#ifdef BOARD_WAVESHARE_43C
+    if (big) tft.drawString(tabNames[t], tx + (tabW / 2), tabY + (tabH / 2));
+    else tft.drawString(tabNames[t], tx + (tabW / 2), tabY + (tabH / 2), 2);
+#else
     tft.drawString(tabNames[t], tx + (tabW / 2), tabY + (tabH / 2), 2);
+#endif
   }
+#ifdef BOARD_WAVESHARE_43C
+  if (big) tft.setFreeFont(&fonts::DejaVu24);
+#endif
 
   const int16_t cardX = tabX, cardY = tabY + tabH + (big ? 12 : 5), cardW = DISP_W - (tabX * 2), cardH = footY - cardY - (big ? 12 : 7);
   tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, F1_CARD);
@@ -2262,7 +2279,10 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading Race Results..." : "No results available", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
-      drawHubBottomBar(activeTab, pageOffset, 0);
+      #ifdef BOARD_WAVESHARE_43C
+  if (DISP_W >= 600) tft.setFreeFont(nullptr);
+#endif
+  drawHubBottomBar(activeTab, pageOffset, 0);
       return;
     }
 
@@ -2342,7 +2362,10 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading F1 schedule..." : "No schedule loaded", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
-      drawHubBottomBar(activeTab, pageOffset, 0);
+      #ifdef BOARD_WAVESHARE_43C
+  if (DISP_W >= 600) tft.setFreeFont(nullptr);
+#endif
+  drawHubBottomBar(activeTab, pageOffset, 0);
       return;
     }
 
@@ -2415,7 +2438,10 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading Drivers..." : "No standings available", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
-      drawHubBottomBar(activeTab, pageOffset, 0);
+      #ifdef BOARD_WAVESHARE_43C
+  if (DISP_W >= 600) tft.setFreeFont(nullptr);
+#endif
+  drawHubBottomBar(activeTab, pageOffset, 0);
       return;
     }
 
@@ -2459,7 +2485,10 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading Teams..." : "No team standings", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
-      drawHubBottomBar(activeTab, pageOffset, 0);
+      #ifdef BOARD_WAVESHARE_43C
+  if (DISP_W >= 600) tft.setFreeFont(nullptr);
+#endif
+  drawHubBottomBar(activeTab, pageOffset, 0);
       return;
     }
 
@@ -2512,7 +2541,10 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
       tft.drawString("Will auto-populate once schedule updates", DISP_W / 2, cardY + (cardH / 2) + (big ? 20 : 12), 2);
       tft.setTextDatum(TL_DATUM);
-      drawHubBottomBar(activeTab, pageOffset, 0);
+      #ifdef BOARD_WAVESHARE_43C
+  if (DISP_W >= 600) tft.setFreeFont(nullptr);
+#endif
+  drawHubBottomBar(activeTab, pageOffset, 0);
       return;
     }
 
@@ -2562,6 +2594,9 @@ static void renderF1HubPage(int activeTab, int pageOffset)
   }
 
   tft.setTextDatum(TL_DATUM);
+  #ifdef BOARD_WAVESHARE_43C
+  if (DISP_W >= 600) tft.setFreeFont(nullptr);
+#endif
   drawHubBottomBar(activeTab, pageOffset, pagerItemCount);
 }
 void openF1HubScreen()

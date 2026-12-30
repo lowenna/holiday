@@ -519,9 +519,13 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
   if (!isWeatherPopupOpen)
   {
     bool wasMenuOpen = gWsTopMenuOpen;
+    bool wasF1 = gF1ModeEnabled;
+    bool wasWx = gWeatherEnabled;
+    bool wasRainPct = gRainAsPercent;
     if (handleWaveshareTopAndDockTouch(tx, ty))
     {
-      if (wasMenuOpen && !gWsTopMenuOpen)
+      bool modeChanged = (wasF1 != gF1ModeEnabled) || (wasWx != gWeatherEnabled) || (wasRainPct != gRainAsPercent);
+      if ((wasMenuOpen && !gWsTopMenuOpen) || modeChanged)
       {
         renderActiveHomeScreen(isArrived);
       }
@@ -688,6 +692,13 @@ void loop()
 
   if (isWeatherPopupOpen && (millis() - weatherPopupOpenedMs >= 15000UL)) { closeWeatherDetailPopup(isArrived); lastRenderedSec = 0; }
   handleMainScreenTouch(tx, ty, freshTap, isArrived, blinkState, rawlocal, nowUtc, lastRenderedSec);
+#ifdef BOARD_WAVESHARE_43C
+  if (!inDimClockMode && !isWeatherPopupOpen)
+  {
+    extern void tickWaveshareDockAutoHide(bool isArrived);
+    tickWaveshareDockAutoHide(isArrived);
+  }
+#endif
 
   if (rawlocal != lastRenderedSec)
   {

@@ -484,12 +484,22 @@ void openPlanetsTrackerScreen()
   const int16_t btnH = big ? 52 : 34;
   const int16_t botCardY = footY - (big ? 102 : 51);
 
+  tft.fillRect(0, hdrH + 2, DISP_W, DISP_H - hdrH - 2, PL_BG);
+#ifdef BOARD_WAVESHARE_43C
+  tft.setFont(&fonts::DejaVu24);
+  tft.setTextSize(1);
+  tft.setTextDatum(MR_DATUM);
+  tft.setTextColor(PL_ACCENT, PL_CARD);
+  tft.drawString("Solar System", DISP_W - 14, hdrH / 2);
+  tft.setFont(nullptr);
+#else
   tft.setFreeFont(nullptr);
   tft.setTextFont(fnt);
   tft.setTextSize(1);
   tft.setTextDatum(MR_DATUM);
   tft.setTextColor(PL_ACCENT, PL_CARD);
   tft.drawString("Solar System", DISP_W - 14, hdrH / 2, fnt);
+#endif
   tft.setTextDatum(TL_DATUM);
 
   if ((!hasCachedCoords || !hasHomeCoords) && WiFi.status() == WL_CONNECTED)

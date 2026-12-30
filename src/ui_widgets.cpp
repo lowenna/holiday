@@ -54,26 +54,39 @@ void showScreenError(const char *title, const char *detail, bool fullScreen, uns
 // Draws the unified top header bar with cyan accent pill and optional right badge
 void drawModernHeader(const char *title, const char *badgeText)
 {
-  const int16_t hdrH = (DISP_W >= 600) ? 48 : 28;
-  const uint8_t fnt = (DISP_W >= 600) ? 4 : 2;
+  const bool big = (DISP_W >= 600);
+  const int16_t hdrH = big ? 48 : 28;
+  tft.fillRect(0, 0, DISP_W, hdrH, 0x0842);
+  tft.drawFastHLine(0, hdrH, DISP_W, 0x1A52);
+  tft.fillRoundRect(big ? 10 : 6, big ? 8 : 5, big ? 5 : 3, hdrH - (big ? 16 : 10), 2, 0x07FF);
 
-  tft.fillScreen(UI_BG);
-  tft.fillRect(0, 0, DISP_W, hdrH, UI_CARD);
-  tft.drawFastHLine(0, hdrH, DISP_W, UI_BORDER);
-  tft.fillRoundRect(10, (hdrH - 22) / 2, 5, (DISP_W >= 600) ? 26 : 16, 2, UI_ACCENT);
+#ifdef BOARD_WAVESHARE_43C
+  if (big) {
+    tft.setFreeFont(&fonts::DejaVu24);
+    tft.setTextSize(1);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(TFT_WHITE, 0x0842);
+    tft.drawString(title ? title : "", 24, hdrH / 2);
+    if (badgeText && strlen(badgeText) > 0) {
+      tft.setTextDatum(MR_DATUM);
+      tft.setTextColor(0x07FF, 0x0842);
+      tft.drawString(badgeText, DISP_W - 18, hdrH / 2);
+    }
+    tft.setFreeFont(nullptr);
+    tft.setTextDatum(TL_DATUM);
+    return;
+  }
+#endif
 
   tft.setFreeFont(nullptr);
-  tft.setTextFont(fnt);
   tft.setTextSize(1);
   tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString(title, 22, hdrH / 2, fnt);
-
-  if (badgeText != nullptr && badgeText[0] != '\0')
-  {
+  tft.setTextColor(TFT_WHITE, 0x0842);
+  tft.drawString(title ? title : "", big ? 24 : 14, hdrH / 2, big ? 4 : 2);
+  if (badgeText && strlen(badgeText) > 0) {
     tft.setTextDatum(MR_DATUM);
-    tft.setTextColor(UI_ACCENT, UI_CARD);
-    tft.drawString(badgeText, DISP_W - 14, hdrH / 2, fnt);
+    tft.setTextColor(0x07FF, 0x0842);
+    tft.drawString(badgeText, DISP_W - (big ? 18 : 10), hdrH / 2, big ? 4 : 2);
   }
   tft.setTextDatum(TL_DATUM);
 }
