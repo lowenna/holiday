@@ -303,7 +303,13 @@ namespace CountdownTool
             {
                 string dNorm = discoveredDeviceVersion.Trim().TrimStart('v', 'V');
                 string aNorm = availableFirmwareVersion.Trim().TrimStart('v', 'V');
-                int cmp = string.Compare(aNorm, dNorm, StringComparison.OrdinalIgnoreCase);
+                var pa = aNorm.Split('.'); var pb = dNorm.Split('.'); int cmp = 0;
+                int x = 0, y = 0;
+                for (int i = 0; i < Math.Max(pa.Length, pb.Length); i++) {
+                    int va = (i < pa.Length && int.TryParse(pa[i], out x)) ? x : 0;
+                    int vb = (i < pb.Length && int.TryParse(pb[i], out y)) ? y : 0;
+                    if (va != vb) { cmp = va.CompareTo(vb); break; }
+                }
                 if (cmp <= 0)
                 {
                     lblVersionBadge.Text = "UP TO DATE (" + discoveredDeviceVersion + ")";

@@ -53,6 +53,7 @@ char gBgSetting[48] = "builtin";
 bool gMdnsOk = false;
 bool gHasValidFlashBg = false;
 static volatile bool gScreenCaptureBusy = false;
+static bool gBgUploadOk = false;
 
 // Computes unique mDNS/AP hostname from ESP32 eFuse MAC
 void initHostname()
@@ -134,24 +135,24 @@ bool downloadPresetBgToFlash(const String &fileName)
 static void handleBgUpload()
 {
   static File bgFile;
-  static bool bgOk = false;
   HTTPUpload &up = otaServer.upload();
   if (up.status == UPLOAD_FILE_START)
   {
-    bgOk = false;
-    if (LittleFS.begin(true)) { bgFile = LittleFS.open("/bg.jpg", "w"); bgOk = (bool)bgFile; }
+    gBgUploadOk = false;
+    if (LittleFS.begin(true)) { bgFile = LittleFS.open("/bg.jpg", "w"); gBgUploadOk = (bool)bgFile; }
   }
-  else if (up.status == UPLOAD_FILE_WRITE && bgOk && bgFile)
+  else if (up.status == UPLOAD_FILE_WRITE && gBgUploadOk && bgFile)
   {
-    if (bgFile.write(up.buf, up.currentSize) != up.currentSize) bgOk = false;
+    if (up.totalSize + up.currentSize > MAX_BG_BYTES || bgFile.write(up.buf, up.currentSize) != up.currentSize) gBgUploadOk = false;
   }
   else if (up.status == UPLOAD_FILE_END)
   {
     if (bgFile) bgFile.close();
-    if (!bgOk || up.totalSize < 512 || up.totalSize > MAX_BG_BYTES) LittleFS.remove("/bg.jpg");
+    if (!gBgUploadOk || up.totalSize < 512 || up.totalSize > MAX_BG_BYTES) { gBgUploadOk = false; LittleFS.remove("/bg.jpg"); }
   }
   else if (up.status == UPLOAD_FILE_ABORTED)
   {
+    gBgUploadOk = false;
     if (bgFile) bgFile.close();
     LittleFS.remove("/bg.jpg");
   }
@@ -485,7 +486,7 @@ otaServer.on("/", HTTP_GET, []() { otaServer.sendHeader("Cache-Control", "no-sto
   otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
 otaServer.on("/sysinfo", HTTP_GET, handleSysInfo);
   otaServer.on("/save", HTTP_POST, handleSaveSettings);
-  otaServer.on("/uploadbg", HTTP_POST, []() { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
+  otaServer.on("/uploadbg", HTTP_POST, []() { otaServer.send(gBgUploadOk ? 200 : 400, "text/plain", gBgUploadOk ? "OK" : "Invalid image"); }, handleBgUpload);
 
   otaServer.on("/tap", HTTP_ANY, []() {
   if (otaServer.hasArg("x1") && otaServer.hasArg("y1") && otaServer.hasArg("x2") && otaServer.hasArg("y2")) {

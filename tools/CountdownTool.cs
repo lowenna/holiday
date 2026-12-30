@@ -765,10 +765,7 @@ private void RefreshVersionComparison() {
                     wireCardClick(child, act);
                 }
             };
-            wireCardClick(cardWaveshare, () => SelectBoard("waveshare-43c"));
-            wireCardClick(cardAzTouch, () => SelectBoard("aztouch"));
-            wireCardClick(cardUsb, () => SelectConnection(true));
-            wireCardClick(cardWifi, () => SelectConnection(false));
+
 
             BuildDevPanels(); BuildLiveScreenPanel(contentTop);
         }

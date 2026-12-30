@@ -542,13 +542,19 @@ void drawWeatherDetailPopup()
     tft.fillCircle(dot2X, dotY, big ? 5 : 3, (weatherPopupPage == 1) ? WX_ACCENT : WX_BORDER);
 
     // 3. Centered Current Temp (with crisp degree circle) & Condition Summary
-    String condOnly = weatherCondStr;
+    String snapTemp, snapCond;
+    taskENTER_CRITICAL(&gWeatherMux);
+    snapTemp = weatherTempStr;
+    snapCond = weatherCondStr;
+    taskEXIT_CRITICAL(&gWeatherMux);
+
+    String condOnly = snapCond;
     if (condOnly.startsWith("C "))
     {
         condOnly = condOnly.substring(2);
     }
 
-    int tempW = tft.textWidth(weatherTempStr, fnt);
+    int tempW = tft.textWidth(snapTemp, fnt);
     String suffixStr = "C  " + condOnly;
     int sufW = tft.textWidth(suffixStr, fnt);
     int degGap = big ? 10 : 6;
@@ -558,7 +564,7 @@ void drawWeatherDetailPopup()
 
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_GOLD, WX_CARD);
-    tft.drawString(weatherTempStr, startX, sumY, fnt);
+    tft.drawString(snapTemp, startX, sumY, fnt);
     tft.drawCircle(startX + tempW + (big ? 4 : 2), sumY - (big ? 8 : 4), big ? 3 : 2, TFT_GOLD);
     tft.drawString(suffixStr, startX + tempW + degGap, sumY, fnt);
 

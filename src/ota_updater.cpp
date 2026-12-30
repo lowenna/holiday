@@ -325,8 +325,11 @@ static void performCloudOTA(const String &binUrl)
           Serial.printf("[OTA] Bad header bytes: %02X %02X ... chip=%02X%02X\n", hdrBuf[0], hdrBuf[1], hdrBuf[13], hdrBuf[12]);
           Update.abort();
           http.end();
-          showScreenError("OTA FAILED", "Rejected cloud binary: wrong ESP32 chip_id", true, 3000);
+          otaInProgress = false;
           otaServer.begin();
+          loadCustomBgFromFlash();
+          initSprites();
+          showScreenError("OTA FAILED", "Rejected cloud binary: wrong ESP32 chip_id", true, 3000);
           return;
         }
       }
@@ -334,8 +337,11 @@ static void performCloudOTA(const String &binUrl)
       {
         Update.abort();
         http.end();
-        showScreenError("OTA FAILED", "Flash write error during download.", true, 3000);
+        otaInProgress = false;
         otaServer.begin();
+        loadCustomBgFromFlash();
+        initSprites();
+        showScreenError("OTA FAILED", "Flash write error during download.", true, 3000);
         return;
       }
       written += (size_t)r;

@@ -304,25 +304,6 @@ static bool applyIssCoords(float lat, float lon, float alt, float vel, const Str
     }
   }
 
-  if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)
-    gIss.overRegion = "Europe";
-  else if (lat > 15.0f && lat < 72.0f && lon > -168.0f && lon < -52.0f)
-    gIss.overRegion = "North America";
-  else if (lat > -56.0f && lat < 13.0f && lon > -82.0f && lon < -34.0f)
-    gIss.overRegion = "South America";
-  else if (lat > -35.0f && lat < 37.0f && lon > -18.0f && lon < 52.0f)
-    gIss.overRegion = "Africa";
-  else if (lat > 5.0f && lat < 75.0f && lon >= 40.0f && lon < 180.0f)
-    gIss.overRegion = "Asia";
-  else if (lat > -48.0f && lat < -10.0f && lon > 110.0f && lon < 180.0f)
-    gIss.overRegion = "Australia";
-  else if (lat > -40.0f && lat < 25.0f && lon > 40.0f && lon < 115.0f)
-    gIss.overRegion = "Indian Ocean";
-  else if (lon > -70.0f && lon < 20.0f)
-    gIss.overRegion = "Atlantic Ocean";
-  else
-    gIss.overRegion = "Pacific Ocean";
-
   return true;
 }
 

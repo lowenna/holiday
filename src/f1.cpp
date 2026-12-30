@@ -2234,7 +2234,8 @@ static void renderF1HubPage(int activeTab, int pageOffset)
 
   if (activeTab == 0 && isPastRace)
   {
-    F1RaceResultItem *resSnap = new F1RaceResultItem[MAX_F1_RESULTS]();
+    static F1RaceResultItem resSnap[MAX_F1_RESULTS];
+    memset(resSnap, 0, sizeof(resSnap));
     int resCount = 0;
     taskENTER_CRITICAL(&gF1Mux);
     int cacheSlot = findCachedRoundResultsIdx(ssn, rnd);
@@ -2248,7 +2249,6 @@ static void renderF1HubPage(int activeTab, int pageOffset)
 
     if (resCount == 0)
     {
-      delete[] resSnap;
       requestF1RaceResults(ssn, rnd);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
@@ -2291,8 +2291,6 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       tft.setTextColor(resSnap[idx].points > 0 ? TFT_GOLD : F1_TEXT_MUTED, rowBg);
       tft.drawString(String(resSnap[idx].points) + "p", cardX + cardW - (big ? 18 : 10), ry, hubFnt);
     }
-
-    delete[] resSnap;
   }
   else if (activeTab == 0)
   {
@@ -2488,9 +2486,8 @@ static void renderF1HubPage(int activeTab, int pageOffset)
   }
   else
   {
-    F1RaceCalendarItem *snap = new F1RaceCalendarItem[MAX_F1_CALENDAR]();
-    if (!snap)
-      return;
+    static F1RaceCalendarItem snap[MAX_F1_CALENDAR];
+    memset(snap, 0, sizeof(snap));
 
     int count = 0;
     taskENTER_CRITICAL(&gF1Mux);
@@ -2501,7 +2498,6 @@ static void renderF1HubPage(int activeTab, int pageOffset)
 
     if (count == 0)
     {
-      delete[] snap;
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading Calendar..." : "Calendar Not Published Yet", DISP_W / 2, cardY + (cardH / 2) - (big ? 20 : 10), hubFnt);
@@ -2555,8 +2551,6 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       tft.setTextColor(TFT_GOLD, rowBg);
       tft.drawString(snap[idx].dateShort, cardX + cardW - (big ? 18 : 12), ry, hubFnt);
     }
-
-    delete[] snap;
   }
 
   tft.setTextDatum(TL_DATUM);

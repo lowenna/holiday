@@ -2869,7 +2869,8 @@ static void renderF1HubPage(int activeTab, int pageOffset)
 
   if (activeTab == 0 && isPastRace)
   {
-    F1RaceResultItem *resSnap = new F1RaceResultItem[MAX_F1_RESULTS]();
+    static F1RaceResultItem resSnap[MAX_F1_RESULTS];
+    memset(resSnap, 0, sizeof(resSnap));
     int resCount = 0;
     taskENTER_CRITICAL(&gF1Mux);
     int cacheSlot = findCachedRoundResultsIdx(ssn, rnd);
@@ -2883,7 +2884,6 @@ static void renderF1HubPage(int activeTab, int pageOffset)
 
     if (resCount == 0)
     {
-      delete[] resSnap;
       requestF1RaceResults(ssn, rnd);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
@@ -2926,8 +2926,6 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       tft.setTextColor(resSnap[idx].points > 0 ? TFT_GOLD : F1_TEXT_MUTED, rowBg);
       tft.drawString(String(resSnap[idx].points) + "p", cardX + cardW - (big ? 18 : 10), ry, hubFnt);
     }
-
-    delete[] resSnap;
   }
   else if (activeTab == 0)
   {
@@ -3123,9 +3121,8 @@ static void renderF1HubPage(int activeTab, int pageOffset)
   }
   else
   {
-    F1RaceCalendarItem *snap = new F1RaceCalendarItem[MAX_F1_CALENDAR]();
-    if (!snap)
-      return;
+    static F1RaceCalendarItem snap[MAX_F1_CALENDAR];
+    memset(snap, 0, sizeof(snap));
 
     int count = 0;
     taskENTER_CRITICAL(&gF1Mux);
@@ -3136,7 +3133,6 @@ static void renderF1HubPage(int activeTab, int pageOffset)
 
     if (count == 0)
     {
-      delete[] snap;
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
       tft.drawString(f1FetchInProgress ? "Loading Calendar..." : "Calendar Not Published Yet", DISP_W / 2, cardY + (cardH / 2) - (big ? 20 : 10), hubFnt);
@@ -3190,8 +3186,6 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       tft.setTextColor(TFT_GOLD, rowBg);
       tft.drawString(snap[idx].dateShort, cardX + cardW - (big ? 18 : 12), ry, hubFnt);
     }
-
-    delete[] snap;
   }
 
   tft.setTextDatum(TL_DATUM);
@@ -4432,25 +4426,6 @@ static bool applyIssCoords(float lat, float lon, float alt, float vel, const Str
       trailMs[TRAIL_MAX - 1] = now;
     }
   }
-
-  if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)
-    gIss.overRegion = "Europe";
-  else if (lat > 15.0f && lat < 72.0f && lon > -168.0f && lon < -52.0f)
-    gIss.overRegion = "North America";
-  else if (lat > -56.0f && lat < 13.0f && lon > -82.0f && lon < -34.0f)
-    gIss.overRegion = "South America";
-  else if (lat > -35.0f && lat < 37.0f && lon > -18.0f && lon < 52.0f)
-    gIss.overRegion = "Africa";
-  else if (lat > 5.0f && lat < 75.0f && lon >= 40.0f && lon < 180.0f)
-    gIss.overRegion = "Asia";
-  else if (lat > -48.0f && lat < -10.0f && lon > 110.0f && lon < 180.0f)
-    gIss.overRegion = "Australia";
-  else if (lat > -40.0f && lat < 25.0f && lon > 40.0f && lon < 115.0f)
-    gIss.overRegion = "Indian Ocean";
-  else if (lon > -70.0f && lon < 20.0f)
-    gIss.overRegion = "Atlantic Ocean";
-  else
-    gIss.overRegion = "Pacific Ocean";
 
   return true;
 }
@@ -6641,8 +6616,11 @@ static void performCloudOTA(const String &binUrl)
           Serial.printf("[OTA] Bad header bytes: %02X %02X ... chip=%02X%02X\n", hdrBuf[0], hdrBuf[1], hdrBuf[13], hdrBuf[12]);
           Update.abort();
           http.end();
-          showScreenError("OTA FAILED", "Rejected cloud binary: wrong ESP32 chip_id", true, 3000);
+          otaInProgress = false;
           otaServer.begin();
+          loadCustomBgFromFlash();
+          initSprites();
+          showScreenError("OTA FAILED", "Rejected cloud binary: wrong ESP32 chip_id", true, 3000);
           return;
         }
       }
@@ -6650,8 +6628,11 @@ static void performCloudOTA(const String &binUrl)
       {
         Update.abort();
         http.end();
-        showScreenError("OTA FAILED", "Flash write error during download.", true, 3000);
+        otaInProgress = false;
         otaServer.begin();
+        loadCustomBgFromFlash();
+        initSprites();
+        showScreenError("OTA FAILED", "Flash write error during download.", true, 3000);
         return;
       }
       written += (size_t)r;
@@ -8544,13 +8525,19 @@ void drawWeatherDetailPopup()
     tft.fillCircle(dot2X, dotY, big ? 5 : 3, (weatherPopupPage == 1) ? WX_ACCENT : WX_BORDER);
 
     // 3. Centered Current Temp (with crisp degree circle) & Condition Summary
-    String condOnly = weatherCondStr;
+    String snapTemp, snapCond;
+    taskENTER_CRITICAL(&gWeatherMux);
+    snapTemp = weatherTempStr;
+    snapCond = weatherCondStr;
+    taskEXIT_CRITICAL(&gWeatherMux);
+
+    String condOnly = snapCond;
     if (condOnly.startsWith("C "))
     {
         condOnly = condOnly.substring(2);
     }
 
-    int tempW = tft.textWidth(weatherTempStr, fnt);
+    int tempW = tft.textWidth(snapTemp, fnt);
     String suffixStr = "C  " + condOnly;
     int sufW = tft.textWidth(suffixStr, fnt);
     int degGap = big ? 10 : 6;
@@ -8560,7 +8547,7 @@ void drawWeatherDetailPopup()
 
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_GOLD, WX_CARD);
-    tft.drawString(weatherTempStr, startX, sumY, fnt);
+    tft.drawString(snapTemp, startX, sumY, fnt);
     tft.drawCircle(startX + tempW + (big ? 4 : 2), sumY - (big ? 8 : 4), big ? 3 : 2, TFT_GOLD);
     tft.drawString(suffixStr, startX + tempW + degGap, sumY, fnt);
 
@@ -9470,6 +9457,7 @@ char gBgSetting[48] = "builtin";
 bool gMdnsOk = false;
 bool gHasValidFlashBg = false;
 static volatile bool gScreenCaptureBusy = false;
+static bool gBgUploadOk = false;
 
 // Computes unique mDNS/AP hostname from ESP32 eFuse MAC
 void initHostname()
@@ -9551,24 +9539,24 @@ bool downloadPresetBgToFlash(const String &fileName)
 static void handleBgUpload()
 {
   static File bgFile;
-  static bool bgOk = false;
   HTTPUpload &up = otaServer.upload();
   if (up.status == UPLOAD_FILE_START)
   {
-    bgOk = false;
-    if (LittleFS.begin(true)) { bgFile = LittleFS.open("/bg.jpg", "w"); bgOk = (bool)bgFile; }
+    gBgUploadOk = false;
+    if (LittleFS.begin(true)) { bgFile = LittleFS.open("/bg.jpg", "w"); gBgUploadOk = (bool)bgFile; }
   }
-  else if (up.status == UPLOAD_FILE_WRITE && bgOk && bgFile)
+  else if (up.status == UPLOAD_FILE_WRITE && gBgUploadOk && bgFile)
   {
-    if (bgFile.write(up.buf, up.currentSize) != up.currentSize) bgOk = false;
+    if (up.totalSize + up.currentSize > MAX_BG_BYTES || bgFile.write(up.buf, up.currentSize) != up.currentSize) gBgUploadOk = false;
   }
   else if (up.status == UPLOAD_FILE_END)
   {
     if (bgFile) bgFile.close();
-    if (!bgOk || up.totalSize < 512 || up.totalSize > MAX_BG_BYTES) LittleFS.remove("/bg.jpg");
+    if (!gBgUploadOk || up.totalSize < 512 || up.totalSize > MAX_BG_BYTES) { gBgUploadOk = false; LittleFS.remove("/bg.jpg"); }
   }
   else if (up.status == UPLOAD_FILE_ABORTED)
   {
+    gBgUploadOk = false;
     if (bgFile) bgFile.close();
     LittleFS.remove("/bg.jpg");
   }
@@ -9902,7 +9890,7 @@ otaServer.on("/", HTTP_GET, []() { otaServer.sendHeader("Cache-Control", "no-sto
   otaServer.on("/screen.bmp", HTTP_GET, handleScreenBmp);
 otaServer.on("/sysinfo", HTTP_GET, handleSysInfo);
   otaServer.on("/save", HTTP_POST, handleSaveSettings);
-  otaServer.on("/uploadbg", HTTP_POST, []() { otaServer.send(200, "text/plain", "OK"); }, handleBgUpload);
+  otaServer.on("/uploadbg", HTTP_POST, []() { otaServer.send(gBgUploadOk ? 200 : 400, "text/plain", gBgUploadOk ? "OK" : "Invalid image"); }, handleBgUpload);
 
   otaServer.on("/tap", HTTP_ANY, []() {
   if (otaServer.hasArg("x1") && otaServer.hasArg("y1") && otaServer.hasArg("x2") && otaServer.hasArg("y2")) {
@@ -10152,7 +10140,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1936"
+#define FW_VERSION "2026.12.30.1945"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -12030,10 +12018,6 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"[OTA] ERROR: OTA upload failed to {host}: {e}")
         sys.exit(1)
-===== FILE: patch.cmd =====
-@echo off
-powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand CgAkAHAAIAA9ACAAJwBzAHIAYwBcAG8AdABhAF8AdQBwAGQAYQB0AGUAcgAuAGMAcABwACcACgAkAHQAIAA9ACAAWwBJAE8ALgBGAGkAbABlAF0AOgA6AFIAZQBhAGQAQQBsAGwAVABlAHgAdAAoACQAcAApACAALQByAGUAcABsAGEAYwBlACAAJwBcAHIAXABuACcALAAgACcAYABuACcACgAKACQAbwBsAGQAIAA9ACAAQAAnAAoAcwB0AGEAdABpAGMAIAB2AG8AaQBkACAAcABlAHIAZgBvAHIAbQBDAGwAbwB1AGQATwBUAEEAKABjAG8AbgBzAHQAIABTAHQAcgBpAG4AZwAgACYAYgBpAG4AVQByAGwAKQAKAHsACgAgACAAbwB0AGEASQBuAFAAcgBvAGcAcgBlAHMAcwAgAD0AIABmAGEAbABzAGUAOwAKACAAIABkAHIAYQB3AE8AdABhAFAAcgBvAGcAcgBlAHMAcwBTAGMAcgBlAGUAbgAoACIAQwBvAG4AbgBlAGMAdABpAG4AZwAgAHQAbwAgAEcAaQB0AEgAdQBiAC4ALgAuACIALAAgADAAKQA7AAoACgAgACAAdABvAHAAVABpAG0AZQBTAHAAcgBpAHQAZQAuAGQAZQBsAGUAdABlAFMAcAByAGkAdABlACgAKQA7AAoAIAAgAGMAbwB1AG4AdABkAG8AdwBuAEYAZwBTAHAAcgBpAHQAZQAuAGQAZQBsAGUAdABlAFMAcAByAGkAdABlACgAKQA7AAoAIAAgAGYAcgBlAGUAQwB1AHMAdABvAG0AQgBnAEIAdQBmAGYAZQByACgAKQA7AAoACgAgACAAVwBpAEYAaQBDAGwAaQBlAG4AdABTAGUAYwB1AHIAZQAgAGMAbABpAGUAbgB0ADsACgAgACAAYwBsAGkAZQBuAHQALgBzAGUAdABJAG4AcwBlAGMAdQByAGUAKAApADsACgAKACAAIABIAFQAVABQAFAAQwBsAGkAZQBuAHQAIABoAHQAdABwADsACgAgACAAaAB0AHQAcAAuAHMAZQB0AEYAbwBsAGwAbwB3AFIAZQBkAGkAcgBlAGMAdABzACgASABUAFQAUABDAF8AUwBUAFIASQBDAFQAXwBGAE8ATABMAE8AVwBfAFIAEQBEAEkAUgBFAEMAVABTACkAOwAKACAAIABoAHQAdABwAC4AcwBlAHQAVABpAG0AZQBvAHUAdAAoADEANQAwADAAMAApADsACgAnAEAAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAGAAcgBgAG4AIgAsACAAIgBgAG4AIgAKAAoAJABuAGUAdwAgAD0AIABAACcACgBzAHQAYQB0AGkAYwAgAHYAbwBpAGQAIABwAGUAcgBmAG8AcgBtAEMAbABvAHUAZABPAFQASQAoAGMAbwBuAHMAdAAgAFMAdAByAGkAbgBnACAAJgBiAGkAbgBVAHIAbAApAAoAewAKACAAIAB0AG8AcABUAGkAbQBlAFMAcAByAGkAdABlAC4AZABlAGwAZQB0AGUAUwBwAHIAaQB0AGUAKAApADsACgAgACAAYwBvAHUAbgB0AGQAbwB3AG4ARgBnAFMAcAByAGkAdABlAC4AZABlAGwAZQB0AGUAUwBwAHIAaQB0AGUAKAApADsACgAgACAAZgByAGUAZQBDAHUAcwB0AG8AbQBCAGcAQgB1AGYAZgBlAHIAKAApADsACgAgACAAbwB0AGEAUwBlAHIAdgBlAHIALgBzAHQAbwBwACgAKQA7AAoACgAgACAAbwB0AGEASQBuAFAAcgBvAGcAcgBlAHMAcwAgAD0AIABmAGEAbABzAGUAOwAKACAAIABkAHIAYQB3AE8AdABhAFAAcgBvAGcAcgBlAHMAcwBTAGMAcgBlAGUAbgAoACIAQwBvAG4AbgBlAGMAdABpAG4AZwAgAHQAbwAgAEcAaQB0AEgAdQBiAC4ALgAuACIALAAgADAAKQA7AAoACgAgACAAUwBlAHIAaQBhAGwALgBwAHIAaQBuAHQAZgAoACIAWwBPAFQAXQAgAEMAaABvAHUAbABkACAATwBUAEEAIABoAGUAYQBwAD0AJQB1ACwAIABtAGEAeABBAGwAbABvAGMAPQAlAHUAXABuACIALAAgAEUAUwBQAC4AZwBlAHQARgByAGUAZQBIAGUAYQBwACgAKQAsACAARQBTAFAALgBnAGUAdABNAGEAeABBAGwAbABvAGMASABlAGEAcAAoACkAKQA7AAoAIAAgAFcAaQBGAGkAQwBsAGkAZQBuAHQAUwBlAGMAdQByAGUAIABjAGwAaQBlAG4AdAA7AAoAIAAgAGMAbABpAGUAbgB0AC4AcwBlAHQASQBuAHMAZQBjAHUAcgBlACgAKQA7AAoAIAAgAGMAbABpAGUAbgB0AC4AcwBlAHQASABhAG4AZABzAGgAYQBrAGUAVABpAG0AZQBvAHUAdAAoADEANQApADsACgAKACAAIABIAFQAVABQAFAAQwBsAGkAZQBuAHQAIABoAHQAdABwADsACgAgACAAaAB0AHQAcAAuAHUAcwBlAEgAVABUAFAAMQAwACgAdAByAHUAZQApADsACgAgACAAaAB0AHQAcAAuAHMAZQB0AFIAZQB1AHMAZQAoAGYAYQBsAHMAZQApADsACgAgACAAaAB0AHQAcAAuAHMAZQB0AEYAbwBsAGwAbwB3AFIAZQBkAGkAcgBlAGMAdABzACgASABUAFQAUABDAF8AUwBUAFIASQBDAFQAXwBGAE8ATABMAE8AVwBfAFIAEQBEAEkAUgBFAEMAVABTACkAOwAKACAAIABoAHQAdABwAC4AcwBlAHQAVABpAG0AZQBvAHUAdAAoADEANQAwADAAMAApADsACgAnAEAAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAGAAcgBgAG4AIgAsACAAIgBgAG4AIgAKAAoAJABuAGUAdwAgAD0AIAAkAG4AZQB3AC4AUgBlAHAAbABhAGMAZQAoACcASABUAFQAUABQAEMAbABpAGUAbgB0ACcALAAgACcASABUAFQAUABDAGwAaQBlAG4AdAAnACkACgBpAGYAIAAoAC0AbgBvAHQAIAAkAHQALgBDAG8AbgB0AGEAaQBuAHMAKAAnAHAAZQByAGYAbwByAG0AQwBsAG8AdQBkAE8AVABBACcAKQApACAAewAgAHQAaAByAG8AdwAgACcATQBJAFMAUwAnACAAfQAKACQAdAAgAD0AIAAkAHQALgBSAGUAcABsAGEAYwBlACgAJABvAGwAZAAuAFIAZQBwAGwAYQBjAGUAKAAnAEgAVABUAFAAUABDAGwAaQBlAG4AdAAnACwAIAAnAEgAVABUAFAAQwBsAGkAZQBuAHQAJwApACwAIAAkAG4AZQB3ACkACgBbAEkATwAuAEYAaQBsAGUAXQA6ADoAVwByAGkAdABlAEEAbABsAFQAZQB4AHQAKAAkAHAAIAAtAHIAZQBwAGwAYQBjAGUAIAAiAGAAbgAiACwAIAAiAGAAcgBgAG4AIgApACwAIABbAFQAZQB4AHQALgBVAFQARgA4AEUAbgBjAG8AZABpAG4AZwBdADoAOgBuAGUAdwAoACQAZgBhAGwAcwBlACkAKQAKAFcAcgBpAHQAZQAtAEgAbwBzAHQAIAAiAE8ASwA6ACAAUABhAHQAYwBoAGUAZAAgACQAcAAiAAo=
-pause
 ===== FILE: platformio.ini =====
 ; PlatformIO Project Configuration File
 ; Dual-board configuration:
@@ -12380,6 +12364,67 @@ if not "%PORT%"=="" (
 ) else (
   "%PIO%" device monitor -d "%~dp0." -e "%ENV%"
 )
+===== FILE: test.cmd =====
+@echo off
+setlocal
+cd /d "%~dp0"
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+"$ErrorActionPreference='Stop';" ^
+"$enc = New-Object System.Text.UTF8Encoding $false;" ^
+"function Patch($p, $old, $new) {" ^
+"  if (-not (Test-Path $p)) { throw \"File not found: $p\" }" ^
+"  $t = [IO.File]::ReadAllText($p);" ^
+"  $norm = $t -replace '\r\n', \"`n\";" ^
+"  $o = $old -replace '\r\n', \"`n\";" ^
+"  $n = $new -replace '\r\n', \"`n\";" ^
+"  if (-not $norm.Contains($o)) { throw \"Pattern not found in $p\" }" ^
+"  $norm = $norm.Replace($o, $n);" ^
+"  if ($t.Contains(\"`r`n\")) { $norm = $norm -replace \"`n\", \"`r`n\" }" ^
+"  [IO.File]::WriteAllText($p, $norm, $enc);" ^
+"  Write-Host \"[OK] Patched $p\";" ^
+"}" ^
+^
+"Patch 'src\ota_updater.cpp' '        if (hdrGot == sizeof(hdrBuf) && !isValidChipFirmwareHeader(hdrBuf, sizeof(hdrBuf)))`n        {`n          Serial.printf(\"[OTA] Bad header bytes: %02X %02X ... chip=%02X%02X\n\", hdrBuf[0], hdrBuf[1], hdrBuf[13], hdrBuf[12]);`n          Update.abort();`n          http.end();`n          showScreenError(\"OTA FAILED\", \"Rejected cloud binary: wrong ESP32 chip_id\", true, 3000);`n          otaServer.begin();`n          return;`n        }`n      }`n      if (Update.write(buf.data(), (size_t)r) != (size_t)r)`n      {`n        Update.abort();`n        http.end();`n        showScreenError(\"OTA FAILED\", \"Flash write error during download.\", true, 3000);`n        otaServer.begin();`n        return;`n      }' '        if (hdrGot == sizeof(hdrBuf) && !isValidChipFirmwareHeader(hdrBuf, sizeof(hdrBuf)))`n        {`n          Serial.printf(\"[OTA] Bad header bytes: %02X %02X ... chip=%02X%02X\n\", hdrBuf[0], hdrBuf[1], hdrBuf[13], hdrBuf[12]);`n          Update.abort();`n          http.end();`n          otaInProgress = false;`n          otaServer.begin();`n          loadCustomBgFromFlash();`n          initSprites();`n          showScreenError(\"OTA FAILED\", \"Rejected cloud binary: wrong ESP32 chip_id\", true, 3000);`n          return;`n        }`n      }`n      if (Update.write(buf.data(), (size_t)r) != (size_t)r)`n      {`n        Update.abort();`n        http.end();`n        otaInProgress = false;`n        otaServer.begin();`n        loadCustomBgFromFlash();`n        initSprites();`n        showScreenError(\"OTA FAILED\", \"Flash write error during download.\", true, 3000);`n        return;`n      }';" ^
+^
+"Patch 'src\iss.cpp' '  if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)`n    gIss.overRegion = \"Europe\";`n  else if (lat > 15.0f && lat < 72.0f && lon > -168.0f && lon < -52.0f)`n    gIss.overRegion = \"North America\";`n  else if (lat > -56.0f && lat < 13.0f && lon > -82.0f && lon < -34.0f)`n    gIss.overRegion = \"South America\";`n  else if (lat > -35.0f && lat < 37.0f && lon > -18.0f && lon < 52.0f)`n    gIss.overRegion = \"Africa\";`n  else if (lat > 5.0f && lat < 75.0f && lon >= 40.0f && lon < 180.0f)`n    gIss.overRegion = \"Asia\";`n  else if (lat > -48.0f && lat < -10.0f && lon > 110.0f && lon < 180.0f)`n    gIss.overRegion = \"Australia\";`n  else if (lat > -40.0f && lat < 25.0f && lon > 40.0f && lon < 115.0f)`n    gIss.overRegion = \"Indian Ocean\";`n  else if (lon > -70.0f && lon < 20.0f)`n    gIss.overRegion = \"Atlantic Ocean\";`n  else`n    gIss.overRegion = \"Pacific Ocean\";`n`n  return true;' '  return true;';" ^
+^
+"Patch 'src\weather.cpp' '    // 3. Centered Current Temp (with crisp degree circle) & Condition Summary`n    String condOnly = weatherCondStr;`n    if (condOnly.startsWith(\"C \"))`n    {`n        condOnly = condOnly.substring(2);`n    }`n`n    int tempW = tft.textWidth(weatherTempStr, fnt);`n    String suffixStr = \"C  \" + condOnly;`n    int sufW = tft.textWidth(suffixStr, fnt);`n    int degGap = big ? 10 : 6;`n    int totalW = tempW + degGap + sufW;`n    int startX = popX + ((popW - totalW) / 2);`n    int sumY = popY + (big ? 78 : 41);`n`n    tft.setTextDatum(ML_DATUM);`n    tft.setTextColor(TFT_GOLD, WX_CARD);`n    tft.drawString(weatherTempStr, startX, sumY, fnt);' '    // 3. Centered Current Temp (with crisp degree circle) & Condition Summary`n    String snapTemp, snapCond;`n    taskENTER_CRITICAL(&gWeatherMux);`n    snapTemp = weatherTempStr;`n    snapCond = weatherCondStr;`n    taskEXIT_CRITICAL(&gWeatherMux);`n`n    String condOnly = snapCond;`n    if (condOnly.startsWith(\"C \"))`n    {`n        condOnly = condOnly.substring(2);`n    }`n`n    int tempW = tft.textWidth(snapTemp, fnt);`n    String suffixStr = \"C  \" + condOnly;`n    int sufW = tft.textWidth(suffixStr, fnt);`n    int degGap = big ? 10 : 6;`n    int totalW = tempW + degGap + sufW;`n    int startX = popX + ((popW - totalW) / 2);`n    int sumY = popY + (big ? 78 : 41);`n`n    tft.setTextDatum(ML_DATUM);`n    tft.setTextColor(TFT_GOLD, WX_CARD);`n    tft.drawString(snapTemp, startX, sumY, fnt);';" ^
+^
+"Patch 'src\web_portal.cpp' 'static volatile bool gScreenCaptureBusy = false;' 'static volatile bool gScreenCaptureBusy = false;`nstatic bool gBgUploadOk = false;';" ^
+^
+"Patch 'src\web_portal.cpp' 'static void handleBgUpload()`n{`n  static File bgFile;`n  static bool bgOk = false;`n  HTTPUpload &up = otaServer.upload();`n  if (up.status == UPLOAD_FILE_START)`n  {`n    bgOk = false;`n    if (LittleFS.begin(true)) { bgFile = LittleFS.open(\"/bg.jpg\", \"w\"); bgOk = (bool)bgFile; }`n  }`n  else if (up.status == UPLOAD_FILE_WRITE && bgOk && bgFile)`n  {`n    if (bgFile.write(up.buf, up.currentSize) != up.currentSize) bgOk = false;`n  }`n  else if (up.status == UPLOAD_FILE_END)`n  {`n    if (bgFile) bgFile.close();`n    if (!bgOk || up.totalSize < 512 || up.totalSize > MAX_BG_BYTES) LittleFS.remove(\"/bg.jpg\");`n  }`n  else if (up.status == UPLOAD_FILE_ABORTED)`n  {`n    if (bgFile) bgFile.close();`n    LittleFS.remove(\"/bg.jpg\");`n  }`n}' 'static void handleBgUpload()`n{`n  static File bgFile;`n  HTTPUpload &up = otaServer.upload();`n  if (up.status == UPLOAD_FILE_START)`n  {`n    gBgUploadOk = false;`n    if (LittleFS.begin(true)) { bgFile = LittleFS.open(\"/bg.jpg\", \"w\"); gBgUploadOk = (bool)bgFile; }`n  }`n  else if (up.status == UPLOAD_FILE_WRITE && gBgUploadOk && bgFile)`n  {`n    if (up.totalSize + up.currentSize > MAX_BG_BYTES || bgFile.write(up.buf, up.currentSize) != up.currentSize) gBgUploadOk = false;`n  }`n  else if (up.status == UPLOAD_FILE_END)`n  {`n    if (bgFile) bgFile.close();`n    if (!gBgUploadOk || up.totalSize < 512 || up.totalSize > MAX_BG_BYTES) { gBgUploadOk = false; LittleFS.remove(\"/bg.jpg\"); }`n  }`n  else if (up.status == UPLOAD_FILE_ABORTED)`n  {`n    gBgUploadOk = false;`n    if (bgFile) bgFile.close();`n    LittleFS.remove(\"/bg.jpg\");`n  }`n}';" ^
+^
+"Patch 'src\web_portal.cpp' '  otaServer.on(\"/uploadbg\", HTTP_POST, []() { otaServer.send(200, \"text/plain\", \"OK\"); }, handleBgUpload);' '  otaServer.on(\"/uploadbg\", HTTP_POST, []() { otaServer.send(gBgUploadOk ? 200 : 400, \"text/plain\", gBgUploadOk ? \"OK\" : \"Invalid image\"); }, handleBgUpload);';" ^
+^
+"Patch 'src\f1.cpp' '    F1RaceResultItem *resSnap = new F1RaceResultItem[MAX_F1_RESULTS]();' '    static F1RaceResultItem resSnap[MAX_F1_RESULTS];`n    memset(resSnap, 0, sizeof(resSnap));';" ^
+"Patch 'src\f1.cpp' '      delete[] resSnap;' '';" ^
+"Patch 'src\f1.cpp' '    delete[] resSnap;' '';" ^
+"Patch 'src\f1.cpp' '    F1RaceCalendarItem *snap = new F1RaceCalendarItem[MAX_F1_CALENDAR]();`n    if (!snap)`n      return;' '    static F1RaceCalendarItem snap[MAX_F1_CALENDAR];`n    memset(snap, 0, sizeof(snap));';" ^
+"Patch 'src\f1.cpp' '      delete[] snap;' '';" ^
+"Patch 'src\f1.cpp' '    delete[] snap;' '';" ^
+^
+"Patch 'tools\CountdownTool.Flasher.cs' '                int cmp = string.Compare(aNorm, dNorm, StringComparison.OrdinalIgnoreCase);' '                var pa = aNorm.Split(''.''); var pb = dNorm.Split(''.''); int cmp = 0; for (int i = 0; i < Math.Max(pa.Length, pb.Length); i++) { int va = i < pa.Length && int.TryParse(pa[i], out var x) ? x : 0; int vb = i < pb.Length && int.TryParse(pb[i], out var y) ? y : 0; if (va != vb) { cmp = va.CompareTo(vb); break; } }';" ^
+^
+"Patch 'tools\CountdownTool.cs' '            wireCardClick(cardWaveshare, () => SelectBoard(\"waveshare-43c\"));`n            wireCardClick(cardAzTouch, () => SelectBoard(\"aztouch\"));`n            wireCardClick(cardUsb, () => SelectConnection(true));`n            wireCardClick(cardWifi, () => SelectConnection(false));' '';" ^
+^
+"Write-Host '`nAll patches applied cleanly!'"
+
+if errorlevel 1 (
+  echo.
+  echo [ERROR] Patch failed. Check the error message above.
+  pause
+  exit /b 1
+)
+
+echo.
+echo Removing obsolete abc.cmd and patch.cmd...
+del /q "%~dp0abc.cmd" >nul 2>&1
+del /q "%~dp0patch.cmd" >nul 2>&1
+
+echo.
+echo [DONE] Ready to run build.cmd or publish.cmd!
+pause
 ===== FILE: upload.cmd =====
 @echo off
 setlocal
@@ -13583,10 +13628,7 @@ private void RefreshVersionComparison() {
                     wireCardClick(child, act);
                 }
             };
-            wireCardClick(cardWaveshare, () => SelectBoard("waveshare-43c"));
-            wireCardClick(cardAzTouch, () => SelectBoard("aztouch"));
-            wireCardClick(cardUsb, () => SelectConnection(true));
-            wireCardClick(cardWifi, () => SelectConnection(false));
+
 
             BuildDevPanels(); BuildLiveScreenPanel(contentTop);
         }
@@ -14398,7 +14440,13 @@ namespace CountdownTool
             {
                 string dNorm = discoveredDeviceVersion.Trim().TrimStart('v', 'V');
                 string aNorm = availableFirmwareVersion.Trim().TrimStart('v', 'V');
-                int cmp = string.Compare(aNorm, dNorm, StringComparison.OrdinalIgnoreCase);
+                var pa = aNorm.Split('.'); var pb = dNorm.Split('.'); int cmp = 0;
+                int x = 0, y = 0;
+                for (int i = 0; i < Math.Max(pa.Length, pb.Length); i++) {
+                    int va = (i < pa.Length && int.TryParse(pa[i], out x)) ? x : 0;
+                    int vb = (i < pb.Length && int.TryParse(pb[i], out y)) ? y : 0;
+                    if (va != vb) { cmp = va.CompareTo(vb); break; }
+                }
                 if (cmp <= 0)
                 {
                     lblVersionBadge.Text = "UP TO DATE (" + discoveredDeviceVersion + ")";
