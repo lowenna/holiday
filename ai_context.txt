@@ -5459,6 +5459,7 @@ static void renderIssScreen(bool focusAbroad)
     tft.fillCircle(mapX + dOff, legY + (big ? 6 : 2), big ? 4 : 2, TFT_GOLD);
     tft.drawString(String(gWhere), mapX + dOff + (big ? 10 : 6), legY, smFnt);
   }
+  }
 
   tft.fillRoundRect(mapX, cardY, mapW, cardH, 7, ISS_CARD);
   tft.drawRoundRect(mapX, cardY, mapW, cardH, 7, ISS_BORDER);
@@ -5674,7 +5675,6 @@ extern void initSprites();
 extern bool gWeatherEnabled;
 extern void startBackgroundWeatherFetch();
 
-}
 
 extern TFT_eSprite topTimeSprite;
 extern TFT_eSprite countdownFgSprite;
@@ -11025,7 +11025,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.2342"
+#define FW_VERSION "2026.12.30.2347"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>

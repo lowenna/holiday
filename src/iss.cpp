@@ -1,4 +1,4 @@
-﻿#include "iss.h"
+#include "iss.h"
 #include "display_config.h"
 #include "audio.h"
 #ifdef BOARD_WAVESHARE_43C
@@ -1081,6 +1081,7 @@ static void renderIssScreen(bool focusAbroad)
     tft.fillCircle(mapX + dOff, legY + (big ? 6 : 2), big ? 4 : 2, TFT_GOLD);
     tft.drawString(String(gWhere), mapX + dOff + (big ? 10 : 6), legY, smFnt);
   }
+  }
 
   tft.fillRoundRect(mapX, cardY, mapW, cardH, 7, ISS_CARD);
   tft.drawRoundRect(mapX, cardY, mapW, cardH, 7, ISS_BORDER);
@@ -1296,7 +1297,6 @@ extern void initSprites();
 extern bool gWeatherEnabled;
 extern void startBackgroundWeatherFetch();
 
-}
 
 extern TFT_eSprite topTimeSprite;
 extern TFT_eSprite countdownFgSprite;
