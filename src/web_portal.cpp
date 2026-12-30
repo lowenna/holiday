@@ -161,7 +161,7 @@ static void handleBgUpload()
 static void handleScreenBmp()
 {
 #ifdef BOARD_WAVESHARE_43C
-  unsigned long _bmpStartMs = millis();
+  (void)0;
 #endif
   if (gScreenCaptureBusy || otaInProgress) { otaServer.send(503, "text/plain", "Busy"); return; }
   WiFiClient client = otaServer.client();

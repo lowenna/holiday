@@ -103,7 +103,7 @@ void readPreferences()
   gTargetDay    = readDatePart("day",    gTargetDay,    1,    31);
   gTargetHour   = readDatePart("hour",   gTargetHour,   0,    23);
   gTargetMinute = readDatePart("minute", gTargetMinute, 0,    59);
-  if (prefs.isKey("f1_mode")) prefs.remove("f1_mode");
+  bool legacyF1 = prefs.getBool("f1_mode", false); if (prefs.isKey("f1_mode")) prefs.remove("f1_mode");
   auto readIntOrStr = [&](const char *k, int defVal) -> int {
     if (!prefs.isKey(k)) return defVal;
     if (prefs.getType(k) == PT_STR) {
@@ -148,7 +148,7 @@ void readPreferences()
   if (!prefs.isKey("weather_enabled")) prefs.putBool("weather_enabled", true);
   if (!prefs.isKey("rain_as_percent")) prefs.putBool("rain_as_percent", false);
   if (!prefs.isKey("sound_enabled")) prefs.putBool("sound_enabled", true);
-  if (!prefs.isKey("formula1_mode")) prefs.putBool("formula1_mode", false);
+  if (!prefs.isKey("formula1_mode")) prefs.putBool("formula1_mode", legacyF1);
   if (!prefs.isKey("bg_file")) prefs.putString("bg_file", "builtin");
   if (!prefs.isKey("clk_col")) prefs.putString("clk_col", "#ffffff");
 
@@ -259,7 +259,7 @@ void writePreferences(String hour, String mins, String day, String month, String
 
   if (destChanged || tzChanged)
   {
-    if (prefs.begin("geocode", false)) { prefs.clear(); prefs.end(); }
+    if (prefs.begin("geocode", false)) { prefs.remove("dest_name"); prefs.remove("dest_latitude"); prefs.remove("dest_longitude"); prefs.end(); }
     hasCachedCoords = false; hasHomeCoords = false;
     weatherGeoFailed = false; homeGeoFailed = false; hasDestUtcOffset = false;
     weatherTempStr = ""; weatherCondStr = "";

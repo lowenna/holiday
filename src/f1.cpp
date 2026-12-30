@@ -105,7 +105,7 @@ static void storeCachedRoundResults(int seasonYear, int roundNum, const F1RaceRe
     return;
 
   int slot = findCachedRoundResultsIdx(seasonYear, roundNum);
-  if (slot >= 0 && items[0].pos > 1)
+  if (slot >= 0 && items[0].pos != 1)
   {
     // Continuation of a race split across Jolpica pagination boundaries: append after existing rows
     int existingCount = gF1ResultsCache[slot].count;

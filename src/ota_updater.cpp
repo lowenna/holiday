@@ -406,7 +406,7 @@ void checkAndPromptFirmwareUpdate()
   http.end();
 
   String remoteVer = extractJsonString(payload, "version");
-  String binUrl = extractJsonString(payload, BOARD_OTA_KEY);
+  int uIdx = payload.indexOf("\"urls\""); String urlScope = (uIdx >= 0) ? payload.substring(uIdx) : payload; String binUrl = extractJsonString(urlScope, BOARD_OTA_KEY);
 #ifndef BOARD_WAVESHARE_43C
   if (binUrl.length() == 0) binUrl = extractJsonString(payload, "url");
   Serial.printf("[OTA] version.json -> installed='%s', url='%s'\n", FW_VERSION, binUrl.c_str());

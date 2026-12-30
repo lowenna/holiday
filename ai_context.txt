@@ -740,7 +740,7 @@ static void storeCachedRoundResults(int seasonYear, int roundNum, const F1RaceRe
     return;
 
   int slot = findCachedRoundResultsIdx(seasonYear, roundNum);
-  if (slot >= 0 && items[0].pos > 1)
+  if (slot >= 0 && items[0].pos != 1)
   {
     // Continuation of a race split across Jolpica pagination boundaries: append after existing rows
     int existingCount = gF1ResultsCache[slot].count;
@@ -5979,7 +5979,7 @@ void readPreferences()
   gTargetDay    = readDatePart("day",    gTargetDay,    1,    31);
   gTargetHour   = readDatePart("hour",   gTargetHour,   0,    23);
   gTargetMinute = readDatePart("minute", gTargetMinute, 0,    59);
-  if (prefs.isKey("f1_mode")) prefs.remove("f1_mode");
+  bool legacyF1 = prefs.getBool("f1_mode", false); if (prefs.isKey("f1_mode")) prefs.remove("f1_mode");
   auto readIntOrStr = [&](const char *k, int defVal) -> int {
     if (!prefs.isKey(k)) return defVal;
     if (prefs.getType(k) == PT_STR) {
@@ -6024,7 +6024,7 @@ void readPreferences()
   if (!prefs.isKey("weather_enabled")) prefs.putBool("weather_enabled", true);
   if (!prefs.isKey("rain_as_percent")) prefs.putBool("rain_as_percent", false);
   if (!prefs.isKey("sound_enabled")) prefs.putBool("sound_enabled", true);
-  if (!prefs.isKey("formula1_mode")) prefs.putBool("formula1_mode", false);
+  if (!prefs.isKey("formula1_mode")) prefs.putBool("formula1_mode", legacyF1);
   if (!prefs.isKey("bg_file")) prefs.putString("bg_file", "builtin");
   if (!prefs.isKey("clk_col")) prefs.putString("clk_col", "#ffffff");
 
@@ -6135,7 +6135,7 @@ void writePreferences(String hour, String mins, String day, String month, String
 
   if (destChanged || tzChanged)
   {
-    if (prefs.begin("geocode", false)) { prefs.clear(); prefs.end(); }
+    if (prefs.begin("geocode", false)) { prefs.remove("dest_name"); prefs.remove("dest_latitude"); prefs.remove("dest_longitude"); prefs.end(); }
     hasCachedCoords = false; hasHomeCoords = false;
     weatherGeoFailed = false; homeGeoFailed = false; hasDestUtcOffset = false;
     weatherTempStr = ""; weatherCondStr = "";
@@ -6722,7 +6722,7 @@ void checkAndPromptFirmwareUpdate()
   http.end();
 
   String remoteVer = extractJsonString(payload, "version");
-  String binUrl = extractJsonString(payload, BOARD_OTA_KEY);
+  int uIdx = payload.indexOf("\"urls\""); String urlScope = (uIdx >= 0) ? payload.substring(uIdx) : payload; String binUrl = extractJsonString(urlScope, BOARD_OTA_KEY);
 #ifndef BOARD_WAVESHARE_43C
   if (binUrl.length() == 0) binUrl = extractJsonString(payload, "url");
   Serial.printf("[OTA] version.json -> installed='%s', url='%s'\n", FW_VERSION, binUrl.c_str());
@@ -9578,7 +9578,7 @@ static void handleBgUpload()
 static void handleScreenBmp()
 {
 #ifdef BOARD_WAVESHARE_43C
-  unsigned long _bmpStartMs = millis();
+  (void)0;
 #endif
   if (gScreenCaptureBusy || otaInProgress) { otaServer.send(503, "text/plain", "Busy"); return; }
   WiFiClient client = otaServer.client();
@@ -10152,7 +10152,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1931"
+#define FW_VERSION "2026.12.30.1933"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -10810,7 +10810,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     });
 
     document.getElementById('loadBgUrlBtn').addEventListener('click', function() {
-      const url = document.getElementById('bgUrlInput').value.trim();
+      let url = document.getElementById('bgUrlInput').value.trim(); if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
       if (!url) return;
       loadUrlIntoPreview(url, 'Custom URL 320x240 JPEG', true);
     });
@@ -12420,17 +12420,6 @@ if not "%PORT%"=="" (
 ) else (
   "%PIO%" device monitor -d "%~dp0." -e "%ENV%"
 )
-===== FILE: test.cmd =====
-@echo off
-setlocal
-powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand JABFAHIAcgBvAHIAQQBjAHQAaQBvAG4AUAByAGUAZgBlAHIAZQBuAGMAZQAgAD0AIAAnAFMAdABvAHAAJwAKAAoAJABwADEAIAA9ACAAJwBpAG4AYwBsAHUAZABlAFwAdwBhAHYAZQBzAGgAYQByAGUAXwA0ADMAYwBfAGgAYQBsAC4AaAAnAAoAJAB0ADEAIAA9ACAAWwBJAE8ALgBGAGkAbABlAF0AOgA6AFIAZQBhAGQAQQBsAGwAVABlAHgAdAAoACQAcAAxACkACgAkAG8AbABkADEAIAA9ACAAJwAgACAAdABmAHQALgBkAHIAYQB3AEoAcABnACgAagBwAGcAXwBkAGEAdABhACwAIABqAHAAZwBfAGwAZQBuACwAIAB4ACwAIAB5ACwAIAAwACwAIAAwACwAIAAwACwAIAAwACwAIABzAHgALAAgAHMAeQApADsAJwAKACQAbgBlAHcAMQAgAD0AIAAnACAAIABpAGYAIAAoAF8AdABhAHIAZwBlAHQAUwBwAHIAKQAgAF8AdABhAHIAZwBlAHQAUwBwAHIALQA+AGQAcgBhAHcASgBwAGcAKABqAHAAZwBfAGQAYQB0AGEALAAgAGoAcABnAF8AbABlAG4ALAAgAHgALAAgAHkALAAgADAALAAgADAALAAgADAALAAgADAALAAgAHMAeAAsACAAcwB5ACkAOwAgAGUAbABzAGUAIAB0AGYAdAAuAGQAcgBhAHcASgBwAGcAKABqAHAAZwBfAGQAYQB0AGEALAAgAGoAcABnAF8AbABlAG4ALAAgAHgALAAgAHkALAAgADAALAAgADAALAAgADAALAAgADAALAAgAHMAeAAsACAAcwB5ACkAOwAnAAoAaQBmACAAKAAhACQAdAAxAC4AQwBvAG4AdABhAGkAbgBzACgAJABvAGwAZAAxACkAKQAgAHsAIAB0AGgAcgBvAHcAIAAiAE0ASQBTAFMAIAAkAHAAMQAiACAAfQAKACQAdAAxACAAPQAgACQAdAAxAC4AUgBlAHAAbABhAGMAZQAoACcAdgBvAGkAZAAgAHMAZQB0AEMAYQBsAGwAYgBhAGMAawAoAFMAawBlAHQAYwBoAEMAYQBsAGwAYgBhAGMAawApACAAewB9ACcALAAgACcAbABnAGYAeAA6ADoATABHAEYAWABfAFMAcAByAGkAdABlACAAKgBfAHQAYQByAGcAZQB0AFMAcAByACAAPQAgAG4AdQBsAGwAcAB0AHIAOwAgAHYAbwBpAGQAIABzAGUAdABUAGEAcgBnAGUAdABTAHAAcgBpAHQAZQAoAGwAZwBmAHgAOgA6AEwARwBGAFgAXwBTAHAAcgBpAHQAZQAgACoAcwBwAHIAKQAgAHsAIABfAHQAYQByAGcAZQB0AFMAcAByACAAPQAgAHMAcAByADsAIAB9ACAAdgBvAGkAZAAgAHMAZQB0AEMAYQBsAGwAYgBhAGMAawAoAFMAawBlAHQAYwBoAEMAYQBsAGwAYgBhAGMAawApACAAewB9ACcAKQAuAFIAZQBwAGwAYQBjAGUAKAAkAG8AbABkADEALAAgACQAbgBlAHcAMQApAAoAWwBJAE8ALgBGAGkAbABlAF0AOgA6AFcAcgBpAHQAZQBBAGwAbABUAGUAeAB0ACgAJABwADEALAAgACQAdAAxACwAIABbAFQAZQB4AHQALgBVAFQARgA4AEUAbgBjAG8AZABpAG4AZwBdADoAOgBuAGUAdwAoACQAZgBhAGwAcwBlACkAKQAKAAoAJABwADIAIAA9ACAAJwBzAHIAYwBcAGgAbwBsAGkAZABhAHkAXwB1AGkALgBjAHAAcAAnAAoAJAB0ADIAIAA9ACAAWwBJAE8ALgBGAGkAbABlAF0AOgA6AFIAZQBhAGQAQQBsAGwAVABlAHgAdAAoACQAcAAyACkACgAkAG8AbABkADIAIAA9ACAAJwAgACAAVABKAHAAZwBEAGUAYwAuAHMAZQB0AEMAYQBsAGwAYgBhAGMAawAoAHQAZgB0AE8AdQB0AHAAdQB0AEIAZwBTAGwAaQBjAGUAKQA7ACcACgAkAG4AZQB3ADIAIAA9ACAAJwAgACAAVABKAHAAZwBEAGUAYwAuAHMAZQB0AEMAYQBsAGwAYgBhAGMAawAoAHQAZgB0AE8AdQB0AHAAdQB0AEIAZwBTAGwAaQBjAGUAKQA7AAoAIwBpAGYAZABlAGYAIABCAE8AQQBSAERfAFcAQQBWAEUAUwBIAEEAUgBFAF8ANAAzAEMACgAgACAAVABKAHAAZwBEAGUAYwAuAHMAZQB0AFQAYQByAGcAZQB0AFMAcAByAGkAdABlACgAJgBzAHAAcgApADsACgAjAGUAbgBkAGkAZgAnAAoAaQBmACAAKAAhACQAdAAyAC4AQwBvAG4AdABhAGkAbgBzACgAJABvAGwAZAAyACkAKQAgAHsAIAB0AGgAcgBvAHcAIAAiAE0ASQBTAFMAIAAkAHAAMgAiACAAfQAKACQAdAAyACAAPQAgACQAdAAyAC4AUgBlAHAAbABhAGMAZQAoACQAbwBsAGQAMgAsACAAJABuAGUAdwAyACkALgBSAGUAcABsAGEAYwBlACgAJwBnAFMAbABpAGMAZQBTAHAAcgBpAHQAZQBQAHQAcgAgAD0AIABuAHUAbABsAHAAdAByADsAJwAsACAAJwAjAGkAZgBkAGUAZgAgAEIATwBBAFIARABfAFcAQQBWAEUAUwBIAEEAUgBFAF8ANAAzAEMACgAgACAAVABKAHAAZwBEAGUAYwAuAHMAZQB0AFQAYQByAGcAZQB0AFMAcAByAGkAdABlACgAbgB1AGwAbABwAHQAcgApADsACgAjAGUAbgBkAGkAZgAKACAAIABnAFMAbABpAGMAZQBTAHAAcgBpAHQAZQBQAHQAcgAgAD0AIABuAHUAbABsAHAAdAByADsAJwApAAoAJABvAGwAZAAyAGIAIAA9ACAAJwB0AGYAdAAuAGQAcgBhAHcAUwB0AHIAaQBuAGcAKABjAGgAUwB0AHIALAAgAGMAeAAgACsAIAAoAGMAZQBsAGwAVwAgAC8AIAAyACkAIAAmACAAZAB4ACwAIABjAHkAIAAmACAAZAB5ACwAIAA3ACkAOwAnAC4AUgBlAHAAbABhAGMAZQAoACIAIACYAIABkAHgAIgAsACAAIgAgACsAIABkAHgAIgApAC4AUgBlAHAAbABhAGMAZQAoACIAIACYAIABkAHkAIgAsACAAIgAgACsAIABkAHkAIgApAAoAJABuAGUAdwAyAGIAIAA9ACAAJwBpAGYAIAAoAGMAaAAgAD0APQAgACcALgAnACkAIAB7ACAAdABmAHQALgBmAGkAbABsAEMAaQByAGMAbABlACgAYwB4ACAAKwAgACgAYwBlAGwAbABXACAALwAgADIAKQAgACsAIABkAHgALAAgAGMAeQAgACsAIABkAHkAIAAmACAAZAB5ACAAKwAgADQAMAAsACAANwAsACAAZgBnACkAOwAgAH0AIABlAGwAcwBlACAAewAgAHQAZgB0AC4AZAByAGEAdwBTAHQAcgBpAG4AZwAoAGMAaABTAHQAcgAsACAAYwB4ACAAKwAgACgAYwBlAGwAbABXACAALwAgADIAKQAgACsAIABkAHgALAAgAGMAeQAgACsAIABkAHkALAAgADcAKQA7ACAAfQAnAC4AUgBlAHAAbABhAGMAZQAoACIAIACYAIABkAHkAIgAsACAAIgAgACsAIABkAHkAIgApAAoAaQBmACAAKAAhACQAdAAyAC4AQwBvAG4AdABhAGkAbgBzACgAJABvAGwAZAAyAGIAKQApACAAewAgAHQAaAByAG8AdwAgACIAbQBpAHMAcwAgAGQAaQByAGUAYwB0ACAAcABhAHMAcwAgAGkAbgAgACQAcAAyACIAIAB9AAoAJAB0ADIAIAA9ACAAJAB0ADIALgBSAGUAcABsAGEAYwBlACgAJABvAGwAZAAyAGIALAAgACQAbgBlAHcAMgBiACkACgBbAEkATwAuAEYAaQBsAGUAXQA6ADoAVwByAGkAdABlAEEAbABsAFQAZQB4AHQAKAAkAHAAMgAsACAAJAB0ADIALAAgAFsAVABlAHgAdAAuAFUAVABGADgARQBuAGMAbwBkAGkAbgBnAF0AOgA6AG4AZQB3ACgAJABmAGEAbABzAGUAKQApAAoACgAkAHAAMwAgAD0AIAAnAHMAcgBjAFwAbQBhAGkAbgAuAGMAcABwACcACgAkAHQAMwAgAD0AIABbAEkATwAuAEYAaQBsAGUAXQA6ADoAUgBlAGEAZABBAGwAbABUAGUAeAB0ACgAJABwADMAKQAKACQAbwBsAGQAMwAgAD0AIAAnAGQAcgBhAHcAVwBhAHYAZQBzAGgAYQByAGUAVABvAHAAQQBuAGQAQgBvAHQAdABvAG0AQwBoAHIAbwBtAGUAKAApADsAJwAKACQAbgBlAHcAMwAgAD0AIAAnAGkAZgAgACgAIQBnAEYAMQBNAG8AZABlAEUAbgBhAGIAbABlAGQAKQAgAHsAIABlAHgAdABlAHIAbgAgAHYAbwBpAGQAIABkAHIAYQB3AFcAYQB2AGUAcwBoAGEAcgBlAEMAbwBjAGsAcABpAHQAVwBpAGQAZwBlAHQAcwAoAGIAbwBvAGwALAAgAGwAbwBuAGcAKQA7ACAAZAByAGEAdwBXAGEAdgBlAHMAaABhAHIAZQBDAG8AYwBrAHAAaQB0AFcAaQBkAGcAZQB0AHMAKABpAHMAQQByAHIAaQB2AGUAZAAsACAAKABsAG8AbgBnACkAZABpAGYAZgBTAGUAYwBzACkAOwAgAH0AIABkAHIAYQB3AFcAYQB2AGUAcwBoAGEAcgBlAFQAbwBwAEEAbgBkAEIAbwB0AHQAbwBtAEMAaAByAG8AbQBlACgAKQA7ACcACgBpAGYAIAAoACEAJAB0ADMALgBDAG8AbgB0AGEAaQBuAHMAKAAkAG8AbABkADMAKQApACAAewAgAHQAaAByAG8AdwAgACIATQBJAFMAUwAgACQAcAAzACIAIAB9AAoAJAB0ADMAIAA9ACAAJAB0ADMALgBSAGUAcABsAGEAYwBlACgAJABvAGwAZAAzACwAIAAkAG4AZQB3ADMAKQAKAFsASQBPAC4ARgBpAGwAZQBdADoAOgBXAHIAaQB0AGUAQQBsAGwAVABlAHgAdAAoACQAcAAzACwAIAAkAHQAMwAsACAAWwBUAGUAeAB0AC4AVQBUAEYAOABFAG4AYwBvAGQAaQBuAGcAXQA6ADoAbgBlAHcAKAAkAGYAYQBsAHMAZQApACkACgAKAFcAcgBpAHQAZQAtAEgAbwBzAHQAIAAiAE8ASwA6ACAAUABhAHQAYwBoAGUAZAAgACQAcAAxACwAIAAkAHAAMgAsACAAYQBuAGQAIAAkAHAAMwAiAAoA
-if errorlevel 1 (
-    echo [ERROR] Patch failed.
-    pause
-    exit /b 1
-)
-echo Done! Now run: upload ws com6
-pause
 ===== FILE: upload.cmd =====
 @echo off
 setlocal
@@ -13939,7 +13928,7 @@ private void RefreshVersionComparison() {
                 return;
             }
             string line = string.Format("[{0:HH:mm:ss}] {1}", DateTime.Now, msg);
-            txtLogs.AppendText(line + Environment.NewLine);
+            if (txtLogs.TextLength > 65536) txtLogs.Text = txtLogs.Text.Substring(32768); txtLogs.AppendText(line + Environment.NewLine);
         }
 
         private void SetBusy(bool busy, string status = null, int progress = -1)

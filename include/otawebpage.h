@@ -555,7 +555,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
     });
 
     document.getElementById('loadBgUrlBtn').addEventListener('click', function() {
-      const url = document.getElementById('bgUrlInput').value.trim();
+      let url = document.getElementById('bgUrlInput').value.trim(); if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
       if (!url) return;
       loadUrlIntoPreview(url, 'Custom URL 320x240 JPEG', true);
     });

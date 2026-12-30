@@ -1070,7 +1070,7 @@ private void RefreshVersionComparison() {
                 return;
             }
             string line = string.Format("[{0:HH:mm:ss}] {1}", DateTime.Now, msg);
-            txtLogs.AppendText(line + Environment.NewLine);
+            if (txtLogs.TextLength > 65536) txtLogs.Text = txtLogs.Text.Substring(32768); txtLogs.AppendText(line + Environment.NewLine);
         }
 
         private void SetBusy(bool busy, string status = null, int progress = -1)
