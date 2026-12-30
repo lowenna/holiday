@@ -535,7 +535,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           selectBgOption(selectedBgFile || 'builtin', true);
         });
     }
-    document.getElementById('fWhere').addEventListener('input', function() {
+    function updatePreviewClock(){var d=document.getElementById('fDate').value,t=document.getElementById('fTime').value,el=document.querySelector('.hud-clock');if(!d||!t||!el)return;var diff=Math.max(0,Math.floor((new Date(d+'T'+t).getTime()-Date.now())/1000));var dy=Math.floor(diff/86400),hr=Math.floor((diff%86400)/3600),mn=Math.floor((diff%3600)/60),sc=diff%60;var p=function(n){return n<10?'0'+n:n;};el.textContent=(dy>0?dy+'.':'')+p(hr)+':'+p(mn)+':'+p(sc);}setInterval(updatePreviewClock,1000);document.getElementById('fDate').addEventListener('change',updatePreviewClock);document.getElementById('fTime').addEventListener('change',updatePreviewClock);document.getElementById('fWhere').addEventListener('input', function() {
       const v = this.value.trim();
       document.getElementById('hudWhereText').textContent = v || 'Holiday';
     });

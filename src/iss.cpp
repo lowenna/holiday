@@ -792,7 +792,7 @@ static void renderIssScreen(bool focusAbroad)
   if (trailCount >= 2)
   {
     bool ascending = (trailLat[trailCount - 1] >= trailLat[trailCount - 2]);
-    VisiblePassPrediction pred = predictNextVisiblePass(obsLat, obsLon, snap.lat, snap.lon, snap.altKm, ascending, time(nullptr));
+    static VisiblePassPrediction sCachedPred; static bool sLastPredAbroad = false; static time_t sLastPredCalc = 0; if (focusAbroad != sLastPredAbroad) { sLastPredAbroad = focusAbroad; sLastPredCalc = 0; sCachedPred = VisiblePassPrediction{}; } time_t nowP = time(nullptr); if (sLastPredCalc == 0 || (nowP - sLastPredCalc > 600) || (sCachedPred.found && nowP > sCachedPred.peakEpochUtc + 600)) { sCachedPred = predictNextVisiblePass(obsLat, obsLon, snap.lat, snap.lon, snap.altKm, ascending, nowP); sLastPredCalc = nowP; } VisiblePassPrediction pred = sCachedPred;
     if (pred.found)
     {
       struct tm pTm;

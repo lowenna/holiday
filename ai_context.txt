@@ -4921,7 +4921,7 @@ static void renderIssScreen(bool focusAbroad)
   if (trailCount >= 2)
   {
     bool ascending = (trailLat[trailCount - 1] >= trailLat[trailCount - 2]);
-    VisiblePassPrediction pred = predictNextVisiblePass(obsLat, obsLon, snap.lat, snap.lon, snap.altKm, ascending, time(nullptr));
+    static VisiblePassPrediction sCachedPred; static bool sLastPredAbroad = false; static time_t sLastPredCalc = 0; if (focusAbroad != sLastPredAbroad) { sLastPredAbroad = focusAbroad; sLastPredCalc = 0; sCachedPred = VisiblePassPrediction{}; } time_t nowP = time(nullptr); if (sLastPredCalc == 0 || (nowP - sLastPredCalc > 600) || (sCachedPred.found && nowP > sCachedPred.peakEpochUtc + 600)) { sCachedPred = predictNextVisiblePass(obsLat, obsLon, snap.lat, snap.lon, snap.altKm, ascending, nowP); sLastPredCalc = nowP; } VisiblePassPrediction pred = sCachedPred;
     if (pred.found)
     {
       struct tm pTm;
@@ -9609,7 +9609,7 @@ static void handleScreenBmp()
   digitalWrite(TFT_CS, HIGH);
   digitalWrite(AZTOUCH_TOUCH_CS, HIGH);
   SPI.end();
-  SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, AZTOUCH_TOUCH_CS);
+  SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, TFT_CS);
   touch.begin();
   touch.setRotation(1);
 #endif
@@ -10152,7 +10152,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1928"
+#define FW_VERSION "2026.12.30.1931"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -10790,7 +10790,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           selectBgOption(selectedBgFile || 'builtin', true);
         });
     }
-    document.getElementById('fWhere').addEventListener('input', function() {
+    function updatePreviewClock(){var d=document.getElementById('fDate').value,t=document.getElementById('fTime').value,el=document.querySelector('.hud-clock');if(!d||!t||!el)return;var diff=Math.max(0,Math.floor((new Date(d+'T'+t).getTime()-Date.now())/1000));var dy=Math.floor(diff/86400),hr=Math.floor((diff%86400)/3600),mn=Math.floor((diff%3600)/60),sc=diff%60;var p=function(n){return n<10?'0'+n:n;};el.textContent=(dy>0?dy+'.':'')+p(hr)+':'+p(mn)+':'+p(sc);}setInterval(updatePreviewClock,1000);document.getElementById('fDate').addEventListener('change',updatePreviewClock);document.getElementById('fTime').addEventListener('change',updatePreviewClock);document.getElementById('fWhere').addEventListener('input', function() {
       const v = this.value.trim();
       document.getElementById('hudWhereText').textContent = v || 'Holiday';
     });

@@ -192,7 +192,7 @@ static void handleScreenBmp()
   digitalWrite(TFT_CS, HIGH);
   digitalWrite(AZTOUCH_TOUCH_CS, HIGH);
   SPI.end();
-  SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, AZTOUCH_TOUCH_CS);
+  SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, TFT_CS);
   touch.begin();
   touch.setRotation(1);
 #endif
