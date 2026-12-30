@@ -115,9 +115,11 @@ namespace CountdownTool
 
         private ComboBox cmbComPort;
 
-        private TextBox txtHost;
+        private ComboBox txtHost;
 
         private Button btnTargetAction;
+
+        private List<ProbedDevice> discoveredDevices = new List<ProbedDevice>();
 
 
 
@@ -538,24 +540,36 @@ private void RefreshVersionComparison() {
                 Visible = false
             };
 
-            txtHost = new TextBox
+            txtHost = new ComboBox
             {
-                Location = new Point(142, 12),
-                Size = new Size(416, 25),
+                Location = new Point(142, 11),
+                Size = new Size(416, 26),
+                DropDownStyle = ComboBoxStyle.DropDown,
                 Font = new Font("Segoe UI", 9.5f),
                 Text = ""
             };
+            txtHost.SelectedIndexChanged += (s, e) =>
+            {
+                var item = txtHost.SelectedItem as ProbedDevice;
+                if (item != null)
+                {
+                    discoveredDeviceHost = item.Host;
+                    discoveredDeviceBoard = item.Board;
+                    discoveredDeviceVersion = item.Version;
+                    UpdateVersionComparisonPill();
+                }
+            };
             txtHost.Leave += async (s, e) =>
             {
-                string h = (txtHost.Text ?? "").Trim();
+                string h = ExtractCleanHost(txtHost.Text);
                 if (!useUsb && !string.IsNullOrEmpty(h))
                 {
                     var hit = await ProbeSingleHostAsync(h, 1500);
                     if (hit != null)
                     {
-                        if (hit.Board == "waveshare-43c") { waveshareHost = hit.Host; waveshareVersion = hit.Version; }
-                        else if (hit.Board == "aztouch") { aztouchHost = hit.Host; aztouchVersion = hit.Version; }
+                        UpsertDiscoveredDevice(hit);
                         if (hit.Board != selectedBoard) SelectBoard(hit.Board);
+                        else SyncHostDropdownForBoard(selectedBoard, hit.Host);
                         discoveredDeviceHost = hit.Host;
                         discoveredDeviceBoard = hit.Board;
                         discoveredDeviceVersion = hit.Version;
@@ -1032,15 +1046,7 @@ private void RefreshVersionComparison() {
             StyleChoiceCard(cardWaveshare, board == "waveshare-43c");
             StyleChoiceCard(cardAzTouch, board == "aztouch");
 
-            if (!useUsb && txtHost != null)
-            {
-                string knownHost = (board == "waveshare-43c") ? waveshareHost : aztouchHost;
-                txtHost.Text = knownHost ?? "";
-            }
-
-            discoveredDeviceHost = (board == "waveshare-43c") ? waveshareHost : aztouchHost;
-            discoveredDeviceBoard = board;
-            discoveredDeviceVersion = (board == "waveshare-43c") ? waveshareVersion : aztouchVersion;
+            SyncHostDropdownForBoard(board, null);
 
             if (lblFirmwareFile != null)
                 lblFirmwareFile.Text = (board == "waveshare-43c") ? "firmware-waveshare-43c.bin" : "firmware-aztouch.bin";

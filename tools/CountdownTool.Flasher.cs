@@ -26,6 +26,77 @@ namespace CountdownTool
             public string Board;
             public string Version;
             public string DeviceId;
+            public string Hostname;
+            public override string ToString()
+            {
+                string meta = "";
+                if (!string.IsNullOrEmpty(Hostname) && !string.Equals(Hostname, Host, StringComparison.OrdinalIgnoreCase))
+                    meta = Hostname;
+                if (!string.IsNullOrEmpty(Version))
+                    meta = string.IsNullOrEmpty(meta) ? Version : (meta + " - " + Version);
+                return string.IsNullOrEmpty(meta) ? Host : (Host + " (" + meta + ")");
+            }
+        }
+
+        private string ExtractCleanHost(string raw)
+        {
+            string s = (raw ?? "").Trim();
+            int sp = s.IndexOf(' ');
+            if (sp > 0) s = s.Substring(0, sp).Trim();
+            return s;
+        }
+
+        private void UpsertDiscoveredDevice(ProbedDevice dev)
+        {
+            if (dev == null || string.IsNullOrEmpty(dev.Host)) return;
+            for (int i = 0; i < discoveredDevices.Count; i++)
+            {
+                bool sameId = !string.IsNullOrEmpty(dev.DeviceId) &&
+                              string.Equals(discoveredDevices[i].DeviceId, dev.DeviceId, StringComparison.OrdinalIgnoreCase);
+                bool sameHost = string.Equals(discoveredDevices[i].Host, dev.Host, StringComparison.OrdinalIgnoreCase);
+                if (sameId || sameHost)
+                {
+                    discoveredDevices[i] = dev;
+                    return;
+                }
+            }
+            discoveredDevices.Add(dev);
+        }
+
+        private void SyncHostDropdownForBoard(string board, string preferHost)
+        {
+            var matching = discoveredDevices.Where(d => d.Board == board).ToList();
+            if (txtHost != null)
+            {
+                string typed = ExtractCleanHost(txtHost.Text);
+                txtHost.Items.Clear();
+                foreach (var d in matching) txtHost.Items.Add(d);
+
+                if (matching.Count > 0)
+                {
+                    int idx = 0;
+                    if (!string.IsNullOrEmpty(preferHost))
+                    {
+                        int foundIdx = matching.FindIndex(d => string.Equals(d.Host, preferHost, StringComparison.OrdinalIgnoreCase));
+                        if (foundIdx >= 0) idx = foundIdx;
+                    }
+                    txtHost.SelectedIndex = idx;
+                    var sel = matching[idx];
+                    discoveredDeviceHost = sel.Host;
+                    discoveredDeviceBoard = sel.Board;
+                    discoveredDeviceVersion = sel.Version;
+                    UpdateVersionComparisonPill();
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(preferHost)) txtHost.Text = preferHost;
+                else if (discoveredDevices.Any(d => string.Equals(d.Host, typed, StringComparison.OrdinalIgnoreCase))) txtHost.Text = "";
+            }
+
+            discoveredDeviceHost = (board == "waveshare-43c") ? waveshareHost : aztouchHost;
+            discoveredDeviceBoard = board;
+            discoveredDeviceVersion = (board == "waveshare-43c") ? waveshareVersion : aztouchVersion;
+            UpdateVersionComparisonPill();
         }
 
         private async Task AutoScanOnStartupAsync()
@@ -36,17 +107,19 @@ namespace CountdownTool
 
             lblFlashStatus.Text = "Scanning local network for Countdown devices...";
             var found = await ProbeLanDevicesAsync();
-            AppendLog("[SCAN] Complete (" + found.Count + " device(s) found).");
+            discoveredDevices.Clear();
+            foreach (var d in found)
+            {
+                UpsertDiscoveredDevice(d);
+                if (d.Board == "waveshare-43c") { waveshareHost = d.Host; waveshareVersion = d.Version; }
+                else if (d.Board == "aztouch") { aztouchHost = d.Host; aztouchVersion = d.Version; }
+            }
             if (found.Count > 0)
             {
                 var preferred = found.FirstOrDefault(d => d.Board == selectedBoard) ?? found[0];
                 SelectBoard(preferred.Board);
                 SelectConnection(false);
-                txtHost.Text = preferred.Host;
-                discoveredDeviceHost = preferred.Host;
-                discoveredDeviceBoard = preferred.Board;
-                discoveredDeviceVersion = preferred.Version;
-                UpdateVersionComparisonPill();
+                SyncHostDropdownForBoard(preferred.Board, preferred.Host);
                 lblFlashStatus.Text = string.Format("Found {0} at {1} ({2}). Ready.",
                     preferred.Board == "waveshare-43c" ? "Waveshare 4.3C" : "AZ-Touch MOD",
                     preferred.Host,
@@ -67,12 +140,13 @@ namespace CountdownTool
         {
             lblFlashStatus.Text = "Scanning local network for Countdown devices...";
             var found = await ProbeLanDevicesAsync();
-            AppendLog("[SCAN] Complete (" + found.Count + " device(s) found).");
+            discoveredDevices.Clear();
             waveshareHost = ""; waveshareVersion = "";
             aztouchHost = ""; aztouchVersion = "";
 
             foreach (var d in found)
             {
+                UpsertDiscoveredDevice(d);
                 if (d.Board == "waveshare-43c") { waveshareHost = d.Host; waveshareVersion = d.Version; }
                 else if (d.Board == "aztouch") { aztouchHost = d.Host; aztouchVersion = d.Version; }
             }
@@ -82,11 +156,7 @@ namespace CountdownTool
                 var preferred = found.FirstOrDefault(d => d.Board == selectedBoard) ?? found[0];
                 SelectConnection(false);
                 SelectBoard(preferred.Board);
-                txtHost.Text = preferred.Host;
-                discoveredDeviceHost = preferred.Host;
-                discoveredDeviceBoard = preferred.Board;
-                discoveredDeviceVersion = preferred.Version;
-                UpdateVersionComparisonPill();
+                SyncHostDropdownForBoard(preferred.Board, preferred.Host);
 
                 if (cmbScreenHost != null)
                 {
@@ -377,14 +447,15 @@ private async Task<ProbedDevice> ProbeSingleHostAsync(string host, int timeoutMs
                         var mVer = Regex.Match(json, "\"(?:fw|fw_version|fwVersion|version)\"\\s*:\\s*\"([^\"]+)\"");
                         if (mVer.Success) ver = mVer.Groups[1].Value;
                         string devId = "";
+                        string hostName = "";
+                        var mHost = Regex.Match(json, "\"hostname\"\\s*:\\s*\"([^\"]+)\"");
+                        if (mHost.Success) hostName = mHost.Groups[1].Value;
+
                         var mMac = Regex.Match(json, "\"mac\"\\s*:\\s*\"([^\"]+)\"");
                         if (mMac.Success) devId = mMac.Groups[1].Value;
-                        else
-                        {
-                            var mHost = Regex.Match(json, "\"hostname\"\\s*:\\s*\"([^\"]+)\"");
-                            if (mHost.Success) devId = mHost.Groups[1].Value;
-                        }
-                        return new ProbedDevice { Host = host, Board = board, Version = ver, DeviceId = devId };
+                        else if (!string.IsNullOrEmpty(hostName)) devId = hostName;
+
+                        return new ProbedDevice { Host = host, Board = board, Version = ver, DeviceId = devId, Hostname = hostName };
                     }
                 }
             }
@@ -451,7 +522,7 @@ private async Task<ProbedDevice> ProbeSingleHostAsync(string host, int timeoutMs
 
         private void UpdateVersionComparisonPill()
         {
-            string curHost = (txtHost.Text ?? "").Trim();
+            string curHost = ExtractCleanHost(txtHost.Text);
             bool matchesDevice = !useUsb &&
                                  !string.IsNullOrEmpty(discoveredDeviceHost) &&
                                  string.Equals(curHost, discoveredDeviceHost, StringComparison.OrdinalIgnoreCase) &&
@@ -670,7 +741,7 @@ private async Task<ProbedDevice> ProbeSingleHostAsync(string host, int timeoutMs
                 }
                 else
                 {
-                    string host = (txtHost.Text ?? "").Trim();
+                    string host = ExtractCleanHost(txtHost.Text);
                     if (string.IsNullOrEmpty(host))
                     {
                         MessageBox.Show("Enter a Wi-Fi hostname or IP address.", "No Host", MessageBoxButtons.OK, MessageBoxIcon.Warning);
