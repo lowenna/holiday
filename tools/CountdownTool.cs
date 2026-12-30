@@ -1128,6 +1128,7 @@ private void RefreshVersionComparison() {
             if (panelFlash != null) { panelFlash.Location = new Point(0, contentTop); panelFlash.Size = new Size(740, 412); }
             if (panelBuild != null) { panelBuild.Location = new Point(0, contentTop); panelBuild.Size = new Size(740, 412); }
             if (panelSerial != null) { panelSerial.Location = new Point(0, contentTop); panelSerial.Size = new Size(740, 412); }
+            if (panelScreen != null) { panelScreen.Location = new Point(0, contentTop); panelScreen.Size = new Size(740, 412); }
 
             if (!isDeveloperMode)
             {

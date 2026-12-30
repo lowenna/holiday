@@ -41,6 +41,11 @@ namespace CountdownTool
         private string ExtractCleanHost(string raw)
         {
             string s = (raw ?? "").Trim();
+            if (s.StartsWith("["))
+            {
+                int rb = s.IndexOf(']');
+                if (rb > 0) s = s.Substring(rb + 1).Trim();
+            }
             int sp = s.IndexOf(' ');
             if (sp > 0) s = s.Substring(0, sp).Trim();
             return s;
@@ -114,6 +119,7 @@ namespace CountdownTool
                 if (d.Board == "waveshare-43c") { waveshareHost = d.Host; waveshareVersion = d.Version; }
                 else if (d.Board == "aztouch") { aztouchHost = d.Host; aztouchVersion = d.Version; }
             }
+            SyncLiveScreenDevices();
             if (found.Count > 0)
             {
                 var preferred = found.FirstOrDefault(d => d.Board == selectedBoard) ?? found[0];
@@ -151,6 +157,7 @@ namespace CountdownTool
                 else if (d.Board == "aztouch") { aztouchHost = d.Host; aztouchVersion = d.Version; }
             }
 
+            SyncLiveScreenDevices();
             if (found.Count > 0)
             {
                 var preferred = found.FirstOrDefault(d => d.Board == selectedBoard) ?? found[0];
