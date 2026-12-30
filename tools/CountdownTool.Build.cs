@@ -92,7 +92,7 @@ namespace CountdownTool
                 if (File.Exists(toolCmd))
                 {
                     int rcTool = await RunProcessLiveAsync("cmd.exe", "/c \"" + toolCmd + "\"", workspaceRoot);
-                    if (rcTool != 0) AppendLog("[WARN] countdown-tool.exe rebuild skipped (file may be open/locked).");
+                    if (rcTool != 0) { AppendLog("[ERR] countdown-tool.exe rebuild failed."); return; }
                 }
 
                 SetBusy(true, "Bundling ai_context.txt...", 75);

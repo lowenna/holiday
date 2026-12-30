@@ -32,6 +32,13 @@ namespace CountdownTool
 
         static void Main()
         {
+            try
+            {
+                string oldExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "countdown-tool.old.exe");
+                if (File.Exists(oldExe)) File.Delete(oldExe);
+            }
+            catch { }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             try

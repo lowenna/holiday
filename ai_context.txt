@@ -1,4 +1,4 @@
-# AI Context Bundle - Generated 2026-12-30 21:05:16Z
+# AI Context Bundle - Generated 2026-12-30 21:08:54Z
 
 === FILE: User_Setup.h ===
 //                            USER DEFINED SETTINGS
@@ -1039,10 +1039,10 @@ Give a description of what you think you could do with an interactive demo I can
 
 === FILE: firmware\\version.json ===
 {
-  "version": "2026.12.30.2104",
+  "version": "2026.12.30.2108",
   "versions": {
-    "aztouch": "2026.12.30.2104",
-    "waveshare-43c": "2026.12.30.2104"
+    "aztouch": "2026.12.30.2108",
+    "waveshare-43c": "2026.12.30.2108"
   },
   "url": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
   "urls": {
@@ -1321,7 +1321,7 @@ void updateF1Audio();
 
 === FILE: include\fw_version.h ===
 #pragma once
-#define FW_VERSION "2026.12.30.2104"
+#define FW_VERSION "2026.12.30.2108"
 
 
 === FILE: include\gpiopins.h ===
@@ -16538,25 +16538,39 @@ env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", after_build)
 
 
 === FILE: tools\build_tool.cmd ===
-@echo off
-setlocal
-cd /d "%~dp0.."
-set "CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-if not exist "%CSC%" set "CSC=C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"
-if not exist "%CSC%" (
-    echo [ERROR] Could not find csc.exe
-    exit /b 1
-)
-set "ICON_ARG="
-if exist "tools\countdown-tool.ico" set "ICON_ARG=/win32icon:tools\countdown-tool.ico"
-echo Compiling countdown-tool.exe...
-"%CSC%" /nologo /target:winexe /optimize+ %ICON_ARG% /out:countdown-tool.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll tools\CountdownTool*.cs
-if errorlevel 1 (
-    echo [ERROR] Build failed!
-    exit /b 1
-)
+@echo off
+setlocal
+cd /d "%~dp0.."
+set "CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if not exist "%CSC%" set "CSC=C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+if not exist "%CSC%" (
+    echo [ERROR] Could not find csc.exe
+    exit /b 1
+)
+set "ICON_ARG="
+if exist "tools\countdown-tool.ico" set "ICON_ARG=/win32icon:tools\countdown-tool.ico"
+
+if exist "countdown-tool.old.exe" del /f /q "countdown-tool.old.exe" >nul 2>&1
+if exist "countdown-tool.new.exe" del /f /q "countdown-tool.new.exe" >nul 2>&1
+
+echo Compiling countdown-tool.exe...
+"%CSC%" /nologo /target:winexe /optimize+ %ICON_ARG% /out:countdown-tool.new.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll tools\CountdownTool*.cs
+if errorlevel 1 (
+    echo [ERROR] Build failed!
+    exit /b 1
+)
+
+if exist "countdown-tool.exe" (
+    move /y "countdown-tool.exe" "countdown-tool.old.exe" >nul 2>&1
+)
+move /y "countdown-tool.new.exe" "countdown-tool.exe" >nul
+if errorlevel 1 (
+    echo [ERROR] Could not replace countdown-tool.exe!
+    exit /b 1
+)
+if exist "countdown-tool.old.exe" del /f /q "countdown-tool.old.exe" >nul 2>&1
+
 echo [OK] Built countdown-tool.exe successfully!
-
 
 === FILE: tools\CountdownTool.Build.cs ===
 using System;
@@ -16653,7 +16667,7 @@ namespace CountdownTool
                 if (File.Exists(toolCmd))
                 {
                     int rcTool = await RunProcessLiveAsync("cmd.exe", "/c \"" + toolCmd + "\"", workspaceRoot);
-                    if (rcTool != 0) AppendLog("[WARN] countdown-tool.exe rebuild skipped (file may be open/locked).");
+                    if (rcTool != 0) { AppendLog("[ERR] countdown-tool.exe rebuild failed."); return; }
                 }
 
                 SetBusy(true, "Bundling ai_context.txt...", 75);
@@ -16819,6 +16833,13 @@ namespace CountdownTool
 
         static void Main()
         {
+            try
+            {
+                string oldExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "countdown-tool.old.exe");
+                if (File.Exists(oldExe)) File.Delete(oldExe);
+            }
+            catch { }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             try
