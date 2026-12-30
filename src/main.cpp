@@ -667,7 +667,7 @@ void loop()
       }
     }
 
-    int totalSecs = (int)diffSecs;
+    int totalSecs = (int)ceil(diffSecs);
     int dDays = totalSecs / 86400, dHrs = (totalSecs % 86400) / 3600, dMins = (totalSecs % 3600) / 60, rSecs = totalSecs % 60;
     bool blockBgRedraw = false;
 #ifdef BOARD_WAVESHARE_43C

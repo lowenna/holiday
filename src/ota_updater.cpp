@@ -286,8 +286,8 @@ static void performCloudOTA(const String &binUrl)
   }
 
   const size_t bufCap = 512;
-  uint8_t *buf = (uint8_t *)malloc(bufCap);
-  if (!buf)
+  std::vector<uint8_t> buf(bufCap);
+  if (buf.empty())
   {
     Update.abort();
     http.end();
@@ -307,7 +307,7 @@ static void performCloudOTA(const String &binUrl)
   unsigned long lastRxMs = millis();
   while (totalLen <= 0 || written < (size_t)totalLen)
   {
-    int r = stream->read(buf, bufCap);
+    int r = stream->read(buf.data(), bufCap);
     if (r > 0)
     {
       lastRxMs = millis();
@@ -318,7 +318,7 @@ static void performCloudOTA(const String &binUrl)
       {
         size_t cp = sizeof(hdrBuf) - hdrGot;
         if ((size_t)r < cp) cp = (size_t)r;
-        memcpy(hdrBuf + hdrGot, buf, cp);
+        memcpy(hdrBuf + hdrGot, buf.data(), cp);
         hdrGot += cp;
         if (hdrGot == sizeof(hdrBuf) && !isValidChipFirmwareHeader(hdrBuf, sizeof(hdrBuf)))
         {
@@ -330,7 +330,7 @@ static void performCloudOTA(const String &binUrl)
           return;
         }
       }
-      if (Update.write(buf, (size_t)r) != (size_t)r)
+      if (Update.write(buf.data(), (size_t)r) != (size_t)r)
       {
         Update.abort();
         http.end();
@@ -357,7 +357,6 @@ static void performCloudOTA(const String &binUrl)
     }
   }
 
-  free(buf);
   http.end();
 
   if (((totalLen > 0) ? (written == (size_t)totalLen) : (written > 100000)) && Update.end(true))
