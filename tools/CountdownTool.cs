@@ -297,7 +297,7 @@ private void RefreshVersionComparison() {
             }
             catch { }
 
-            workspaceRoot = FindWorkspaceRoot();
+            workspaceRoot = FindWorkspaceRoot(); isDeveloperMode = !string.IsNullOrEmpty(workspaceRoot) && File.Exists(Path.Combine(workspaceRoot, "platformio.ini"));
             this.ClientSize = new Size(740, 560);
             ApplyModeState();
             
@@ -384,7 +384,7 @@ private void RefreshVersionComparison() {
 
             lblSubtitle = new Label
             {
-                Text = "Install or update firmware on your display",
+                Text = "Install or update firmware on your display. This entire app was vibe coded by John & Google, so may (does) have bugs",
                 Font = new Font("Segoe UI", 9f),
                 ForeColor = ColMuted,
                 Location = new Point(24, 42),
@@ -1240,6 +1240,7 @@ private void RefreshVersionComparison() {
         }
 }
 }
+
 
 
 

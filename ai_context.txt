@@ -1,4 +1,4 @@
-# AI Context Bundle - Generated 2026-12-30 16:24:09Z
+# AI Context Bundle - Generated 2026-12-30 16:46:17Z
 
 === FILE: User_Setup.h ===
 //                            USER DEFINED SETTINGS
@@ -644,7 +644,7 @@ if __name__ == "__main__":
 
 === FILE: firmware\\version.json ===
 {
-  "version": "2026.12.30.1623",
+  "version": "2026.12.30.1645",
   "url": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
   "urls": {
     "aztouch": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
@@ -921,7 +921,7 @@ void updateF1Audio();
 
 === FILE: include\fw_version.h ===
 #pragma once
-#define FW_VERSION "2026.12.30.1623"
+#define FW_VERSION "2026.12.30.1645"
 
 
 === FILE: include\gpiopins.h ===
@@ -16002,6 +16002,7 @@ namespace CountdownTool
                 if (rc2 != 0) { AppendLog("[ERR] Waveshare build failed."); return; }
 
                 SetBusy(true, "Bundling ai_context.txt...", 75);
+                try { string fwDir = Path.Combine(workspaceRoot, "firmware"); Directory.CreateDirectory(fwDir); string wsDir = Path.Combine(workspaceRoot, ".pio", "build", "waveshare-43c-usb"); string azDir = Path.Combine(workspaceRoot, ".pio", "build", "az-delivery-devkit-v4-com3"); if (File.Exists(Path.Combine(wsDir, "bootloader.bin"))) File.Copy(Path.Combine(wsDir, "bootloader.bin"), Path.Combine(fwDir, "waveshare-43c-bootloader.bin"), true); if (File.Exists(Path.Combine(wsDir, "partitions.bin"))) File.Copy(Path.Combine(wsDir, "partitions.bin"), Path.Combine(fwDir, "waveshare-43c-partitions.bin"), true); if (File.Exists(Path.Combine(azDir, "bootloader.bin"))) File.Copy(Path.Combine(azDir, "bootloader.bin"), Path.Combine(fwDir, "aztouch-bootloader.bin"), true); if (File.Exists(Path.Combine(azDir, "partitions.bin"))) File.Copy(Path.Combine(azDir, "partitions.bin"), Path.Combine(fwDir, "aztouch-partitions.bin"), true); string ba0 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "packages", "framework-arduinoespressif32", "tools", "partitions", "boot_app0.bin"); if (File.Exists(ba0)) File.Copy(ba0, Path.Combine(fwDir, "boot_app0.bin"), true); } catch { }
                 GenerateAiContextBundle(workspaceRoot);
                 NormalizeReadmeLineEndings(workspaceRoot);
 
@@ -16122,6 +16123,7 @@ namespace CountdownTool
         }
     }
 }
+
 
 
 
@@ -16427,7 +16429,7 @@ private void RefreshVersionComparison() {
             }
             catch { }
 
-            workspaceRoot = FindWorkspaceRoot();
+            workspaceRoot = FindWorkspaceRoot(); isDeveloperMode = !string.IsNullOrEmpty(workspaceRoot) && File.Exists(Path.Combine(workspaceRoot, "platformio.ini"));
             this.ClientSize = new Size(740, 560);
             ApplyModeState();
             
@@ -16514,7 +16516,7 @@ private void RefreshVersionComparison() {
 
             lblSubtitle = new Label
             {
-                Text = "Install or update firmware on your display",
+                Text = "Install or update firmware on your display. This entire app was vibe coded by John & Google, so may (does) have bugs",
                 Font = new Font("Segoe UI", 9f),
                 ForeColor = ColMuted,
                 Location = new Point(24, 42),
@@ -17401,6 +17403,7 @@ private void RefreshVersionComparison() {
 
 
 
+
 === FILE: tools\CountdownTool.Flasher.cs ===
 using System;
 using System.Collections.Generic;
@@ -17494,7 +17497,7 @@ namespace CountdownTool
             }
             else
             {
-                lblFlashStatus.Text = "No Countdown Wi-Fi devices found on local network.";
+                lblFlashStatus.Text = "No Wi-Fi device found. For a brand-new display, join its Countdown-Setup Wi-Fi first.";
                 UpdateVersionComparisonPill();
             }
         }
@@ -17886,8 +17889,8 @@ namespace CountdownTool
                 req.ContentLength = totalLen;
                 req.AllowWriteStreamBuffering = false;
                 req.SendChunked = false;
-                req.Timeout = 120000;
-                req.ReadWriteTimeout = 120000;
+                req.Timeout = 60000; req.ReadWriteTimeout = 60000;
+                req.ReadWriteTimeout = 60000;
                 req.ServicePoint.UseNagleAlgorithm = false;
 
                 using (var reqStream = req.GetRequestStream())
@@ -17915,12 +17918,7 @@ namespace CountdownTool
                     reqStream.Write(footerBytes, 0, footerBytes.Length);
                 }
 
-                using (var resp = (HttpWebResponse)req.GetResponse())
-                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                {
-                    string body = sr.ReadToEnd();
-                    AppendLog("[OTA] Response " + (int)resp.StatusCode + ": " + body);
-                }
+                req.Timeout = 6000; try { using (var resp = (HttpWebResponse)req.GetResponse()) using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) { string body = sr.ReadToEnd(); AppendLog("[OTA] Response " + (int)resp.StatusCode + ": " + body); } } catch (WebException wex) { if (wex.Status == WebExceptionStatus.Timeout || wex.Status == WebExceptionStatus.ConnectionClosed || wex.Status == WebExceptionStatus.KeepAliveFailure) AppendLog("[OTA] Firmware uploaded (100%); device rebooting..."); else throw; }
             });
 
             progressBar.Value = 100;
@@ -17929,7 +17927,7 @@ namespace CountdownTool
             var refreshed = await ProbeSingleHostAsync(host, 2000);
             if (refreshed != null)
             {
-                discoveredDeviceVersion = refreshed.Version;
+                discoveredDeviceVersion = refreshed.Version; if (refreshed.Board == "waveshare-43c") waveshareVersion = refreshed.Version; else if (refreshed.Board == "aztouch") aztouchVersion = refreshed.Version;
                 UpdateVersionComparisonPill();
             }
         }
@@ -18006,7 +18004,7 @@ namespace CountdownTool
                 lblFlashStatus.Text = "Flashing via USB on " + portName + "...";
                 AppendLog("[USB] " + pythonExe + " " + args);
 
-                int exitCode = await RunExternalProcessAsync(pythonExe, args, workspaceRoot, line =>
+                bool isExe = esptool.EndsWith(".exe", StringComparison.OrdinalIgnoreCase); string runner = isExe ? esptool : pythonExe; if (isExe && args.StartsWith("\"" + esptool + "\"")) args = args.Substring(esptool.Length + 2).TrimStart(); int exitCode = await RunExternalProcessAsync(runner, args, workspaceRoot, line =>
                 {
                     AppendLog(line);
                     var m = Regex.Match(line, @"\((\d+)\s*%\)");
@@ -18041,7 +18039,7 @@ namespace CountdownTool
 
         private string FindEsptoolPath()
         {
-            string toolPy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "packages", "tool-esptoolpy", "esptool.py");
+            string exeDir = AppDomain.CurrentDomain.BaseDirectory; string[] exes = new string[] { Path.Combine(exeDir, "esptool.exe"), Path.Combine(exeDir, "tools", "esptool.exe") }; foreach (string ex in exes) { if (File.Exists(ex)) return ex; } string toolPy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "packages", "tool-esptoolpy", "esptool.py");
             if (File.Exists(toolPy)) return toolPy;
             return "";
         }
@@ -18092,6 +18090,11 @@ namespace CountdownTool
         }
     }
 }
+
+
+
+
+
 
 
 

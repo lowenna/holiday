@@ -90,7 +90,7 @@ namespace CountdownTool
             }
             else
             {
-                lblFlashStatus.Text = "No Countdown Wi-Fi devices found on local network.";
+                lblFlashStatus.Text = "No Wi-Fi device found. For a brand-new display, join its Countdown-Setup Wi-Fi first.";
                 UpdateVersionComparisonPill();
             }
         }
@@ -482,8 +482,8 @@ namespace CountdownTool
                 req.ContentLength = totalLen;
                 req.AllowWriteStreamBuffering = false;
                 req.SendChunked = false;
-                req.Timeout = 120000;
-                req.ReadWriteTimeout = 120000;
+                req.Timeout = 60000; req.ReadWriteTimeout = 60000;
+                req.ReadWriteTimeout = 60000;
                 req.ServicePoint.UseNagleAlgorithm = false;
 
                 using (var reqStream = req.GetRequestStream())
@@ -511,12 +511,7 @@ namespace CountdownTool
                     reqStream.Write(footerBytes, 0, footerBytes.Length);
                 }
 
-                using (var resp = (HttpWebResponse)req.GetResponse())
-                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                {
-                    string body = sr.ReadToEnd();
-                    AppendLog("[OTA] Response " + (int)resp.StatusCode + ": " + body);
-                }
+                req.Timeout = 6000; try { using (var resp = (HttpWebResponse)req.GetResponse()) using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) { string body = sr.ReadToEnd(); AppendLog("[OTA] Response " + (int)resp.StatusCode + ": " + body); } } catch (WebException wex) { if (wex.Status == WebExceptionStatus.Timeout || wex.Status == WebExceptionStatus.ConnectionClosed || wex.Status == WebExceptionStatus.KeepAliveFailure) AppendLog("[OTA] Firmware uploaded (100%); device rebooting..."); else throw; }
             });
 
             progressBar.Value = 100;
@@ -525,7 +520,7 @@ namespace CountdownTool
             var refreshed = await ProbeSingleHostAsync(host, 2000);
             if (refreshed != null)
             {
-                discoveredDeviceVersion = refreshed.Version;
+                discoveredDeviceVersion = refreshed.Version; if (refreshed.Board == "waveshare-43c") waveshareVersion = refreshed.Version; else if (refreshed.Board == "aztouch") aztouchVersion = refreshed.Version;
                 UpdateVersionComparisonPill();
             }
         }
@@ -602,7 +597,7 @@ namespace CountdownTool
                 lblFlashStatus.Text = "Flashing via USB on " + portName + "...";
                 AppendLog("[USB] " + pythonExe + " " + args);
 
-                int exitCode = await RunExternalProcessAsync(pythonExe, args, workspaceRoot, line =>
+                bool isExe = esptool.EndsWith(".exe", StringComparison.OrdinalIgnoreCase); string runner = isExe ? esptool : pythonExe; if (isExe && args.StartsWith("\"" + esptool + "\"")) args = args.Substring(esptool.Length + 2).TrimStart(); int exitCode = await RunExternalProcessAsync(runner, args, workspaceRoot, line =>
                 {
                     AppendLog(line);
                     var m = Regex.Match(line, @"\((\d+)\s*%\)");
@@ -637,7 +632,7 @@ namespace CountdownTool
 
         private string FindEsptoolPath()
         {
-            string toolPy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "packages", "tool-esptoolpy", "esptool.py");
+            string exeDir = AppDomain.CurrentDomain.BaseDirectory; string[] exes = new string[] { Path.Combine(exeDir, "esptool.exe"), Path.Combine(exeDir, "tools", "esptool.exe") }; foreach (string ex in exes) { if (File.Exists(ex)) return ex; } string toolPy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "packages", "tool-esptoolpy", "esptool.py");
             if (File.Exists(toolPy)) return toolPy;
             return "";
         }
@@ -688,6 +683,11 @@ namespace CountdownTool
         }
     }
 }
+
+
+
+
+
 
 
 

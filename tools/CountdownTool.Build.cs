@@ -88,6 +88,7 @@ namespace CountdownTool
                 if (rc2 != 0) { AppendLog("[ERR] Waveshare build failed."); return; }
 
                 SetBusy(true, "Bundling ai_context.txt...", 75);
+                try { string fwDir = Path.Combine(workspaceRoot, "firmware"); Directory.CreateDirectory(fwDir); string wsDir = Path.Combine(workspaceRoot, ".pio", "build", "waveshare-43c-usb"); string azDir = Path.Combine(workspaceRoot, ".pio", "build", "az-delivery-devkit-v4-com3"); if (File.Exists(Path.Combine(wsDir, "bootloader.bin"))) File.Copy(Path.Combine(wsDir, "bootloader.bin"), Path.Combine(fwDir, "waveshare-43c-bootloader.bin"), true); if (File.Exists(Path.Combine(wsDir, "partitions.bin"))) File.Copy(Path.Combine(wsDir, "partitions.bin"), Path.Combine(fwDir, "waveshare-43c-partitions.bin"), true); if (File.Exists(Path.Combine(azDir, "bootloader.bin"))) File.Copy(Path.Combine(azDir, "bootloader.bin"), Path.Combine(fwDir, "aztouch-bootloader.bin"), true); if (File.Exists(Path.Combine(azDir, "partitions.bin"))) File.Copy(Path.Combine(azDir, "partitions.bin"), Path.Combine(fwDir, "aztouch-partitions.bin"), true); string ba0 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "packages", "framework-arduinoespressif32", "tools", "partitions", "boot_app0.bin"); if (File.Exists(ba0)) File.Copy(ba0, Path.Combine(fwDir, "boot_app0.bin"), true); } catch { }
                 GenerateAiContextBundle(workspaceRoot);
                 NormalizeReadmeLineEndings(workspaceRoot);
 
@@ -208,6 +209,7 @@ namespace CountdownTool
         }
     }
 }
+
 
 
 
