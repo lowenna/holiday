@@ -404,7 +404,7 @@ static void updateBackgroundFetches(bool isArrived, bool &lastF1ModeState, unsig
 
     bool calReady = hasF1CalendarLoaded();
     unsigned long f1Interval = calReady ? WEATHER_INTERVAL_MS : 10000UL;
-    if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= f1Interval))))
+    if (WiFi.status() == WL_CONNECTED && (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= f1Interval)))))
     {
       lastF1FetchMs = millis();
       if (!calReady) { topTimeSprite.deleteSprite(); countdownFgSprite.deleteSprite(); }

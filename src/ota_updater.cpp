@@ -206,9 +206,8 @@ void handleOTAUpload()
   }
   else if (upload.status == UPLOAD_FILE_ABORTED)
   {
-    Update.end();
+    Update.abort();
     otaInProgress = false;
-    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     Serial.println("OTA Update Aborted");

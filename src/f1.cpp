@@ -664,8 +664,10 @@ static void requestF1RaceResults(int seasonYear, int roundNum)
   if (alreadyCached)
     return;
 
+  taskENTER_CRITICAL(&gF1Mux);
   gReqResultsSeason = seasonYear;
   gReqResultsRound = roundNum;
+  taskEXIT_CRITICAL(&gF1Mux);
 
   if (!f1FetchInProgress && WiFi.status() == WL_CONNECTED)
   {
@@ -1433,12 +1435,15 @@ static void f1FetchTask(void *pvParameters)
       }
 
       // 4. On-demand single-race results fetch if user views a completed race in the active season
-      int reqS = gReqResultsSeason;
-      int reqR = gReqResultsRound;
+      int reqS = 0, reqR = 0;
+      taskENTER_CRITICAL(&gF1Mux);
+      reqS = gReqResultsSeason;
+      reqR = gReqResultsRound;
+      gReqResultsSeason = 0;
+      gReqResultsRound = 0;
+      taskEXIT_CRITICAL(&gF1Mux);
       if (reqS > 0 && reqR > 0)
       {
-        gReqResultsSeason = 0;
-        gReqResultsRound = 0;
 
         bool alreadyCached = false;
         taskENTER_CRITICAL(&gF1Mux);
@@ -1470,8 +1475,8 @@ static void f1FetchTask(void *pvParameters)
     delay(900UL - elapsed);
   }
 
-  f1ReadyToDraw = true;
   f1FetchInProgress = false;
+  f1ReadyToDraw = true;
   vTaskDelete(nullptr);
 }
 void startBackgroundF1Fetch(bool fullHub)

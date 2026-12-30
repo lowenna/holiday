@@ -175,7 +175,9 @@ namespace CountdownTool
                 foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    string desc = (ni.Name + " " + ni.Description).ToLowerInvariant();
+                    if (desc.Contains("wsl") || desc.Contains("hyper-v") || desc.Contains("vethernet") || desc.Contains("docker") || desc.Contains("vmware") || desc.Contains("virtualbox")) continue;
                     var props = ni.GetIPProperties();
                     foreach (var ua in props.UnicastAddresses)
                     {
@@ -678,13 +680,22 @@ namespace CountdownTool
                 {
                     try
                     {
+                        if (serialPort == null || !serialPort.IsOpen) return;
                         string data = serialPort.ReadExisting();
                         if (!string.IsNullOrEmpty(data))
                         {
                             BeginInvoke((Action)(() => txtSerial.AppendText(data)));
                         }
                     }
-                    catch { }
+                    catch
+                    {
+                        BeginInvoke((Action)(() =>
+                        {
+                            try { if (serialPort != null) serialPort.Close(); } catch { }
+                            serialPort = null;
+                            if (btnSerialConnect != null) btnSerialConnect.Text = "Connect (115200)";
+                        }));
+                    }
                 };
                 serialPort.Open();
                 btnSerialConnect.Text = "Disconnect";

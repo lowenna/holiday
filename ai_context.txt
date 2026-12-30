@@ -1299,8 +1299,10 @@ static void requestF1RaceResults(int seasonYear, int roundNum)
   if (alreadyCached)
     return;
 
+  taskENTER_CRITICAL(&gF1Mux);
   gReqResultsSeason = seasonYear;
   gReqResultsRound = roundNum;
+  taskEXIT_CRITICAL(&gF1Mux);
 
   if (!f1FetchInProgress && WiFi.status() == WL_CONNECTED)
   {
@@ -2068,12 +2070,15 @@ static void f1FetchTask(void *pvParameters)
       }
 
       // 4. On-demand single-race results fetch if user views a completed race in the active season
-      int reqS = gReqResultsSeason;
-      int reqR = gReqResultsRound;
+      int reqS = 0, reqR = 0;
+      taskENTER_CRITICAL(&gF1Mux);
+      reqS = gReqResultsSeason;
+      reqR = gReqResultsRound;
+      gReqResultsSeason = 0;
+      gReqResultsRound = 0;
+      taskEXIT_CRITICAL(&gF1Mux);
       if (reqS > 0 && reqR > 0)
       {
-        gReqResultsSeason = 0;
-        gReqResultsRound = 0;
 
         bool alreadyCached = false;
         taskENTER_CRITICAL(&gF1Mux);
@@ -2105,8 +2110,8 @@ static void f1FetchTask(void *pvParameters)
     delay(900UL - elapsed);
   }
 
-  f1ReadyToDraw = true;
   f1FetchInProgress = false;
+  f1ReadyToDraw = true;
   vTaskDelete(nullptr);
 }
 void startBackgroundF1Fetch(bool fullHub)
@@ -3700,6 +3705,9 @@ static bool tftOutputBgSlice(int16_t x, int16_t y, uint16_t w, uint16_t h, uint1
 
 void drawStaticBackgroundImage()
 {
+#ifdef BOARD_WAVESHARE_43C
+  TJpgDec.setTargetSprite(nullptr);
+#endif
   TJpgDec.setCallback(tftOutputMainBg);
   if (gHasValidFlashBg && LittleFS.exists("/bg.jpg")) TJpgDec.drawFsJpg(0, 0, "/bg.jpg", LittleFS);
   else TJpgDec.drawJpg(0, 0, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
@@ -3710,14 +3718,22 @@ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t slic
 #ifdef BOARD_WAVESHARE_43C
   static lgfx::LGFX_Sprite *sBgSpr = nullptr;
   static bool sFl = false, sOk = false;
+  static size_t sLastBgSz = 0;
+  static time_t sLastBgTime = 0;
   bool wf = (gHasValidFlashBg && LittleFS.exists("/bg.jpg"));
+  size_t curBgSz = 0;
+  time_t curBgTime = 0;
+  if (wf) {
+    File bf = LittleFS.open("/bg.jpg", "r");
+    if (bf) { curBgSz = bf.size(); curBgTime = bf.getLastWrite(); bf.close(); }
+  }
   if (!sBgSpr) { sBgSpr = new lgfx::LGFX_Sprite(&tft); sBgSpr->setPsram(true); sBgSpr->setColorDepth(16); sBgSpr->createSprite(SCREEN_W, SCREEN_H); }
   if (sBgSpr && sBgSpr->width() == SCREEN_W && sBgSpr->height() == SCREEN_H) {
-    if (!sOk || sFl != wf) {
+    if (!sOk || sFl != wf || (wf && (curBgSz != sLastBgSz || curBgTime != sLastBgTime))) {
       sBgSpr->fillSprite(TFT_BLACK);
       if (wf) { TJpgDec.setTargetSprite(sBgSpr); TJpgDec.drawFsJpg(0, 0, "/bg.jpg", LittleFS); TJpgDec.setTargetSprite(nullptr); }
       else { TJpgDec.setTargetSprite(sBgSpr); TJpgDec.drawJpg(0, 0, maldives__esp32__jpg, sizeof(maldives__esp32__jpg)); TJpgDec.setTargetSprite(nullptr); }
-      sFl = wf; sOk = true;
+      sFl = wf; sLastBgSz = curBgSz; sLastBgTime = curBgTime; sOk = true;
     }
     spr.fillSprite(TFT_BLACK);
     sBgSpr->pushSprite(&spr, 0, -screenY);
@@ -5558,7 +5574,7 @@ static void updateBackgroundFetches(bool isArrived, bool &lastF1ModeState, unsig
 
     bool calReady = hasF1CalendarLoaded();
     unsigned long f1Interval = calReady ? WEATHER_INTERVAL_MS : 10000UL;
-    if (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= f1Interval))))
+    if (WiFi.status() == WL_CONNECTED && (!lastF1ModeState || (!f1FetchInProgress && (lastF1FetchMs == 0 || (millis() - lastF1FetchMs >= f1Interval)))))
     {
       lastF1FetchMs = millis();
       if (!calReady) { topTimeSprite.deleteSprite(); countdownFgSprite.deleteSprite(); }
@@ -6506,9 +6522,8 @@ void handleOTAUpload()
   }
   else if (upload.status == UPLOAD_FILE_ABORTED)
   {
-    Update.end();
+    Update.abort();
     otaInProgress = false;
-    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
     Serial.println("OTA Update Aborted");
@@ -8315,20 +8330,35 @@ void drawMiniWeatherIcon(TFT_eSprite &spr, int cx, int cy, int code, bool isDay)
     }
 }
 
+portMUX_TYPE gWeatherMux = portMUX_INITIALIZER_UNLOCKED;
+
 void drawHourlyForecastBar()
 {
     if (!gWeatherEnabled)
         return;
 
-    bool isDaily = (forecastViewMode == 3 || forecastViewMode == 4) && (dailyForecastCount > 0);
-    if (!isDaily && hourlyForecastCount == 0)
-        return;
-
+    int hrCntSnap = 0, dyCntSnap = 0;
+    std::array<ForecastSlot, 8> visibleSlots;
+    bool isDaily = false;
     int startIndex = 0;
-    if (forecastViewMode == 1 || forecastViewMode == 4)
-        startIndex = 8;
-    else if (forecastViewMode == 2)
-        startIndex = 16;
+
+    taskENTER_CRITICAL(&gWeatherMux);
+    hrCntSnap = hourlyForecastCount;
+    dyCntSnap = dailyForecastCount;
+    isDaily = (forecastViewMode == 3 || forecastViewMode == 4) && (dyCntSnap > 0);
+    if (forecastViewMode == 1 || forecastViewMode == 4) startIndex = 8;
+    else if (forecastViewMode == 2) startIndex = 16;
+    for (int i = 0; i < 8; i++)
+    {
+        int idx = startIndex + i;
+        if (isDaily && idx < 16) visibleSlots[i] = dailyForecast.at(idx);
+        else if (!isDaily && idx < 24) visibleSlots[i] = hourlyForecast.at(idx);
+        else visibleSlots[i].valid = false;
+    }
+    taskEXIT_CRITICAL(&gWeatherMux);
+
+    if (!isDaily && hrCntSnap == 0)
+        return;
 
     const uint8_t cardBgAlpha = 145;
     const uint8_t detailAlpha = 225;
@@ -8362,8 +8392,8 @@ void drawHourlyForecastBar()
     else if (forecastViewMode == 3) { borderCol = TFT_GOLD; labelCol = TFT_YELLOW; activeDotCol = TFT_GOLD; }
     else if (forecastViewMode == 4) { borderCol = TFT_DARKGREEN; labelCol = TFT_GREEN; activeDotCol = TFT_GREEN; }
 
-    int hourlyPages = (hourlyForecastCount > 16) ? 3 : ((hourlyForecastCount > 8) ? 2 : ((hourlyForecastCount > 0) ? 1 : 0));
-    int dailyPages = (dailyForecastCount > 8) ? 2 : ((dailyForecastCount > 0) ? 1 : 0);
+    int hourlyPages = (hrCntSnap > 16) ? 3 : ((hrCntSnap > 8) ? 2 : ((hrCntSnap > 0) ? 1 : 0));
+    int dailyPages = (dyCntSnap > 8) ? 2 : ((dyCntSnap > 0) ? 1 : 0);
     int totalPages = hourlyPages + dailyPages;
 
     for (int16_t yOff = 0; yOff < HOURLY_H; yOff += bandH)
@@ -8373,11 +8403,7 @@ void drawHourlyForecastBar()
 
         for (int i = 0; i < 8; i++)
         {
-            int idx = startIndex + i;
-            if (isDaily && idx >= 16) continue;
-            if (!isDaily && idx >= 24) continue;
-
-            const ForecastSlot &slot = isDaily ? dailyForecast.at(idx) : hourlyForecast.at(idx);
+            const ForecastSlot &slot = visibleSlots.at(i);
             if (!slot.valid) continue;
 
             cardMask.fillSprite(TFT_BLACK);
@@ -8815,7 +8841,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
         }
         else
         {
-            closeWeatherDetailPopup(false);
+            closeWeatherDetailPopup(getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
         }
         return true;
     }
@@ -8924,7 +8950,6 @@ int geocodePlaceName(WiFiClient &client, const char *placeName, float &outLat, f
     return result;
 }
 
-portMUX_TYPE gWeatherMux = portMUX_INITIALIZER_UNLOCKED;
 volatile bool weatherFetchInProgress = false;
 volatile bool weatherReadyToDraw = false;
 
@@ -10127,7 +10152,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1912"
+#define FW_VERSION "2026.12.30.1915"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -14256,7 +14281,9 @@ namespace CountdownTool
                 foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    string desc = (ni.Name + " " + ni.Description).ToLowerInvariant();
+                    if (desc.Contains("wsl") || desc.Contains("hyper-v") || desc.Contains("vethernet") || desc.Contains("docker") || desc.Contains("vmware") || desc.Contains("virtualbox")) continue;
                     var props = ni.GetIPProperties();
                     foreach (var ua in props.UnicastAddresses)
                     {
@@ -14759,13 +14786,22 @@ namespace CountdownTool
                 {
                     try
                     {
+                        if (serialPort == null || !serialPort.IsOpen) return;
                         string data = serialPort.ReadExisting();
                         if (!string.IsNullOrEmpty(data))
                         {
                             BeginInvoke((Action)(() => txtSerial.AppendText(data)));
                         }
                     }
-                    catch { }
+                    catch
+                    {
+                        BeginInvoke((Action)(() =>
+                        {
+                            try { if (serialPort != null) serialPort.Close(); } catch { }
+                            serialPort = null;
+                            if (btnSerialConnect != null) btnSerialConnect.Text = "Connect (115200)";
+                        }));
+                    }
                 };
                 serialPort.Open();
                 btnSerialConnect.Text = "Disconnect";

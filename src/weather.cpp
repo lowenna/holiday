@@ -327,20 +327,35 @@ void drawMiniWeatherIcon(TFT_eSprite &spr, int cx, int cy, int code, bool isDay)
     }
 }
 
+portMUX_TYPE gWeatherMux = portMUX_INITIALIZER_UNLOCKED;
+
 void drawHourlyForecastBar()
 {
     if (!gWeatherEnabled)
         return;
 
-    bool isDaily = (forecastViewMode == 3 || forecastViewMode == 4) && (dailyForecastCount > 0);
-    if (!isDaily && hourlyForecastCount == 0)
-        return;
-
+    int hrCntSnap = 0, dyCntSnap = 0;
+    std::array<ForecastSlot, 8> visibleSlots;
+    bool isDaily = false;
     int startIndex = 0;
-    if (forecastViewMode == 1 || forecastViewMode == 4)
-        startIndex = 8;
-    else if (forecastViewMode == 2)
-        startIndex = 16;
+
+    taskENTER_CRITICAL(&gWeatherMux);
+    hrCntSnap = hourlyForecastCount;
+    dyCntSnap = dailyForecastCount;
+    isDaily = (forecastViewMode == 3 || forecastViewMode == 4) && (dyCntSnap > 0);
+    if (forecastViewMode == 1 || forecastViewMode == 4) startIndex = 8;
+    else if (forecastViewMode == 2) startIndex = 16;
+    for (int i = 0; i < 8; i++)
+    {
+        int idx = startIndex + i;
+        if (isDaily && idx < 16) visibleSlots[i] = dailyForecast.at(idx);
+        else if (!isDaily && idx < 24) visibleSlots[i] = hourlyForecast.at(idx);
+        else visibleSlots[i].valid = false;
+    }
+    taskEXIT_CRITICAL(&gWeatherMux);
+
+    if (!isDaily && hrCntSnap == 0)
+        return;
 
     const uint8_t cardBgAlpha = 145;
     const uint8_t detailAlpha = 225;
@@ -374,8 +389,8 @@ void drawHourlyForecastBar()
     else if (forecastViewMode == 3) { borderCol = TFT_GOLD; labelCol = TFT_YELLOW; activeDotCol = TFT_GOLD; }
     else if (forecastViewMode == 4) { borderCol = TFT_DARKGREEN; labelCol = TFT_GREEN; activeDotCol = TFT_GREEN; }
 
-    int hourlyPages = (hourlyForecastCount > 16) ? 3 : ((hourlyForecastCount > 8) ? 2 : ((hourlyForecastCount > 0) ? 1 : 0));
-    int dailyPages = (dailyForecastCount > 8) ? 2 : ((dailyForecastCount > 0) ? 1 : 0);
+    int hourlyPages = (hrCntSnap > 16) ? 3 : ((hrCntSnap > 8) ? 2 : ((hrCntSnap > 0) ? 1 : 0));
+    int dailyPages = (dyCntSnap > 8) ? 2 : ((dyCntSnap > 0) ? 1 : 0);
     int totalPages = hourlyPages + dailyPages;
 
     for (int16_t yOff = 0; yOff < HOURLY_H; yOff += bandH)
@@ -385,11 +400,7 @@ void drawHourlyForecastBar()
 
         for (int i = 0; i < 8; i++)
         {
-            int idx = startIndex + i;
-            if (isDaily && idx >= 16) continue;
-            if (!isDaily && idx >= 24) continue;
-
-            const ForecastSlot &slot = isDaily ? dailyForecast.at(idx) : hourlyForecast.at(idx);
+            const ForecastSlot &slot = visibleSlots.at(i);
             if (!slot.valid) continue;
 
             cardMask.fillSprite(TFT_BLACK);
@@ -827,7 +838,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
         }
         else
         {
-            closeWeatherDetailPopup(false);
+            closeWeatherDetailPopup(getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
         }
         return true;
     }
@@ -936,7 +947,6 @@ int geocodePlaceName(WiFiClient &client, const char *placeName, float &outLat, f
     return result;
 }
 
-portMUX_TYPE gWeatherMux = portMUX_INITIALIZER_UNLOCKED;
 volatile bool weatherFetchInProgress = false;
 volatile bool weatherReadyToDraw = false;
 

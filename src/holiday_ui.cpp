@@ -82,6 +82,9 @@ static bool tftOutputBgSlice(int16_t x, int16_t y, uint16_t w, uint16_t h, uint1
 
 void drawStaticBackgroundImage()
 {
+#ifdef BOARD_WAVESHARE_43C
+  TJpgDec.setTargetSprite(nullptr);
+#endif
   TJpgDec.setCallback(tftOutputMainBg);
   if (gHasValidFlashBg && LittleFS.exists("/bg.jpg")) TJpgDec.drawFsJpg(0, 0, "/bg.jpg", LittleFS);
   else TJpgDec.drawJpg(0, 0, maldives__esp32__jpg, sizeof(maldives__esp32__jpg));
@@ -92,14 +95,22 @@ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t slic
 #ifdef BOARD_WAVESHARE_43C
   static lgfx::LGFX_Sprite *sBgSpr = nullptr;
   static bool sFl = false, sOk = false;
+  static size_t sLastBgSz = 0;
+  static time_t sLastBgTime = 0;
   bool wf = (gHasValidFlashBg && LittleFS.exists("/bg.jpg"));
+  size_t curBgSz = 0;
+  time_t curBgTime = 0;
+  if (wf) {
+    File bf = LittleFS.open("/bg.jpg", "r");
+    if (bf) { curBgSz = bf.size(); curBgTime = bf.getLastWrite(); bf.close(); }
+  }
   if (!sBgSpr) { sBgSpr = new lgfx::LGFX_Sprite(&tft); sBgSpr->setPsram(true); sBgSpr->setColorDepth(16); sBgSpr->createSprite(SCREEN_W, SCREEN_H); }
   if (sBgSpr && sBgSpr->width() == SCREEN_W && sBgSpr->height() == SCREEN_H) {
-    if (!sOk || sFl != wf) {
+    if (!sOk || sFl != wf || (wf && (curBgSz != sLastBgSz || curBgTime != sLastBgTime))) {
       sBgSpr->fillSprite(TFT_BLACK);
       if (wf) { TJpgDec.setTargetSprite(sBgSpr); TJpgDec.drawFsJpg(0, 0, "/bg.jpg", LittleFS); TJpgDec.setTargetSprite(nullptr); }
       else { TJpgDec.setTargetSprite(sBgSpr); TJpgDec.drawJpg(0, 0, maldives__esp32__jpg, sizeof(maldives__esp32__jpg)); TJpgDec.setTargetSprite(nullptr); }
-      sFl = wf; sOk = true;
+      sFl = wf; sLastBgSz = curBgSz; sLastBgTime = curBgTime; sOk = true;
     }
     spr.fillSprite(TFT_BLACK);
     sBgSpr->pushSprite(&spr, 0, -screenY);
