@@ -3,9 +3,8 @@ setlocal
 
 set "PIO=%USERPROFILE%\.platformio\penv\Scripts\pio.exe"
 if not exist "%PIO%" set "PIO=pio"
-for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd.HHmm"') do set "FW_VERSION_OVERRIDE=%%i"
 
-echo [1/3] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE% (az-delivery-devkit-v4-ota)...
+echo [1/3] Building AZ-Touch firmware (az-delivery-devkit-v4-ota)...
 "%PIO%" run -d "%~dp0." -e az-delivery-devkit-v4-ota
 if errorlevel 1 (
   echo [ERROR] AZ-Touch build failed!
@@ -19,12 +18,14 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [3/3] Building countdown-tool.exe...
-call "%~dp0tools\build_tool.cmd"
-if errorlevel 1 (
-  echo [ERROR] countdown-tool.exe build failed!
-  exit /b 1
+if exist "%~dp0tools\build_tool.cmd" (
+  echo [3/3] Building countdown-tool.exe...
+  call "%~dp0tools\build_tool.cmd"
+  if errorlevel 1 (
+    echo [ERROR] countdown-tool.exe build failed!
+    exit /b 1
+  )
 )
 
-echo [OK] All targets compiled successfully!
+echo [OK] All targets built successfully!
 exit /b 0

@@ -188,7 +188,7 @@ namespace CountdownTool
                         foreach (string f in Directory.GetFiles(dir, "*.*", SearchOption.AllDirectories))
                         {
                             string ext = Path.GetExtension(f).ToLowerInvariant();
-                            if (Path.GetFileName(f).Equals("maldives.h", StringComparison.OrdinalIgnoreCase)) continue; if (ext != ".h" && ext != ".cpp" && ext != ".py" && ext != ".ps1" && ext != ".cmd" && ext != ".cs") continue;
+                            string fnLower = Path.GetFileName(f).ToLowerInvariant(); if (fnLower == "maldives.h" || fnLower == "notosansbold36.h" || fnLower == "notosansbold48digits.h" || fnLower == "notosansbold88digits.h" || fnLower == "notosansbold24full.h") continue; if (ext != ".h" && ext != ".cpp" && ext != ".py" && ext != ".ps1" && ext != ".cmd" && ext != ".cs") continue;
                             string rel = f.Substring(root.Length).TrimStart('\\', '/');
                             sw.WriteLine("\n=== FILE: " + rel + " ===");
                             sw.WriteLine(File.ReadAllText(f));

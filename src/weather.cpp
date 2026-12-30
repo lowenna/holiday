@@ -10,6 +10,9 @@
 #include <array>
 #include <Preferences.h>
 #include "display_config.h"
+#ifdef BOARD_WAVESHARE_43C
+#include "NotoSansBold24Full.h"
+#endif
 
 
 extern TFT_eSPI tft;
@@ -365,8 +368,8 @@ void drawHourlyForecastBar()
     const int16_t gapW = bigWx ? 8 : 0;
     const int16_t startX = bigWx ? 16 : 8;
     const int16_t slotW = bigWx ? ((WX_SCREEN_W - (startX * 2) - (gapW * 7)) / 8) : 38;
-    const int16_t boxH = bigWx ? 114 : 51;
-    const int16_t bandH = bigWx ? 66 : 31;
+    const int16_t boxH = bigWx ? 124 : 51;
+    const int16_t bandH = bigWx ? 72 : 31;
 
     if (countdownFgSprite.width() != WX_SCREEN_W || countdownFgSprite.height() < bandH)
     {
@@ -415,40 +418,101 @@ void drawHourlyForecastBar()
             cardMask.drawRoundRect(1, 0, slotW - 2, boxH, bigWx ? 10 : 5, borderCol);
 
             cardMask.setTextColor(labelCol, TFT_NAVY);
+#ifdef BOARD_WAVESHARE_43C
+            if (bigWx) {
+              cardMask.loadFont(NotoSansBold24Full);
+              cardMask.drawString(slot.label, cx, 6);
+              cardMask.unloadFont();
+            } else {
+              cardMask.drawString(slot.label, cx, 2, wxFnt);
+            }
+#else
             cardMask.drawString(slot.label, cx, bigWx ? 7 : 2, wxFnt);
+#endif
 
             if (bigWx) {
-              drawMiniWeatherIcon(cardMask, cx, 42, slot.wmoCode, slot.isDay);
+              int icx = cx, icy = 46;
+              if (slot.wmoCode == 0 || slot.wmoCode == 1) {
+                if (slot.isDay) {
+                  cardMask.fillCircle(icx, icy, 8, TFT_YELLOW);
+                  for (int a = 0; a < 360; a += 45) {
+                    float rad = a * 0.0174533f;
+                    cardMask.drawLine(icx + (int)roundf(cosf(rad) * 11.0f), icy + (int)roundf(sinf(rad) * 11.0f),
+                                      icx + (int)roundf(cosf(rad) * 15.0f), icy + (int)roundf(sinf(rad) * 15.0f), TFT_GOLD);
+                  }
+                } else {
+                  cardMask.fillCircle(icx, icy, 8, TFT_YELLOW);
+                  cardMask.fillCircle(icx + 4, icy - 2, 6, TFT_NAVY);
+                }
+              } else {
+                if (slot.wmoCode == 2) cardMask.fillCircle(icx - 6, icy - 4, 6, slot.isDay ? TFT_YELLOW : TFT_LIGHTGREY);
+                uint16_t cc = (slot.wmoCode >= 51) ? TFT_LIGHTGREY : TFT_WHITE;
+                cardMask.fillCircle(icx - 6, icy + 2, 6, cc);
+                cardMask.fillCircle(icx + 2, icy - 2, 8, cc);
+                cardMask.fillCircle(icx + 8, icy + 2, 6, cc);
+                cardMask.fillRect(icx - 6, icy + 2, 15, 8, cc);
+                if ((slot.wmoCode >= 51 && slot.wmoCode <= 67) || (slot.wmoCode >= 80 && slot.wmoCode <= 82)) {
+                  cardMask.drawLine(icx - 4, icy + 12, icx - 6, icy + 17, TFT_CYAN);
+                  cardMask.drawLine(icx + 2, icy + 12, icx, icy + 17, TFT_CYAN);
+                  cardMask.drawLine(icx + 8, icy + 12, icx + 6, icy + 17, TFT_CYAN);
+                }
+              }
             } else {
               drawMiniWeatherIcon(cardMask, cx, 17, slot.wmoCode, slot.isDay);
             }
 
             String tStr = String(slot.tempC);
-            const uint8_t tmpFnt = bigWx ? 4 : 1;
-            int tw = cardMask.textWidth(tStr, tmpFnt);
-            int tx = cx - ((tw + (bigWx ? 6 : 3)) / 2);
-            int ty = bigWx ? 62 : 28;
-            cardMask.setTextDatum(TL_DATUM);
-            cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
-            cardMask.drawString(tStr, tx, ty, tmpFnt);
-            cardMask.drawCircle(tx + tw + (bigWx ? 3 : 1), ty + (bigWx ? 4 : 1), bigWx ? 2 : 1, TFT_WHITE);
-            cardMask.setTextDatum(TC_DATUM);
-
-            int py = bigWx ? 91 : 39;
-            if (gRainAsPercent)
-            {
-                if (slot.precipProb >= 10)
-                {
-                    cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                    cardMask.drawString(String(slot.precipProb) + "%", cx, py, wxFnt);
-                }
-            }
-            else if (slot.precipMm > 0.1f)
-            {
+#ifdef BOARD_WAVESHARE_43C
+            if (bigWx) {
+              cardMask.loadFont(NotoSansBold24Full);
+              int tw = cardMask.textWidth(tStr);
+              int tx = cx - ((tw + 7) / 2);
+              int ty = 61;
+              cardMask.setTextDatum(TL_DATUM);
+              cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
+              cardMask.drawString(tStr, tx, ty);
+              cardMask.drawCircle(tx + tw + 5, ty + 5, 2, TFT_WHITE);
+              cardMask.setTextDatum(TC_DATUM);
+              int py = 87;
+              if (gRainAsPercent && slot.precipProb >= 10) {
+                cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
+                cardMask.drawString(String(slot.precipProb) + "%", cx, py);
+              } else if (!gRainAsPercent && slot.precipMm > 0.1f) {
                 int roundedMm = (int)roundf(slot.precipMm);
                 String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
                 cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                cardMask.drawString(pStr, cx, py, wxFnt);
+                cardMask.drawString(pStr, cx, py);
+              }
+              cardMask.unloadFont();
+            } else
+#endif
+            {
+              const uint8_t tmpFnt = bigWx ? 4 : 1;
+              int tw = cardMask.textWidth(tStr, tmpFnt);
+              int tx = cx - ((tw + (bigWx ? 6 : 3)) / 2);
+              int ty = bigWx ? 62 : 28;
+              cardMask.setTextDatum(TL_DATUM);
+              cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
+              cardMask.drawString(tStr, tx, ty, tmpFnt);
+              cardMask.drawCircle(tx + tw + (bigWx ? 3 : 1), ty + (bigWx ? 4 : 1), bigWx ? 2 : 1, TFT_WHITE);
+              cardMask.setTextDatum(TC_DATUM);
+
+              int py = bigWx ? 87 : 39;
+              if (gRainAsPercent)
+              {
+                  if (slot.precipProb >= 10)
+                  {
+                      cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
+                      cardMask.drawString(String(slot.precipProb) + "%", cx, py, wxFnt);
+                  }
+              }
+              else if (slot.precipMm > 0.1f)
+              {
+                  int roundedMm = (int)roundf(slot.precipMm);
+                  String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
+                  cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
+                  cardMask.drawString(pStr, cx, py, wxFnt);
+              }
             }
 
             int sx = startX + (i * (slotW + gapW));
@@ -473,7 +537,7 @@ void drawHourlyForecastBar()
         {
             const int dotSpacing = 12;
             int startDotX = (WX_SCREEN_W / 2) - (((totalPages - 1) * dotSpacing) / 2);
-            int16_t localDotY = (boxH + 5) - yOff;
+            int16_t localDotY = (boxH + (bigWx ? 11 : 5)) - yOff;
 
             for (int p = 0; p < totalPages; p++)
             {
@@ -707,7 +771,7 @@ void closeWeatherDetailPopup(bool isArrived)
 
 void restoreForecastPillBackground()
 {
-    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 134 : 51); // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 140 : 51); // Just below the forecast boxes
     const int16_t stripH = 22;            // Covers y = 137..158 (well above COUNTDOWN_Y = 169)
 
     // Reuse pre-allocated 320x48 countdownFgSprite so background restore never allocates heap
@@ -764,7 +828,7 @@ void showForecastPill()
         dotCol = TFT_GREEN;
     }
 
-    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 134 : 51); // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 140 : 51); // Just below the forecast boxes
     const int16_t stripH = 22;            // y = 137..158
     const int16_t pillY  = 1;             // screen y = 138..157 (overlays the page dots at y = 142)
     const int16_t pillH  = 20;

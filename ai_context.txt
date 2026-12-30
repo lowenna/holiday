@@ -3654,6 +3654,10 @@ void updateF1Audio()
 #include "maldives.h"
 #include "NotoSansBold36.h"
 #include "NotoSansBold48Digits.h"
+#ifdef BOARD_WAVESHARE_43C
+#include "NotoSansBold88Digits.h"
+#include "NotoSansBold24Full.h"
+#endif
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
@@ -3778,7 +3782,66 @@ void displayCurrentTimeSprite(time_t rawLocal){
   }
   fillSpriteWithMaldivesSlice(topTimeSprite,0,TOP_BAR_H);
   for(int16_t y=0;y<TOP_BAR_H-1;y++)for(int16_t x=0;x<SCREEN_W;x++)topTimeSprite.drawPixel(x,y,tft.alphaBlend(165,0x0008,topTimeSprite.readPixel(x,y)));
-  const int16_t midY=TOP_BAR_H/2;drawWifiSignalBars(5,midY-7);
+  topTimeSprite.drawFastHLine(0, TOP_BAR_H - 1, SCREEN_W, 0x0451);
+  const int16_t midY=TOP_BAR_H/2;
+#ifdef BOARD_WAVESHARE_43C
+  if (SCREEN_W >= 600) {
+    int32_t r = WiFi.RSSI();
+    int b = (WiFi.status() == WL_CONNECTED) ? ((r >= -55) ? 4 : ((r >= -67) ? 3 : ((r >= -78) ? 2 : 1))) : 0;
+    uint16_t c = (b >= 3) ? 0x072E : ((b == 2) ? TFT_YELLOW : TFT_RED);
+    for (int i = 0; i < 4; i++) {
+      int bh = 6 + i * 5, bx = 14 + i * 8, by = midY + 11 - bh;
+      topTimeSprite.fillRect(bx, by, 5, bh, (i < b) ? c : 0x4208);
+    }
+    topTimeSprite.loadFont(NotoSansBold24Full);
+    topTimeSprite.setTextDatum(ML_DATUM);
+    const int16_t textY = midY - 2;
+    int x = 56, mx = SCREEN_W - 54;
+    time_t _nowUtcTop = time(nullptr);
+    time_t _depUtcTop = getDepartureUtcEpoch();
+    if (_nowUtcTop > 1700000000L && getHolidayState(_nowUtcTop) == HOLIDAY_ACTIVE && _depUtcTop > 0 && difftime(_nowUtcTop, _depUtcTop) >= 0) {
+      String d = "Day " + String(((int)difftime(_nowUtcTop, _depUtcTop) / 86400) + 1);
+      topTimeSprite.setTextColor(TFT_GOLD);
+      topTimeSprite.drawString(d, x, textY);
+      x += topTimeSprite.textWidth(d) + 14;
+    }
+    String st, sc;
+    taskENTER_CRITICAL(&gWeatherMux);
+    st = weatherTempStr;
+    sc = weatherCondStr;
+    taskEXIT_CRITICAL(&gWeatherMux);
+    topTimeSprite.setTextColor(TFT_WHITE);
+    if ((weatherGeoFailed || homeGeoFailed) && x < mx) {
+      topTimeSprite.setTextColor(TFT_ORANGE);
+      topTimeSprite.drawString(weatherGeoFailed ? "Destination not found" : "Home not found", x, textY);
+    } else if (gWeatherEnabled && st.length() > 0 && x < mx) {
+      topTimeSprite.drawString(st, x, textY);
+      int tw = topTimeSprite.textWidth(st);
+      topTimeSprite.drawCircle(x + tw + 4, textY - 6, 3, TFT_WHITE);
+      topTimeSprite.drawCircle(x + tw + 4, textY - 6, 2, TFT_WHITE);
+      String sf = "C " + (sc.startsWith("C ") ? sc.substring(2) : sc);
+      while (sf.length() > 0 && (x + tw + 11 + topTimeSprite.textWidth(sf)) > mx) sf.remove(sf.length() - 1);
+      if (sf.length() > 0) topTimeSprite.drawString(sf, x + tw + 11, textY);
+    } else if (x < mx) {
+      String ss = WiFi.SSID();
+      while (ss.length() > 0 && (x + topTimeSprite.textWidth(ss)) > mx) ss.remove(ss.length() - 1);
+      topTimeSprite.drawString(ss, x, textY);
+    }
+    topTimeSprite.unloadFont();
+    topTimeSprite.setTextDatum(TL_DATUM);
+    int gcx = SCREEN_W - 24, gcy = midY;
+    for (int i = 0; i < 8; i++) {
+      float a = i * 0.7854f;
+      topTimeSprite.fillRoundRect(gcx + (int)roundf(cosf(a) * 11.5f) - 2, gcy + (int)roundf(sinf(a) * 11.5f) - 2, 5, 5, 1, TFT_WHITE);
+    }
+    topTimeSprite.fillCircle(gcx, gcy, 9, TFT_WHITE);
+    topTimeSprite.fillCircle(gcx, gcy, 4, 0x0842);
+    topTimeSprite.drawCircle(gcx, gcy, 5, 0x7BEF);
+    topTimeSprite.pushSprite(0, 0);
+    return;
+  }
+#endif
+  drawWifiSignalBars(5,midY-7);
   topTimeSprite.setFreeFont(nullptr);topTimeSprite.setTextFont(2);topTimeSprite.setTextSize(1);topTimeSprite.setTextDatum(ML_DATUM);
   int x=27,mx=SCREEN_W-26;
   time_t _nowUtcTop = time(nullptr);
@@ -3796,28 +3859,23 @@ void drawWhere(bool isArrived){
   if(gF1ModeEnabled){F1SessionInfo ns={};String gp,loc;int r=0,sn=2026;if(getNextF1Session(ns,gp,loc,r,sn)){labelText=loc.length()>0?loc:gp;subPillText="Next: "+String(ns.fullName);}else{labelText="Formula 1";subPillText=f1FetchInProgress?"Syncing schedule...":"Waiting for F1 data";}}
   if(labelText.length()==0)labelText="Holiday";
   if(DISP_W>=600){
-    const int16_t boxY=TOP_BAR_H+8,boxH=56,halfH=boxH;
-    if(countdownFgSprite.width()!=SCREEN_W||countdownFgSprite.height()<halfH){countdownFgSprite.deleteSprite();countdownFgSprite.setColorDepth(16);if(countdownFgSprite.createSprite(SCREEN_W,108)==nullptr)return;}
-    for(int half=0;half<2;half++){
-      int16_t yOff=half*halfH,curH=min(halfH,(int16_t)(boxH-yOff));if(curH<=0)break;
-      fillSpriteWithMaldivesSlice(countdownFgSprite,boxY+yOff,curH);
-      uint16_t aaBg=countdownFgSprite.readPixel(SCREEN_W/2,curH/2);
-#ifdef BOARD_WAVESHARE_43C
-      countdownFgSprite.setFont(&fonts::FreeSansBold24pt7b);
-#else
-      countdownFgSprite.loadFont(NotoSansBold36);
-#endif
-      countdownFgSprite.setTextDatum(MC_DATUM);
-      int16_t cx=SCREEN_W/2,cy=(boxH/2)-yOff;
-      countdownFgSprite.setTextColor(tft.alphaBlend(175,0x0008,aaBg));countdownFgSprite.drawString(labelText,cx+2,cy+2);
-      countdownFgSprite.setTextColor(gF1ModeEnabled?TFT_WHITE:(isArrived?TFT_GOLD:TFT_WHITE));countdownFgSprite.drawString(labelText,cx,cy);
-#ifdef BOARD_WAVESHARE_43C
-      countdownFgSprite.setFreeFont(nullptr);
-#else
-      countdownFgSprite.unloadFont();
-#endif
-      countdownFgSprite.pushSprite(0,boxY+yOff,0,0,SCREEN_W,curH);
-    }
+    const int16_t boxY=TOP_BAR_H+2,boxH=72;
+    if(countdownFgSprite.width()!=SCREEN_W||countdownFgSprite.height()<boxH){countdownFgSprite.deleteSprite();countdownFgSprite.setColorDepth(16);if(countdownFgSprite.createSprite(SCREEN_W,112)==nullptr)return;}
+    fillSpriteWithMaldivesSlice(countdownFgSprite,boxY,boxH);
+    countdownFgSprite.loadFont(NotoSansBold36);
+    countdownFgSprite.setTextSize(2);
+    if(countdownFgSprite.textWidth(labelText) > (SCREEN_W - 40)) countdownFgSprite.setTextSize(1);
+    countdownFgSprite.setTextDatum(MC_DATUM);
+    int16_t cx=SCREEN_W/2,cy=(boxH/2)+5;
+    countdownFgSprite.setTextColor(0x0008);
+    countdownFgSprite.drawString(labelText,cx+3,cy+3);
+    countdownFgSprite.drawString(labelText,cx+2,cy+2);
+    countdownFgSprite.setTextColor(gF1ModeEnabled?TFT_WHITE:(isArrived?TFT_GOLD:TFT_WHITE));
+    countdownFgSprite.drawString(labelText,cx,cy);
+    countdownFgSprite.setTextSize(1);
+    countdownFgSprite.unloadFont();
+    countdownFgSprite.setTextDatum(TL_DATUM);
+    countdownFgSprite.pushSprite(0,boxY,0,0,SCREEN_W,boxH);
     if(gF1ModeEnabled&&subPillText.length()>0){tft.setFreeFont(nullptr);tft.setTextFont(2);int16_t pw=tft.textWidth(subPillText,2)+18; int16_t ph=22; int16_t px=(SCREEN_W-pw)/2; int16_t py=boxY+boxH+4;tft.fillRoundRect(px,py,pw,ph,11,0x3000);tft.drawRoundRect(px,py,pw,ph,11,UI_DANGER);tft.setTextDatum(MC_DATUM);tft.setTextColor(TFT_WHITE,0x3000);tft.drawString(subPillText,SCREEN_W/2,py+(ph/2),2);tft.setTextDatum(TL_DATUM);}
     return;
   }
@@ -3856,7 +3914,48 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   const int16_t startX = (SCREEN_W - totalW) / 2;
 
 #ifdef BOARD_WAVESHARE_43C
-  if (bigCd) { if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); if (countdownFgSprite.createSprite(SCREEN_W, boxH) == nullptr) return; } countdownFgSprite.setSwapBytes(true); if (inDimClockMode) countdownFgSprite.fillSprite(TFT_BLACK); else fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH); countdownFgSprite.setSwapBytes(true); uint16_t aaBg = inDimClockMode ? TFT_BLACK : countdownFgSprite.readPixel(SCREEN_W / 2, boxH / 2); uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg); countdownFgSprite.setFont(&fonts::DejaVu72); countdownFgSprite.setTextSize(1); countdownFgSprite.setTextDatum(MC_DATUM); auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) { int16_t cx = startX; char chStr[2] = {0, 0}; for (int i = 0; i < len; i++) { char ch = mainStr[i]; int16_t cw = (ch == 58 || ch == 46) ? sepW : digitW; if (ch == 58 && !showColon) { cx += cw; continue; } countdownFgSprite.setTextColor(fg); chStr[0] = ch; countdownFgSprite.drawString(chStr, cx + (cw / 2) + dx, (boxH / 2) - 4 + dy); cx += cw; } }; if (!inDimClockMode) drawPass(3, 3, shCol); drawPass(0, 0, mainCol); countdownFgSprite.setFreeFont(nullptr); countdownFgSprite.setTextSize(1); countdownFgSprite.setTextDatum(TL_DATUM); countdownFgSprite.pushSprite(0, boxY, 0, 0, SCREEN_W, boxH); return; }
+  if (bigCd) {
+    if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH) {
+      countdownFgSprite.deleteSprite();
+      countdownFgSprite.setColorDepth(16);
+      if (countdownFgSprite.createSprite(SCREEN_W, 112) == nullptr) return;
+    }
+    countdownFgSprite.setSwapBytes(true);
+    if (inDimClockMode) countdownFgSprite.fillSprite(TFT_BLACK);
+    else fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
+    countdownFgSprite.setSwapBytes(true);
+    uint16_t shCol = inDimClockMode ? TFT_BLACK : 0x0008;
+    countdownFgSprite.loadFont(NotoSansBold36);
+    countdownFgSprite.setTextSize(2);
+    countdownFgSprite.setTextDatum(MC_DATUM);
+    const int16_t bDigitW = compact ? 45 : 48;
+    const int16_t bSepW   = compact ? 18 : 20;
+    int16_t bTotalW = 0;
+    for (int i = 0; i < len; i++) bTotalW += (mainStr[i] == 58 || mainStr[i] == 46) ? bSepW : bDigitW;
+    const int16_t bStartX = (SCREEN_W - bTotalW) / 2;
+    auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
+      int16_t cx = bStartX;
+      char chStr[2] = {0, 0};
+      for (int i = 0; i < len; i++) {
+        char ch = mainStr[i];
+        int16_t cw = (ch == 58 || ch == 46) ? bSepW : bDigitW;
+        uint16_t drawCol = fg;
+        if (ch == 58 && !showColon) { drawCol = inDimClockMode ? 0x2104 : tft.alphaBlend(85, fg, shCol); }
+        countdownFgSprite.setTextColor(drawCol);
+        chStr[0] = ch;
+        countdownFgSprite.drawString(chStr, cx + (cw / 2) + dx, (boxH / 2) + 2 + dy);
+        cx += cw;
+      }
+    };
+    if (!inDimClockMode) { drawPass(4, 4, shCol); drawPass(2, 2, shCol); }
+    drawPass(0, 0, mainCol);
+    countdownFgSprite.setTextSize(1);
+    countdownFgSprite.unloadFont();
+    countdownFgSprite.setTextSize(1);
+    countdownFgSprite.setTextDatum(TL_DATUM);
+    countdownFgSprite.pushSprite(0, boxY, 0, 0, SCREEN_W, boxH);
+    return;
+  }
 #endif
 
   if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); if (countdownFgSprite.createSprite(SCREEN_W, halfH) == nullptr) return; }
@@ -8118,6 +8217,9 @@ void showSystemMonitorScreen()
 #include <array>
 #include <Preferences.h>
 #include "display_config.h"
+#ifdef BOARD_WAVESHARE_43C
+#include "NotoSansBold24Full.h"
+#endif
 
 
 extern TFT_eSPI tft;
@@ -8473,8 +8575,8 @@ void drawHourlyForecastBar()
     const int16_t gapW = bigWx ? 8 : 0;
     const int16_t startX = bigWx ? 16 : 8;
     const int16_t slotW = bigWx ? ((WX_SCREEN_W - (startX * 2) - (gapW * 7)) / 8) : 38;
-    const int16_t boxH = bigWx ? 114 : 51;
-    const int16_t bandH = bigWx ? 66 : 31;
+    const int16_t boxH = bigWx ? 124 : 51;
+    const int16_t bandH = bigWx ? 72 : 31;
 
     if (countdownFgSprite.width() != WX_SCREEN_W || countdownFgSprite.height() < bandH)
     {
@@ -8523,40 +8625,101 @@ void drawHourlyForecastBar()
             cardMask.drawRoundRect(1, 0, slotW - 2, boxH, bigWx ? 10 : 5, borderCol);
 
             cardMask.setTextColor(labelCol, TFT_NAVY);
+#ifdef BOARD_WAVESHARE_43C
+            if (bigWx) {
+              cardMask.loadFont(NotoSansBold24Full);
+              cardMask.drawString(slot.label, cx, 6);
+              cardMask.unloadFont();
+            } else {
+              cardMask.drawString(slot.label, cx, 2, wxFnt);
+            }
+#else
             cardMask.drawString(slot.label, cx, bigWx ? 7 : 2, wxFnt);
+#endif
 
             if (bigWx) {
-              drawMiniWeatherIcon(cardMask, cx, 42, slot.wmoCode, slot.isDay);
+              int icx = cx, icy = 46;
+              if (slot.wmoCode == 0 || slot.wmoCode == 1) {
+                if (slot.isDay) {
+                  cardMask.fillCircle(icx, icy, 8, TFT_YELLOW);
+                  for (int a = 0; a < 360; a += 45) {
+                    float rad = a * 0.0174533f;
+                    cardMask.drawLine(icx + (int)roundf(cosf(rad) * 11.0f), icy + (int)roundf(sinf(rad) * 11.0f),
+                                      icx + (int)roundf(cosf(rad) * 15.0f), icy + (int)roundf(sinf(rad) * 15.0f), TFT_GOLD);
+                  }
+                } else {
+                  cardMask.fillCircle(icx, icy, 8, TFT_YELLOW);
+                  cardMask.fillCircle(icx + 4, icy - 2, 6, TFT_NAVY);
+                }
+              } else {
+                if (slot.wmoCode == 2) cardMask.fillCircle(icx - 6, icy - 4, 6, slot.isDay ? TFT_YELLOW : TFT_LIGHTGREY);
+                uint16_t cc = (slot.wmoCode >= 51) ? TFT_LIGHTGREY : TFT_WHITE;
+                cardMask.fillCircle(icx - 6, icy + 2, 6, cc);
+                cardMask.fillCircle(icx + 2, icy - 2, 8, cc);
+                cardMask.fillCircle(icx + 8, icy + 2, 6, cc);
+                cardMask.fillRect(icx - 6, icy + 2, 15, 8, cc);
+                if ((slot.wmoCode >= 51 && slot.wmoCode <= 67) || (slot.wmoCode >= 80 && slot.wmoCode <= 82)) {
+                  cardMask.drawLine(icx - 4, icy + 12, icx - 6, icy + 17, TFT_CYAN);
+                  cardMask.drawLine(icx + 2, icy + 12, icx, icy + 17, TFT_CYAN);
+                  cardMask.drawLine(icx + 8, icy + 12, icx + 6, icy + 17, TFT_CYAN);
+                }
+              }
             } else {
               drawMiniWeatherIcon(cardMask, cx, 17, slot.wmoCode, slot.isDay);
             }
 
             String tStr = String(slot.tempC);
-            const uint8_t tmpFnt = bigWx ? 4 : 1;
-            int tw = cardMask.textWidth(tStr, tmpFnt);
-            int tx = cx - ((tw + (bigWx ? 6 : 3)) / 2);
-            int ty = bigWx ? 62 : 28;
-            cardMask.setTextDatum(TL_DATUM);
-            cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
-            cardMask.drawString(tStr, tx, ty, tmpFnt);
-            cardMask.drawCircle(tx + tw + (bigWx ? 3 : 1), ty + (bigWx ? 4 : 1), bigWx ? 2 : 1, TFT_WHITE);
-            cardMask.setTextDatum(TC_DATUM);
-
-            int py = bigWx ? 91 : 39;
-            if (gRainAsPercent)
-            {
-                if (slot.precipProb >= 10)
-                {
-                    cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                    cardMask.drawString(String(slot.precipProb) + "%", cx, py, wxFnt);
-                }
-            }
-            else if (slot.precipMm > 0.1f)
-            {
+#ifdef BOARD_WAVESHARE_43C
+            if (bigWx) {
+              cardMask.loadFont(NotoSansBold24Full);
+              int tw = cardMask.textWidth(tStr);
+              int tx = cx - ((tw + 7) / 2);
+              int ty = 61;
+              cardMask.setTextDatum(TL_DATUM);
+              cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
+              cardMask.drawString(tStr, tx, ty);
+              cardMask.drawCircle(tx + tw + 5, ty + 5, 2, TFT_WHITE);
+              cardMask.setTextDatum(TC_DATUM);
+              int py = 87;
+              if (gRainAsPercent && slot.precipProb >= 10) {
+                cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
+                cardMask.drawString(String(slot.precipProb) + "%", cx, py);
+              } else if (!gRainAsPercent && slot.precipMm > 0.1f) {
                 int roundedMm = (int)roundf(slot.precipMm);
                 String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
                 cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                cardMask.drawString(pStr, cx, py, wxFnt);
+                cardMask.drawString(pStr, cx, py);
+              }
+              cardMask.unloadFont();
+            } else
+#endif
+            {
+              const uint8_t tmpFnt = bigWx ? 4 : 1;
+              int tw = cardMask.textWidth(tStr, tmpFnt);
+              int tx = cx - ((tw + (bigWx ? 6 : 3)) / 2);
+              int ty = bigWx ? 62 : 28;
+              cardMask.setTextDatum(TL_DATUM);
+              cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
+              cardMask.drawString(tStr, tx, ty, tmpFnt);
+              cardMask.drawCircle(tx + tw + (bigWx ? 3 : 1), ty + (bigWx ? 4 : 1), bigWx ? 2 : 1, TFT_WHITE);
+              cardMask.setTextDatum(TC_DATUM);
+
+              int py = bigWx ? 87 : 39;
+              if (gRainAsPercent)
+              {
+                  if (slot.precipProb >= 10)
+                  {
+                      cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
+                      cardMask.drawString(String(slot.precipProb) + "%", cx, py, wxFnt);
+                  }
+              }
+              else if (slot.precipMm > 0.1f)
+              {
+                  int roundedMm = (int)roundf(slot.precipMm);
+                  String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
+                  cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
+                  cardMask.drawString(pStr, cx, py, wxFnt);
+              }
             }
 
             int sx = startX + (i * (slotW + gapW));
@@ -8581,7 +8744,7 @@ void drawHourlyForecastBar()
         {
             const int dotSpacing = 12;
             int startDotX = (WX_SCREEN_W / 2) - (((totalPages - 1) * dotSpacing) / 2);
-            int16_t localDotY = (boxH + 5) - yOff;
+            int16_t localDotY = (boxH + (bigWx ? 11 : 5)) - yOff;
 
             for (int p = 0; p < totalPages; p++)
             {
@@ -8815,7 +8978,7 @@ void closeWeatherDetailPopup(bool isArrived)
 
 void restoreForecastPillBackground()
 {
-    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 134 : 51); // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 140 : 51); // Just below the forecast boxes
     const int16_t stripH = 22;            // Covers y = 137..158 (well above COUNTDOWN_Y = 169)
 
     // Reuse pre-allocated 320x48 countdownFgSprite so background restore never allocates heap
@@ -8872,7 +9035,7 @@ void showForecastPill()
         dotCol = TFT_GREEN;
     }
 
-    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 134 : 51); // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 140 : 51); // Just below the forecast boxes
     const int16_t stripH = 22;            // y = 137..158
     const int16_t pillY  = 1;             // screen y = 138..157 (overlays the page dots at y = 142)
     const int16_t pillH  = 20;
@@ -10294,7 +10457,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.2207"
+#define FW_VERSION "2026.12.30.2254"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11719,7 +11882,6 @@ public:
   {
     if (font < 8) setFont(lgfx::v1::fontdata[font]);
   }
-
   void setFreeFont(const lgfx::v1::IFont *font = nullptr) { setFont(font); }
   void setFreeFont(int font)
   {
@@ -11782,6 +11944,8 @@ public:
   {
     setPsram(true);
   }
+  void loadFont(const uint8_t *fontData) { if (fontData) lgfx::LGFX_Sprite::loadFont(fontData); }
+  void unloadFont() { lgfx::LGFX_Sprite::unloadFont(); }
 
   using lgfx::LGFX_Sprite::pushSprite;
   void pushSprite(int32_t tx, int32_t ty)
@@ -11810,7 +11974,6 @@ public:
   {
     if (font < 8) setFont(lgfx::v1::fontdata[font]);
   }
-
   void setFreeFont(const lgfx::v1::IFont *font = nullptr) { setFont(font); }
   void setFreeFont(int font)
   {
@@ -11972,9 +12135,8 @@ setlocal
 
 set "PIO=%USERPROFILE%\.platformio\penv\Scripts\pio.exe"
 if not exist "%PIO%" set "PIO=pio"
-for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd.HHmm"') do set "FW_VERSION_OVERRIDE=%%i"
 
-echo [1/3] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE% (az-delivery-devkit-v4-ota)...
+echo [1/3] Building AZ-Touch firmware (az-delivery-devkit-v4-ota)...
 "%PIO%" run -d "%~dp0." -e az-delivery-devkit-v4-ota
 if errorlevel 1 (
   echo [ERROR] AZ-Touch build failed!
@@ -11988,118 +12150,233 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [3/3] Building countdown-tool.exe...
-call "%~dp0tools\build_tool.cmd"
-if errorlevel 1 (
-  echo [ERROR] countdown-tool.exe build failed!
-  exit /b 1
+if exist "%~dp0tools\build_tool.cmd" (
+  echo [3/3] Building countdown-tool.exe...
+  call "%~dp0tools\build_tool.cmd"
+  if errorlevel 1 (
+    echo [ERROR] countdown-tool.exe build failed!
+    exit /b 1
+  )
 )
 
-echo [OK] All targets compiled successfully!
+echo [OK] All targets built successfully!
 exit /b 0
 ===== FILE: make_clock_font.py =====
 import ctypes
+
 from ctypes import wintypes
+
 import os, struct
 
+
+
 gdi32 = ctypes.windll.gdi32
-user32 = ctypes.windll.user32
+
+
 
 class BITMAPINFOHEADER(ctypes.Structure):
+
     _fields_ = [
+
         ("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+
         ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+
         ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
+
         ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD),
+
     ]
+
+
 
 class TEXTMETRICW(ctypes.Structure):
+
     _fields_ = [
+
         ("tmHeight", wintypes.LONG), ("tmAscent", wintypes.LONG), ("tmDescent", wintypes.LONG),
+
         ("tmInternalLeading", wintypes.LONG), ("tmExternalLeading", wintypes.LONG),
+
         ("tmAveCharWidth", wintypes.LONG), ("tmMaxCharWidth", wintypes.LONG),
+
         ("tmWeight", wintypes.LONG), ("tmOverhang", wintypes.LONG),
+
         ("tmDigitizedAspectX", wintypes.LONG), ("tmDigitizedAspectY", wintypes.LONG),
+
         ("tmFirstChar", wintypes.WCHAR), ("tmLastChar", wintypes.WCHAR),
+
         ("tmDefaultChar", wintypes.WCHAR), ("tmBreakChar", wintypes.WCHAR),
+
         ("tmItalic", wintypes.BYTE), ("tmUnderlined", wintypes.BYTE), ("tmStruckOut", wintypes.BYTE),
+
         ("tmPitchAndFamily", wintypes.BYTE), ("tmCharSet", wintypes.BYTE),
+
     ]
 
-hdc = gdi32.CreateCompatibleDC(0)
-hfont = gdi32.CreateFontW(-48, 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 4, 0, "Segoe UI")
-gdi32.SelectObject(hdc, hfont)
 
-tm = TEXTMETRICW()
-gdi32.GetTextMetricsW(hdc, ctypes.byref(tm))
-ascent, descent = tm.tmAscent, tm.tmDescent
 
-W, H = 64, 64
-bmi = BITMAPINFOHEADER()
-bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
-bmi.biWidth, bmi.biHeight = W, -H
-bmi.biPlanes, bmi.biBitCount = 1, 32
+def build_vlw_header(px_size, chars, sym_name, out_path):
 
-bits = ctypes.c_void_p()
-hbmp = gdi32.CreateDIBSection(hdc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
-gdi32.SelectObject(hdc, hbmp)
-gdi32.SetTextColor(hdc, 0x00FFFFFF)
-gdi32.SetBkColor(hdc, 0x00000000)
+    hdc = gdi32.CreateCompatibleDC(0)
 
-CHARS = "0123456789.: "
-glyphs = []
+    hfont = gdi32.CreateFontW(-px_size, 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 4, 0, "Segoe UI")
 
-for ch in CHARS:
-    code = ord(ch)
-    sz = wintypes.SIZE()
-    gdi32.GetTextExtentPoint32W(hdc, ch, 1, ctypes.byref(sz))
-    adv = sz.cx
-    if ch == " ":
-        glyphs.append((code, 0, 0, adv, 0, 0, b""))
-        continue
+    gdi32.SelectObject(hdc, hfont)
 
-    ctypes.memset(bits, 0, W * H * 4)
-    gdi32.TextOutW(hdc, 8, 8, ch, 1)
-    raw = (ctypes.c_ubyte * (W * H * 4)).from_address(bits.value)
 
-    min_x, min_y, max_x, max_y = W, H, -1, -1
-    for y in range(H):
-        for x in range(W):
-            idx = (y * W + x) * 4
-            lum = (raw[idx + 2] * 77 + raw[idx + 1] * 150 + raw[idx] * 29) >> 8
-            if lum > 0:
-                min_x, min_y = min(min_x, x), min(min_y, y)
-                max_x, max_y = max(max_x, x), max(max_y, y)
 
-    if max_x < min_x:
-        glyphs.append((code, 0, 0, adv, 0, 0, b""))
-        continue
+    tm = TEXTMETRICW()
 
-    gw, gh = max_x - min_x + 1, max_y - min_y + 1
-    pix = bytearray(gw * gh)
-    for y in range(gh):
-        for x in range(gw):
-            idx = ((min_y + y) * W + (min_x + x)) * 4
-            pix[y * gw + x] = (raw[idx + 2] * 77 + raw[idx + 1] * 150 + raw[idx] * 29) >> 8
+    gdi32.GetTextMetricsW(hdc, ctypes.byref(tm))
 
-    gdY = ascent - (min_y - 8)
-    dx = min_x - 8
-    glyphs.append((code, gh, gw, adv, gdY, dx, bytes(pix)))
+    ascent, descent = tm.tmAscent, tm.tmDescent
 
-buf = bytearray()
-buf += struct.pack(">6I", len(glyphs), 11, 48, 0, ascent, descent)
-for code, h, w, adv, gdY, dx, _ in glyphs:
-    buf += struct.pack(">7I", code, h, w, adv, gdY, dx & 0xFFFFFFFF, 0)
-for _, _, _, _, _, _, pix in glyphs:
-    buf += pix
+    y_advance = ascent + descent
 
-os.makedirs("include", exist_ok=True)
-with open("include/NotoSansBold48Digits.h", "w") as f:
-    f.write("#pragma once\n#include <pgmspace.h>\nconst uint8_t NotoSansBold48Digits[] PROGMEM = {\n")
-    for i in range(0, len(buf), 16):
-        f.write("  " + ", ".join(f"0x{b:02X}" for b in buf[i:i+16]) + ",\n")
-    f.write("};\n")
-print(f"Generated include/NotoSansBold48Digits.h ({len(buf)} bytes)")
+
+
+    W, H = px_size + 40, px_size + 40
+
+    bmi = BITMAPINFOHEADER()
+
+    bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+
+    bmi.biWidth, bmi.biHeight = W, -H
+
+    bmi.biPlanes, bmi.biBitCount = 1, 32
+
+
+
+    bits = ctypes.c_void_p()
+
+    hbmp = gdi32.CreateDIBSection(hdc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+
+    gdi32.SelectObject(hdc, hbmp)
+
+    gdi32.SetTextColor(hdc, 0x00FFFFFF)
+
+    gdi32.SetBkColor(hdc, 0x00000000)
+
+
+
+    glyphs = []
+
+    for ch in chars:
+
+        code = ord(ch)
+
+        sz = wintypes.SIZE()
+
+        gdi32.GetTextExtentPoint32W(hdc, ch, 1, ctypes.byref(sz))
+
+        adv = sz.cx
+
+        if ch == " ":
+
+            glyphs.append((code, 0, 0, adv, 0, 0, b""))
+
+            continue
+
+
+
+        ctypes.memset(bits, 0, W * H * 4)
+
+        gdi32.TextOutW(hdc, 16, 16, ch, 1)
+
+        raw = (ctypes.c_ubyte * (W * H * 4)).from_address(bits.value)
+
+
+
+        min_x, min_y, max_x, max_y = W, H, -1, -1
+
+        for y in range(H):
+
+            for x in range(W):
+
+                idx = (y * W + x) * 4
+
+                lum = (raw[idx + 2] * 77 + raw[idx + 1] * 150 + raw[idx] * 29) >> 8
+
+                if lum > 0:
+
+                    min_x, min_y = min(min_x, x), min(min_y, y)
+
+                    max_x, max_y = max(max_x, x), max(max_y, y)
+
+
+
+        if max_x < min_x:
+
+            glyphs.append((code, 0, 0, adv, 0, 0, b""))
+
+            continue
+
+
+
+        gw, gh = max_x - min_x + 1, max_y - min_y + 1
+
+        pix = bytearray(gw * gh)
+
+        for y in range(gh):
+
+            for x in range(gw):
+
+                idx = ((min_y + y) * W + (min_x + x)) * 4
+
+                pix[y * gw + x] = (raw[idx + 2] * 77 + raw[idx + 1] * 150 + raw[idx] * 29) >> 8
+
+
+
+        gdY = ascent - (min_y - 16)
+
+        dx = min_x - 16
+
+        glyphs.append((code, gh, gw, adv, gdY, dx, bytes(pix)))
+
+
+
+    buf = bytearray()
+
+    buf += struct.pack(">6I", len(glyphs), 11, px_size, y_advance, ascent, descent)
+
+    for code, h, w, adv, gdY, dx, _ in glyphs:
+
+        buf += struct.pack(">7I", code, h, w, adv, gdY & 0xFFFFFFFF, dx & 0xFFFFFFFF, 0)
+
+    for _, _, _, _, _, _, pix in glyphs:
+
+        buf += pix
+
+
+
+    os.makedirs("include", exist_ok=True)
+
+    with open(out_path, "w") as f:
+
+        f.write(f"#pragma once\n#include <pgmspace.h>\nconst uint8_t {sym_name}[] PROGMEM = {{\n")
+
+        for i in range(0, len(buf), 16):
+
+            f.write("  " + ", ".join(f"0x{b:02X}" for b in buf[i:i+16]) + ",\n")
+
+        f.write("};\n")
+
+    print(f"Generated {out_path} ({len(buf)} bytes)")
+
+
+
+if __name__ == "__main__":
+
+    digits = "0123456789.: "
+
+    full_ascii = "".join(chr(c) for c in range(32, 127))
+
+    build_vlw_header(48, digits, "NotoSansBold48Digits", "include/NotoSansBold48Digits.h")
+
+    build_vlw_header(88, digits, "NotoSansBold88Digits", "include/NotoSansBold88Digits.h")
+
+    build_vlw_header(22, full_ascii, "NotoSansBold24Full", "include/NotoSansBold24Full.h")
 ===== FILE: ota_push.py =====
 try:
     Import("env")
@@ -12409,7 +12686,7 @@ if errorlevel 1 (
 )
 
 echo [4/5] Regenerating ai_context.txt...
-powershell -NoProfile -Command "$root = (Get-Location).Path; $files = @(Get-ChildItem -Path 'src\*','include\*' -File -Include *.c,*.cpp,*.h -Exclude maldives.h,NotoSansBold36.h,NotoSansBold48Digits.h,FreeSans7pt7b.h) + @(Get-ChildItem -Path ($root + '\*') -File -Include *.ini,*.py,*.cmd,*.md,*.txt -Exclude ai_context.txt) + @(Get-ChildItem -Path 'scripts\*' -File -Include *.py -ErrorAction SilentlyContinue) + @(Get-ChildItem -Path 'tools\*' -File -Include *.cs,*.cmd,*.py,*.csproj -ErrorAction SilentlyContinue); $files | ForEach-Object { '===== FILE: ' + $_.FullName.Replace($root + '\','') + ' ====='; Get-Content $_.FullName } | Out-File -Encoding utf8 ai_context.txt"
+powershell -NoProfile -Command "$root = (Get-Location).Path; $files = @(Get-ChildItem -Path 'src\*','include\*' -File -Include *.c,*.cpp,*.h -Exclude maldives.h,NotoSansBold36.h,NotoSansBold48Digits.h,NotoSansBold88Digits.h,NotoSansBold24Full.h,FreeSans7pt7b.h) + @(Get-ChildItem -Path ($root + '\*') -File -Include *.ini,*.py,*.cmd,*.md,*.txt -Exclude ai_context.txt) + @(Get-ChildItem -Path 'scripts\*' -File -Include *.py -ErrorAction SilentlyContinue) + @(Get-ChildItem -Path 'tools\*' -File -Include *.cs,*.cmd,*.py,*.csproj -ErrorAction SilentlyContinue); $files | ForEach-Object { '===== FILE: ' + $_.FullName.Replace($root + '\','') + ' ====='; Get-Content $_.FullName } | Out-File -Encoding utf8 ai_context.txt"
 
 echo [5/5] Staging and committing to GitHub...
 powershell -NoProfile -Command "[IO.File]::WriteAllText('README.md', ([IO.File]::ReadAllText('README.md') -replace '\r?\n', \"`r`n\"), (New-Object System.Text.UTF8Encoding $false))"
@@ -13064,7 +13341,7 @@ namespace CountdownTool
                         foreach (string f in Directory.GetFiles(dir, "*.*", SearchOption.AllDirectories))
                         {
                             string ext = Path.GetExtension(f).ToLowerInvariant();
-                            if (Path.GetFileName(f).Equals("maldives.h", StringComparison.OrdinalIgnoreCase)) continue; if (ext != ".h" && ext != ".cpp" && ext != ".py" && ext != ".ps1" && ext != ".cmd" && ext != ".cs") continue;
+                            string fnLower = Path.GetFileName(f).ToLowerInvariant(); if (fnLower == "maldives.h" || fnLower == "notosansbold36.h" || fnLower == "notosansbold48digits.h" || fnLower == "notosansbold88digits.h" || fnLower == "notosansbold24full.h") continue; if (ext != ".h" && ext != ".cpp" && ext != ".py" && ext != ".ps1" && ext != ".cmd" && ext != ".cs") continue;
                             string rel = f.Substring(root.Length).TrimStart('\\', '/');
                             sw.WriteLine("\n=== FILE: " + rel + " ===");
                             sw.WriteLine(File.ReadAllText(f));

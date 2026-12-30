@@ -197,7 +197,6 @@ public:
   {
     if (font < 8) setFont(lgfx::v1::fontdata[font]);
   }
-
   void setFreeFont(const lgfx::v1::IFont *font = nullptr) { setFont(font); }
   void setFreeFont(int font)
   {
@@ -260,6 +259,8 @@ public:
   {
     setPsram(true);
   }
+  void loadFont(const uint8_t *fontData) { if (fontData) lgfx::LGFX_Sprite::loadFont(fontData); }
+  void unloadFont() { lgfx::LGFX_Sprite::unloadFont(); }
 
   using lgfx::LGFX_Sprite::pushSprite;
   void pushSprite(int32_t tx, int32_t ty)
@@ -288,7 +289,6 @@ public:
   {
     if (font < 8) setFont(lgfx::v1::fontdata[font]);
   }
-
   void setFreeFont(const lgfx::v1::IFont *font = nullptr) { setFont(font); }
   void setFreeFont(int font)
   {

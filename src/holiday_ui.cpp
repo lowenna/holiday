@@ -12,6 +12,10 @@
 #include "maldives.h"
 #include "NotoSansBold36.h"
 #include "NotoSansBold48Digits.h"
+#ifdef BOARD_WAVESHARE_43C
+#include "NotoSansBold88Digits.h"
+#include "NotoSansBold24Full.h"
+#endif
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
@@ -136,7 +140,66 @@ void displayCurrentTimeSprite(time_t rawLocal){
   }
   fillSpriteWithMaldivesSlice(topTimeSprite,0,TOP_BAR_H);
   for(int16_t y=0;y<TOP_BAR_H-1;y++)for(int16_t x=0;x<SCREEN_W;x++)topTimeSprite.drawPixel(x,y,tft.alphaBlend(165,0x0008,topTimeSprite.readPixel(x,y)));
-  const int16_t midY=TOP_BAR_H/2;drawWifiSignalBars(5,midY-7);
+  topTimeSprite.drawFastHLine(0, TOP_BAR_H - 1, SCREEN_W, 0x0451);
+  const int16_t midY=TOP_BAR_H/2;
+#ifdef BOARD_WAVESHARE_43C
+  if (SCREEN_W >= 600) {
+    int32_t r = WiFi.RSSI();
+    int b = (WiFi.status() == WL_CONNECTED) ? ((r >= -55) ? 4 : ((r >= -67) ? 3 : ((r >= -78) ? 2 : 1))) : 0;
+    uint16_t c = (b >= 3) ? 0x072E : ((b == 2) ? TFT_YELLOW : TFT_RED);
+    for (int i = 0; i < 4; i++) {
+      int bh = 6 + i * 5, bx = 14 + i * 8, by = midY + 11 - bh;
+      topTimeSprite.fillRect(bx, by, 5, bh, (i < b) ? c : 0x4208);
+    }
+    topTimeSprite.loadFont(NotoSansBold24Full);
+    topTimeSprite.setTextDatum(ML_DATUM);
+    const int16_t textY = midY - 2;
+    int x = 56, mx = SCREEN_W - 54;
+    time_t _nowUtcTop = time(nullptr);
+    time_t _depUtcTop = getDepartureUtcEpoch();
+    if (_nowUtcTop > 1700000000L && getHolidayState(_nowUtcTop) == HOLIDAY_ACTIVE && _depUtcTop > 0 && difftime(_nowUtcTop, _depUtcTop) >= 0) {
+      String d = "Day " + String(((int)difftime(_nowUtcTop, _depUtcTop) / 86400) + 1);
+      topTimeSprite.setTextColor(TFT_GOLD);
+      topTimeSprite.drawString(d, x, textY);
+      x += topTimeSprite.textWidth(d) + 14;
+    }
+    String st, sc;
+    taskENTER_CRITICAL(&gWeatherMux);
+    st = weatherTempStr;
+    sc = weatherCondStr;
+    taskEXIT_CRITICAL(&gWeatherMux);
+    topTimeSprite.setTextColor(TFT_WHITE);
+    if ((weatherGeoFailed || homeGeoFailed) && x < mx) {
+      topTimeSprite.setTextColor(TFT_ORANGE);
+      topTimeSprite.drawString(weatherGeoFailed ? "Destination not found" : "Home not found", x, textY);
+    } else if (gWeatherEnabled && st.length() > 0 && x < mx) {
+      topTimeSprite.drawString(st, x, textY);
+      int tw = topTimeSprite.textWidth(st);
+      topTimeSprite.drawCircle(x + tw + 4, textY - 6, 3, TFT_WHITE);
+      topTimeSprite.drawCircle(x + tw + 4, textY - 6, 2, TFT_WHITE);
+      String sf = "C " + (sc.startsWith("C ") ? sc.substring(2) : sc);
+      while (sf.length() > 0 && (x + tw + 11 + topTimeSprite.textWidth(sf)) > mx) sf.remove(sf.length() - 1);
+      if (sf.length() > 0) topTimeSprite.drawString(sf, x + tw + 11, textY);
+    } else if (x < mx) {
+      String ss = WiFi.SSID();
+      while (ss.length() > 0 && (x + topTimeSprite.textWidth(ss)) > mx) ss.remove(ss.length() - 1);
+      topTimeSprite.drawString(ss, x, textY);
+    }
+    topTimeSprite.unloadFont();
+    topTimeSprite.setTextDatum(TL_DATUM);
+    int gcx = SCREEN_W - 24, gcy = midY;
+    for (int i = 0; i < 8; i++) {
+      float a = i * 0.7854f;
+      topTimeSprite.fillRoundRect(gcx + (int)roundf(cosf(a) * 11.5f) - 2, gcy + (int)roundf(sinf(a) * 11.5f) - 2, 5, 5, 1, TFT_WHITE);
+    }
+    topTimeSprite.fillCircle(gcx, gcy, 9, TFT_WHITE);
+    topTimeSprite.fillCircle(gcx, gcy, 4, 0x0842);
+    topTimeSprite.drawCircle(gcx, gcy, 5, 0x7BEF);
+    topTimeSprite.pushSprite(0, 0);
+    return;
+  }
+#endif
+  drawWifiSignalBars(5,midY-7);
   topTimeSprite.setFreeFont(nullptr);topTimeSprite.setTextFont(2);topTimeSprite.setTextSize(1);topTimeSprite.setTextDatum(ML_DATUM);
   int x=27,mx=SCREEN_W-26;
   time_t _nowUtcTop = time(nullptr);
@@ -154,28 +217,23 @@ void drawWhere(bool isArrived){
   if(gF1ModeEnabled){F1SessionInfo ns={};String gp,loc;int r=0,sn=2026;if(getNextF1Session(ns,gp,loc,r,sn)){labelText=loc.length()>0?loc:gp;subPillText="Next: "+String(ns.fullName);}else{labelText="Formula 1";subPillText=f1FetchInProgress?"Syncing schedule...":"Waiting for F1 data";}}
   if(labelText.length()==0)labelText="Holiday";
   if(DISP_W>=600){
-    const int16_t boxY=TOP_BAR_H+8,boxH=56,halfH=boxH;
-    if(countdownFgSprite.width()!=SCREEN_W||countdownFgSprite.height()<halfH){countdownFgSprite.deleteSprite();countdownFgSprite.setColorDepth(16);if(countdownFgSprite.createSprite(SCREEN_W,108)==nullptr)return;}
-    for(int half=0;half<2;half++){
-      int16_t yOff=half*halfH,curH=min(halfH,(int16_t)(boxH-yOff));if(curH<=0)break;
-      fillSpriteWithMaldivesSlice(countdownFgSprite,boxY+yOff,curH);
-      uint16_t aaBg=countdownFgSprite.readPixel(SCREEN_W/2,curH/2);
-#ifdef BOARD_WAVESHARE_43C
-      countdownFgSprite.setFont(&fonts::FreeSansBold24pt7b);
-#else
-      countdownFgSprite.loadFont(NotoSansBold36);
-#endif
-      countdownFgSprite.setTextDatum(MC_DATUM);
-      int16_t cx=SCREEN_W/2,cy=(boxH/2)-yOff;
-      countdownFgSprite.setTextColor(tft.alphaBlend(175,0x0008,aaBg));countdownFgSprite.drawString(labelText,cx+2,cy+2);
-      countdownFgSprite.setTextColor(gF1ModeEnabled?TFT_WHITE:(isArrived?TFT_GOLD:TFT_WHITE));countdownFgSprite.drawString(labelText,cx,cy);
-#ifdef BOARD_WAVESHARE_43C
-      countdownFgSprite.setFreeFont(nullptr);
-#else
-      countdownFgSprite.unloadFont();
-#endif
-      countdownFgSprite.pushSprite(0,boxY+yOff,0,0,SCREEN_W,curH);
-    }
+    const int16_t boxY=TOP_BAR_H+2,boxH=72;
+    if(countdownFgSprite.width()!=SCREEN_W||countdownFgSprite.height()<boxH){countdownFgSprite.deleteSprite();countdownFgSprite.setColorDepth(16);if(countdownFgSprite.createSprite(SCREEN_W,112)==nullptr)return;}
+    fillSpriteWithMaldivesSlice(countdownFgSprite,boxY,boxH);
+    countdownFgSprite.loadFont(NotoSansBold36);
+    countdownFgSprite.setTextSize(2);
+    if(countdownFgSprite.textWidth(labelText) > (SCREEN_W - 40)) countdownFgSprite.setTextSize(1);
+    countdownFgSprite.setTextDatum(MC_DATUM);
+    int16_t cx=SCREEN_W/2,cy=(boxH/2)+5;
+    countdownFgSprite.setTextColor(0x0008);
+    countdownFgSprite.drawString(labelText,cx+3,cy+3);
+    countdownFgSprite.drawString(labelText,cx+2,cy+2);
+    countdownFgSprite.setTextColor(gF1ModeEnabled?TFT_WHITE:(isArrived?TFT_GOLD:TFT_WHITE));
+    countdownFgSprite.drawString(labelText,cx,cy);
+    countdownFgSprite.setTextSize(1);
+    countdownFgSprite.unloadFont();
+    countdownFgSprite.setTextDatum(TL_DATUM);
+    countdownFgSprite.pushSprite(0,boxY,0,0,SCREEN_W,boxH);
     if(gF1ModeEnabled&&subPillText.length()>0){tft.setFreeFont(nullptr);tft.setTextFont(2);int16_t pw=tft.textWidth(subPillText,2)+18; int16_t ph=22; int16_t px=(SCREEN_W-pw)/2; int16_t py=boxY+boxH+4;tft.fillRoundRect(px,py,pw,ph,11,0x3000);tft.drawRoundRect(px,py,pw,ph,11,UI_DANGER);tft.setTextDatum(MC_DATUM);tft.setTextColor(TFT_WHITE,0x3000);tft.drawString(subPillText,SCREEN_W/2,py+(ph/2),2);tft.setTextDatum(TL_DATUM);}
     return;
   }
@@ -214,7 +272,48 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   const int16_t startX = (SCREEN_W - totalW) / 2;
 
 #ifdef BOARD_WAVESHARE_43C
-  if (bigCd) { if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); if (countdownFgSprite.createSprite(SCREEN_W, boxH) == nullptr) return; } countdownFgSprite.setSwapBytes(true); if (inDimClockMode) countdownFgSprite.fillSprite(TFT_BLACK); else fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH); countdownFgSprite.setSwapBytes(true); uint16_t aaBg = inDimClockMode ? TFT_BLACK : countdownFgSprite.readPixel(SCREEN_W / 2, boxH / 2); uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg); countdownFgSprite.setFont(&fonts::DejaVu72); countdownFgSprite.setTextSize(1); countdownFgSprite.setTextDatum(MC_DATUM); auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) { int16_t cx = startX; char chStr[2] = {0, 0}; for (int i = 0; i < len; i++) { char ch = mainStr[i]; int16_t cw = (ch == 58 || ch == 46) ? sepW : digitW; if (ch == 58 && !showColon) { cx += cw; continue; } countdownFgSprite.setTextColor(fg); chStr[0] = ch; countdownFgSprite.drawString(chStr, cx + (cw / 2) + dx, (boxH / 2) - 4 + dy); cx += cw; } }; if (!inDimClockMode) drawPass(3, 3, shCol); drawPass(0, 0, mainCol); countdownFgSprite.setFreeFont(nullptr); countdownFgSprite.setTextSize(1); countdownFgSprite.setTextDatum(TL_DATUM); countdownFgSprite.pushSprite(0, boxY, 0, 0, SCREEN_W, boxH); return; }
+  if (bigCd) {
+    if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH) {
+      countdownFgSprite.deleteSprite();
+      countdownFgSprite.setColorDepth(16);
+      if (countdownFgSprite.createSprite(SCREEN_W, 112) == nullptr) return;
+    }
+    countdownFgSprite.setSwapBytes(true);
+    if (inDimClockMode) countdownFgSprite.fillSprite(TFT_BLACK);
+    else fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
+    countdownFgSprite.setSwapBytes(true);
+    uint16_t shCol = inDimClockMode ? TFT_BLACK : 0x0008;
+    countdownFgSprite.loadFont(NotoSansBold36);
+    countdownFgSprite.setTextSize(2);
+    countdownFgSprite.setTextDatum(MC_DATUM);
+    const int16_t bDigitW = compact ? 45 : 48;
+    const int16_t bSepW   = compact ? 18 : 20;
+    int16_t bTotalW = 0;
+    for (int i = 0; i < len; i++) bTotalW += (mainStr[i] == 58 || mainStr[i] == 46) ? bSepW : bDigitW;
+    const int16_t bStartX = (SCREEN_W - bTotalW) / 2;
+    auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
+      int16_t cx = bStartX;
+      char chStr[2] = {0, 0};
+      for (int i = 0; i < len; i++) {
+        char ch = mainStr[i];
+        int16_t cw = (ch == 58 || ch == 46) ? bSepW : bDigitW;
+        uint16_t drawCol = fg;
+        if (ch == 58 && !showColon) { drawCol = inDimClockMode ? 0x2104 : tft.alphaBlend(85, fg, shCol); }
+        countdownFgSprite.setTextColor(drawCol);
+        chStr[0] = ch;
+        countdownFgSprite.drawString(chStr, cx + (cw / 2) + dx, (boxH / 2) + 2 + dy);
+        cx += cw;
+      }
+    };
+    if (!inDimClockMode) { drawPass(4, 4, shCol); drawPass(2, 2, shCol); }
+    drawPass(0, 0, mainCol);
+    countdownFgSprite.setTextSize(1);
+    countdownFgSprite.unloadFont();
+    countdownFgSprite.setTextSize(1);
+    countdownFgSprite.setTextDatum(TL_DATUM);
+    countdownFgSprite.pushSprite(0, boxY, 0, 0, SCREEN_W, boxH);
+    return;
+  }
 #endif
 
   if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); if (countdownFgSprite.createSprite(SCREEN_W, halfH) == nullptr) return; }
