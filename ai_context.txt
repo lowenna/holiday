@@ -1,4 +1,4 @@
-# AI Context Bundle - Generated 2026-12-30 17:14:50Z
+# AI Context Bundle - Generated 2026-12-30 17:30:40Z
 
 === FILE: User_Setup.h ===
 //                            USER DEFINED SETTINGS
@@ -644,7 +644,7 @@ if __name__ == "__main__":
 
 === FILE: firmware\\version.json ===
 {
-  "version": "2026.12.30.1714",
+  "version": "2026.12.30.1729",
   "url": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
   "urls": {
     "aztouch": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
@@ -921,7 +921,7 @@ void updateF1Audio();
 
 === FILE: include\fw_version.h ===
 #pragma once
-#define FW_VERSION "2026.12.30.1714"
+#define FW_VERSION "2026.12.30.1729"
 
 
 === FILE: include\gpiopins.h ===
@@ -14693,8 +14693,7 @@ void drawWeatherBadge()
         Serial.println("[WX] Have no weather text to draw");
         return;
     }
-    Serial.printf("[WX] Updating bottom weather & forecast bar: %s deg %s\n",
-                  weatherTempStr.c_str(), weatherCondStr.c_str());
+    static String sLastWxLog = ""; String curWxLog = weatherTempStr + "|" + weatherCondStr; if (curWxLog != sLastWxLog) { sLastWxLog = curWxLog; Serial.printf("[WX] Updating bottom weather & forecast bar: %s deg %s\\n", weatherTempStr.c_str(), weatherCondStr.c_str()); }
 
     displaySSIDAndWhen();
     drawHourlyForecastBar();
@@ -15211,6 +15210,7 @@ void startBackgroundWeatherFetch()
         weatherFetchInProgress = false;
     }
 }
+
 
 
 
@@ -16563,11 +16563,11 @@ private void RefreshVersionComparison() {
 
             btnTabFlash = MakeTabButton("Flash Firmware", 22, 0);
             btnTabBuild = MakeTabButton("Build && Publish", 168, 1);
-            btnTabSerial = MakeTabButton("Serial Monitor", 314, 2);
+            btnTabSerial = MakeTabButton("Serial Monitor", 314, 2); btnTabScreen = MakeTabButton("Live Screen", 460, 3);
 
             tabStrip.Controls.Add(btnTabFlash);
             tabStrip.Controls.Add(btnTabBuild);
-            tabStrip.Controls.Add(btnTabSerial);
+            tabStrip.Controls.Add(btnTabSerial); tabStrip.Controls.Add(btnTabScreen);
             this.Controls.Add(tabStrip);
 
             int contentTop = isDeveloperMode ? 116 : 74;
@@ -16899,7 +16899,7 @@ private void RefreshVersionComparison() {
             wireCardClick(cardUsb, () => SelectConnection(true));
             wireCardClick(cardWifi, () => SelectConnection(false));
 
-            BuildDevPanels();
+            BuildDevPanels(); BuildLiveScreenPanel(contentTop);
         }
 
 
@@ -17260,9 +17260,9 @@ private void RefreshVersionComparison() {
             activeTabIndex = idx;
             if (panelFlash != null) panelFlash.Visible = (idx == 0);
             if (panelBuild != null) panelBuild.Visible = (idx == 1);
-            if (panelSerial != null) panelSerial.Visible = (idx == 2);
+            if (panelSerial != null) panelSerial.Visible = (idx == 2); if (panelScreen != null) panelScreen.Visible = (idx == 3);
 
-            Button[] tabs = new Button[] { btnTabFlash, btnTabBuild, btnTabSerial };
+            Button[] tabs = new Button[] { btnTabFlash, btnTabBuild, btnTabSerial, btnTabScreen };
             for (int i = 0; i < tabs.Length; i++)
             {
                 if (tabs[i] == null) continue;
@@ -17272,7 +17272,7 @@ private void RefreshVersionComparison() {
             }
 
             if (idx == 1 && panelBuild != null) panelBuild.BringToFront();
-            else if (idx == 2 && panelSerial != null) panelSerial.BringToFront();
+            else if (idx == 2 && panelSerial != null) panelSerial.BringToFront(); else if (idx == 3 && panelScreen != null) { panelScreen.BringToFront(); var t = RefreshLiveScreenAsync(true); }
             else if (panelFlash != null) panelFlash.BringToFront();
 
             if (tabStrip != null && tabStrip.Visible) tabStrip.BringToFront();
@@ -17372,6 +17372,7 @@ private void RefreshVersionComparison() {
         }
 }
 }
+
 
 
 
@@ -18435,4 +18436,9 @@ namespace CountdownTool
 
 
 
+
+
+=== FILE: tools\CountdownTool.Screen.cs ===
+using System;using System.Drawing;using System.IO;using System.Net;using System.Threading.Tasks;using System.Windows.Forms;namespace CountdownTool{public partial class MainForm{private Panel panelScreen;private Button btnTabScreen;private ComboBox cmbScreenHost;private CheckBox chkScreenAuto;private PictureBox pbLiveScreen;private Label lblScreenInfo;private Timer tmrScreen;private bool screenFetchBusy=false;private Point screenDownPt=Point.Empty;private void BuildLiveScreenPanel(int contentTop){panelScreen=new Panel{Location=new Point(0,contentTop),Size=new Size(740,412),BackColor=Color.FromArgb(248,250,252),Visible=false};Panel tb=new Panel{Location=new Point(22,10),Size=new Size(696,40),BackColor=Color.White};Label lh=new Label{Text="Device:",Location=new Point(12,10),Size=new Size(54,20),Font=new Font("Segoe UI",9f),ForeColor=ColText};cmbScreenHost=new ComboBox{Location=new Point(68,8),Size=new Size(240,24),Font=new Font("Segoe UI",9f)};cmbScreenHost.Items.Add("countdown-9420.local");cmbScreenHost.Items.Add("countdown-3811.local");cmbScreenHost.SelectedIndex=0;Button br=new Button{Text="Refresh",Location=new Point(320,7),Size=new Size(86,26),Font=new Font("Segoe UI",9f),BackColor=Color.White,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand};br.FlatAppearance.BorderColor=ColBorder;br.Click+=async(s,e)=>await RefreshLiveScreenAsync(true);chkScreenAuto=new CheckBox{Text="Auto (1.5s)",Location=new Point(418,10),Size=new Size(108,20),Font=new Font("Segoe UI",9f),Checked=true,Cursor=Cursors.Hand};tb.Controls.Add(lh);tb.Controls.Add(cmbScreenHost);tb.Controls.Add(br);tb.Controls.Add(chkScreenAuto);panelScreen.Controls.Add(tb);Panel fr=new Panel{Location=new Point(22,56),Size=new Size(696,326),BackColor=Color.FromArgb(15,23,42)};pbLiveScreen=new PictureBox{Location=new Point(88,3),Size=new Size(520,312),SizeMode=PictureBoxSizeMode.StretchImage,BackColor=Color.Black,Cursor=Cursors.Hand};fr.Controls.Add(pbLiveScreen);panelScreen.Controls.Add(fr);lblScreenInfo=new Label{Text="Click or drag to tap/swipe",Location=new Point(22,388),Size=new Size(696,20),Font=new Font("Segoe UI",8.5f),ForeColor=ColMuted};panelScreen.Controls.Add(lblScreenInfo);this.Controls.Add(panelScreen);
+pbLiveScreen.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left)screenDownPt=e.Location;};pbLiveScreen.MouseUp+=async(s,e)=>{if(e.Button!=MouseButtons.Left||pbLiveScreen.Image==null)return;int w=pbLiveScreen.Image.Width,h=pbLiveScreen.Image.Height;await SendLiveScreenTouchAsync(Math.Max(0,Math.Min(w-1,(screenDownPt.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(screenDownPt.Y*h)/pbLiveScreen.Height)),Math.Max(0,Math.Min(w-1,(e.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(e.Y*h)/pbLiveScreen.Height)));};tmrScreen=new Timer{Interval=1500};tmrScreen.Tick+=async(s,e)=>{if(isDeveloperMode&&activeTabIndex==3&&chkScreenAuto.Checked)await RefreshLiveScreenAsync(false);};tmrScreen.Start();}private string GetActiveScreenHost(){return(cmbScreenHost!=null&&!string.IsNullOrWhiteSpace(cmbScreenHost.Text))?cmbScreenHost.Text.Trim():((selectedBoard=="waveshare-43c")?"countdown-9420.local":"countdown-3811.local");}private async Task RefreshLiveScreenAsync(bool logErr){if(screenFetchBusy)return;screenFetchBusy=true;string host=GetActiveScreenHost();try{string url="http://"+host+"/screen.bmp?t="+DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();byte[] b=await Task.Run(()=>{using(var wc=new WebClient())return wc.DownloadData(url);});using(var ms=new MemoryStream(b))using(Image img=Image.FromStream(ms)){Bitmap cp=new Bitmap(img);pbLiveScreen.Size=cp.Width<cp.Height?new Size(416,312):new Size(520,312);pbLiveScreen.Location=cp.Width<cp.Height?new Point(140,3):new Point(88,3);Image old=pbLiveScreen.Image;pbLiveScreen.Image=cp;if(old!=null)old.Dispose();lblScreenInfo.Text="Live: "+host+" ("+cp.Width+"x"+cp.Height+")";}}catch(Exception ex){if(logErr)AppendLog("[SCREEN] "+host+": "+ex.Message);lblScreenInfo.Text="Waiting for "+host+"...";}finally{screenFetchBusy=false;}}private async Task SendLiveScreenTouchAsync(int x1,int y1,int x2,int y2){string host=GetActiveScreenHost();bool sw=(Math.Abs(x2-x1)>18||Math.Abs(y2-y1)>18);string url=sw?string.Format("http://{0}/tap?x1={1}&y1={2}&x2={3}&y2={4}",host,x1,y1,x2,y2):string.Format("http://{0}/tap?x={1}&y={2}",host,x2,y2);try{await Task.Run(()=>{using(var wc=new WebClient())wc.DownloadString(url);});await Task.Delay(250);await RefreshLiveScreenAsync(false);}catch(Exception ex){AppendLog("[SCREEN] Touch error: "+ex.Message);}}}}
 

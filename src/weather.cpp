@@ -1,4 +1,4 @@
-#include "nvs_config.h"
+﻿#include "nvs_config.h"
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
 #else
@@ -875,8 +875,7 @@ void drawWeatherBadge()
         Serial.println("[WX] Have no weather text to draw");
         return;
     }
-    Serial.printf("[WX] Updating bottom weather & forecast bar: %s deg %s\n",
-                  weatherTempStr.c_str(), weatherCondStr.c_str());
+    static String sLastWxLog = ""; String curWxLog = weatherTempStr + "|" + weatherCondStr; if (curWxLog != sLastWxLog) { sLastWxLog = curWxLog; Serial.printf("[WX] Updating bottom weather & forecast bar: %s deg %s\\n", weatherTempStr.c_str(), weatherCondStr.c_str()); }
 
     displaySSIDAndWhen();
     drawHourlyForecastBar();
@@ -1393,4 +1392,5 @@ void startBackgroundWeatherFetch()
         weatherFetchInProgress = false;
     }
 }
+
 

@@ -431,11 +431,11 @@ private void RefreshVersionComparison() {
 
             btnTabFlash = MakeTabButton("Flash Firmware", 22, 0);
             btnTabBuild = MakeTabButton("Build && Publish", 168, 1);
-            btnTabSerial = MakeTabButton("Serial Monitor", 314, 2);
+            btnTabSerial = MakeTabButton("Serial Monitor", 314, 2); btnTabScreen = MakeTabButton("Live Screen", 460, 3);
 
             tabStrip.Controls.Add(btnTabFlash);
             tabStrip.Controls.Add(btnTabBuild);
-            tabStrip.Controls.Add(btnTabSerial);
+            tabStrip.Controls.Add(btnTabSerial); tabStrip.Controls.Add(btnTabScreen);
             this.Controls.Add(tabStrip);
 
             int contentTop = isDeveloperMode ? 116 : 74;
@@ -767,7 +767,7 @@ private void RefreshVersionComparison() {
             wireCardClick(cardUsb, () => SelectConnection(true));
             wireCardClick(cardWifi, () => SelectConnection(false));
 
-            BuildDevPanels();
+            BuildDevPanels(); BuildLiveScreenPanel(contentTop);
         }
 
 
@@ -1128,9 +1128,9 @@ private void RefreshVersionComparison() {
             activeTabIndex = idx;
             if (panelFlash != null) panelFlash.Visible = (idx == 0);
             if (panelBuild != null) panelBuild.Visible = (idx == 1);
-            if (panelSerial != null) panelSerial.Visible = (idx == 2);
+            if (panelSerial != null) panelSerial.Visible = (idx == 2); if (panelScreen != null) panelScreen.Visible = (idx == 3);
 
-            Button[] tabs = new Button[] { btnTabFlash, btnTabBuild, btnTabSerial };
+            Button[] tabs = new Button[] { btnTabFlash, btnTabBuild, btnTabSerial, btnTabScreen };
             for (int i = 0; i < tabs.Length; i++)
             {
                 if (tabs[i] == null) continue;
@@ -1140,7 +1140,7 @@ private void RefreshVersionComparison() {
             }
 
             if (idx == 1 && panelBuild != null) panelBuild.BringToFront();
-            else if (idx == 2 && panelSerial != null) panelSerial.BringToFront();
+            else if (idx == 2 && panelSerial != null) panelSerial.BringToFront(); else if (idx == 3 && panelScreen != null) { panelScreen.BringToFront(); var t = RefreshLiveScreenAsync(true); }
             else if (panelFlash != null) panelFlash.BringToFront();
 
             if (tabStrip != null && tabStrip.Visible) tabStrip.BringToFront();
@@ -1240,6 +1240,7 @@ private void RefreshVersionComparison() {
         }
 }
 }
+
 
 
 
