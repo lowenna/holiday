@@ -609,7 +609,12 @@ namespace CountdownTool
                 }
                 else
                 {
-                    AppendLog("[USB] Writing app image at 0x10000 (bootloader/partitions not found locally).");
+                    AppendLog("[USB] Erasing otadata (0xe000) and writing app image at 0x10000.");
+                    string eraseArgs = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} erase_region 0xe000 0x2000", esptool, chip, portName, baud);
+                    bool isExeErase = esptool.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+                    string runnerErase = isExeErase ? esptool : pythonExe;
+                    if (isExeErase && eraseArgs.StartsWith("\"" + esptool + "\"")) eraseArgs = eraseArgs.Substring(esptool.Length + 2).TrimStart();
+                    await RunExternalProcessAsync(runnerErase, eraseArgs, workspaceRoot, line => AppendLog(line));
                 }
                 flashParts.Add(string.Format("0x10000 \"{0}\"", tempBin));
 

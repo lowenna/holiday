@@ -507,5 +507,22 @@ void openWaveshareOnScreenWifi() {
     tft.setTextColor(TFT_CYAN, 0x18E3);
     tft.drawString(String(WiFi.RSSI(i)) + " dBm", DISP_W - 44, y + 27, 2);
   }
+
+  unsigned long startWait = millis();
+  bool wasDown = true;
+  uint16_t tx = 0, ty = 0;
+  while (millis() - startWait < 30000UL)
+  {
+    otaServer.handleClient();
+    LcarsAudio::update();
+    bool down = getTouchPixel(tx, ty);
+    if (down && !wasDown && tx >= (DISP_W - 140) && ty <= 56)
+    {
+      LcarsAudio::beepLow();
+      break;
+    }
+    wasDown = down;
+    delay(25);
+  }
 }
 #endif

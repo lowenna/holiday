@@ -383,10 +383,14 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       pCtx.clearRect(0, 0, 320, 240);
       pCtx.drawImage(img, (320 - srcW * pScale) / 2, (240 - srcH * pScale) / 2, srcW * pScale, srcH * pScale);
 
+      const saveBtn = document.getElementById('saveSettingsBtn');
+      if (keepForUpload && saveBtn) saveBtn.disabled = true;
+
       Promise.all([
         encodeCoverJpeg(img, 320, 240, 0.85),
         encodeCoverJpeg(img, 800, 480, 0.86)
       ]).then(function(blobs) {
+        if (saveBtn) saveBtn.disabled = false;
         const b320 = blobs[0], b800 = blobs[1];
         if (!b320 || !b800) return;
         const isBig = (DISP_W >= 600);

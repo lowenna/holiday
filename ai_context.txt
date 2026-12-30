@@ -630,6 +630,23 @@ void openWaveshareOnScreenWifi() {
     tft.setTextColor(TFT_CYAN, 0x18E3);
     tft.drawString(String(WiFi.RSSI(i)) + " dBm", DISP_W - 44, y + 27, 2);
   }
+
+  unsigned long startWait = millis();
+  bool wasDown = true;
+  uint16_t tx = 0, ty = 0;
+  while (millis() - startWait < 30000UL)
+  {
+    otaServer.handleClient();
+    LcarsAudio::update();
+    bool down = getTouchPixel(tx, ty);
+    if (down && !wasDown && tx >= (DISP_W - 140) && ty <= 56)
+    {
+      LcarsAudio::beepLow();
+      break;
+    }
+    wasDown = down;
+    delay(25);
+  }
 }
 #endif
 ===== FILE: src\f1.cpp =====
@@ -5022,7 +5039,7 @@ extern TFT_eSprite topTimeSprite;
 extern TFT_eSprite countdownFgSprite;
 extern void initSprites();
 extern bool gWeatherEnabled;
-extern void fetchDestinationWeather();
+extern void startBackgroundWeatherFetch();
 
 void openIssTrackerScreen()
 {
@@ -5052,7 +5069,7 @@ void openIssTrackerScreen()
 
   if ((!hasCachedCoords || !hasHomeCoords) && WiFi.status() == WL_CONNECTED)
   {
-    fetchDestinationWeather();
+    startBackgroundWeatherFetch();
   }
 
   tft.drawFastHLine(12, footY, DISP_W - 24, ISS_BORDER);
@@ -5374,7 +5391,7 @@ static void connectWifiOnBoot(WiFiMulti &wifiMulti, int savedWifiCount, const St
 // Synchronizes system clock via NTP with automatic HTTPS Date header fallback
 static void syncClockOnBoot(bool &triggerTouchCal)
 {
-  configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
+  configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "time.cloudflare.com");
   struct tm timeinfo;
   unsigned long ntpStartMs = millis(), lastNtpDotMs = 0, lastHttpFallbackMs = 0;
   int ntpDotStep = 0;
@@ -5404,7 +5421,7 @@ static void syncClockOnBoot(bool &triggerTouchCal)
         usedHttpFallback = true;
         break;
       }
-      configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
+      configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "time.cloudflare.com");
     }
 
     if (now - lastNtpDotMs >= 300UL)
@@ -6856,7 +6873,7 @@ extern float homeLat;
 extern float homeLon;
 extern bool hasHomeCoords;
 extern void initSprites();
-extern void fetchDestinationWeather();
+extern void startBackgroundWeatherFetch();
 extern long getEffectiveDestOffsetSec();
 
 extern void drawModernHeader(const char *title, const char *badgeText = nullptr);
@@ -7270,7 +7287,8 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
       }
       else
       {
-        { time_t _ae = getActiveLocalEpoch(riseUtc); gmtime_r(&_ae, &rTm); };
+        time_t homeEp = getHomeLocalEpoch(riseUtc);
+        gmtime_r(&homeEp, &rTm);
       }
       char tBuf[12];
       snprintf(tBuf, sizeof(tBuf), "%02d:%02d", rTm.tm_hour, rTm.tm_min);
@@ -7324,7 +7342,7 @@ void openPlanetsTrackerScreen()
 
   if ((!hasCachedCoords || !hasHomeCoords) && WiFi.status() == WL_CONNECTED)
   {
-    fetchDestinationWeather();
+    startBackgroundWeatherFetch();
   }
 
   tft.drawFastHLine(12, footY, DISP_W - 24, PL_BORDER);
@@ -7701,7 +7719,8 @@ int8_t consumeWaveshareSwipe()
 void updateWaveshareGestures()
 {
   uint16_t tx = 0, ty = 0;
-  if (tft.getTouch(&tx, &ty))
+  bool hasTouch = (gVirtualSwipeSteps > 0) ? getTouchPixel(tx, ty) : tft.getTouch(&tx, &ty);
+  if (hasTouch)
   {
     if (!sWsTouchActive)
     {
@@ -7732,7 +7751,7 @@ void updateWaveshareGestures()
 ===== FILE: src\ui_widgets.cpp =====
 #include "ui_widgets.h"
 #include "display_config.h"
-#include "display_config.h"
+#include "audio.h"
 #include "gpiopins.h"
 extern void playBeep(uint16_t freq, uint16_t durMs);
 #include <WiFi.h>
@@ -7941,6 +7960,7 @@ void showSystemMonitorScreen()
   {
     unsigned long loopStartUs = micros();
     otaServer.handleClient();
+    LcarsAudio::update();
 
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching &&
@@ -9577,16 +9597,18 @@ static void handleScreenBmp()
   client.setNoDelay(true);
   const uint32_t w = tft.width(), h = tft.height(), rowBytes = w * 3, imageSize = rowBytes * h, fileSize = 54 + imageSize;
   uint32_t negH = (uint32_t)(-(int32_t)h);
-  uint8_t *buf = (uint8_t *)ps_malloc(rowBytes * 32); if (!buf) buf = (uint8_t *)malloc(rowBytes * 32);
+  uint16_t burstRows = 32;
+  uint8_t *buf = (uint8_t *)ps_malloc(rowBytes * burstRows);
+  if (!buf) { burstRows = 8; buf = (uint8_t *)malloc(rowBytes * burstRows); }
   if (!buf) { gScreenCaptureBusy = false; otaServer.send(503, "text/plain", "Busy"); return; }
 
   client.print("HTTP/1.1 200 OK\r\nContent-Type: image/bmp\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + String(fileSize) + "\r\n\r\n");
   uint8_t hdr[54] = {'B','M',(uint8_t)fileSize,(uint8_t)(fileSize>>8),(uint8_t)(fileSize>>16),(uint8_t)(fileSize>>24),0,0,0,0,54,0,0,0,40,0,0,0,(uint8_t)w,(uint8_t)(w>>8),(uint8_t)(w>>16),(uint8_t)(w>>24),(uint8_t)negH,(uint8_t)(negH>>8),(uint8_t)(negH>>16),(uint8_t)(negH>>24),1,0,24,0,0,0,0,0,(uint8_t)imageSize,(uint8_t)(imageSize>>8),(uint8_t)(imageSize>>16),(uint8_t)(imageSize>>24),0x13,0x0B,0,0,0x13,0x0B,0,0,0,0,0,0,0,0,0,0};
   client.write(hdr, sizeof(hdr));
 
-  for (uint16_t y = 0; y < tft.height() && client.connected(); y += 32)
+  for (uint16_t y = 0; y < tft.height() && client.connected(); y += burstRows)
   {
-    uint16_t rows = min((uint16_t)32, (uint16_t)(tft.height() - y));
+    uint16_t rows = min((uint16_t)burstRows, (uint16_t)(tft.height() - y));
     tft.readRectRGB(0, y, tft.width(), rows, buf);
     for (uint32_t i = 0; i < rows * rowBytes; i += 3) { uint8_t t = buf[i]; buf[i] = buf[i + 2]; buf[i + 2] = t; }
     size_t want = rows * rowBytes;
@@ -10144,7 +10166,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1947"
+#define FW_VERSION "2026.12.30.1954"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -10630,10 +10652,14 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       pCtx.clearRect(0, 0, 320, 240);
       pCtx.drawImage(img, (320 - srcW * pScale) / 2, (240 - srcH * pScale) / 2, srcW * pScale, srcH * pScale);
 
+      const saveBtn = document.getElementById('saveSettingsBtn');
+      if (keepForUpload && saveBtn) saveBtn.disabled = true;
+
       Promise.all([
         encodeCoverJpeg(img, 320, 240, 0.85),
         encodeCoverJpeg(img, 800, 480, 0.86)
       ]).then(function(blobs) {
+        if (saveBtn) saveBtn.disabled = false;
         const b320 = blobs[0], b800 = blobs[1];
         if (!b320 || !b800) return;
         const isBig = (DISP_W >= 600);
@@ -14697,7 +14723,12 @@ namespace CountdownTool
                 }
                 else
                 {
-                    AppendLog("[USB] Writing app image at 0x10000 (bootloader/partitions not found locally).");
+                    AppendLog("[USB] Erasing otadata (0xe000) and writing app image at 0x10000.");
+                    string eraseArgs = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} erase_region 0xe000 0x2000", esptool, chip, portName, baud);
+                    bool isExeErase = esptool.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+                    string runnerErase = isExeErase ? esptool : pythonExe;
+                    if (isExeErase && eraseArgs.StartsWith("\"" + esptool + "\"")) eraseArgs = eraseArgs.Substring(esptool.Length + 2).TrimStart();
+                    await RunExternalProcessAsync(runnerErase, eraseArgs, workspaceRoot, line => AppendLog(line));
                 }
                 flashParts.Add(string.Format("0x10000 \"{0}\"", tempBin));
 

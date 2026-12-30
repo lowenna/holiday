@@ -899,7 +899,7 @@ extern TFT_eSprite topTimeSprite;
 extern TFT_eSprite countdownFgSprite;
 extern void initSprites();
 extern bool gWeatherEnabled;
-extern void fetchDestinationWeather();
+extern void startBackgroundWeatherFetch();
 
 void openIssTrackerScreen()
 {
@@ -929,7 +929,7 @@ void openIssTrackerScreen()
 
   if ((!hasCachedCoords || !hasHomeCoords) && WiFi.status() == WL_CONNECTED)
   {
-    fetchDestinationWeather();
+    startBackgroundWeatherFetch();
   }
 
   tft.drawFastHLine(12, footY, DISP_W - 24, ISS_BORDER);

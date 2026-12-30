@@ -25,7 +25,7 @@ extern float homeLat;
 extern float homeLon;
 extern bool hasHomeCoords;
 extern void initSprites();
-extern void fetchDestinationWeather();
+extern void startBackgroundWeatherFetch();
 extern long getEffectiveDestOffsetSec();
 
 extern void drawModernHeader(const char *title, const char *badgeText = nullptr);
@@ -439,7 +439,8 @@ static void renderPlanetsScreen(bool focusAbroad, int selectedIdx)
       }
       else
       {
-        { time_t _ae = getActiveLocalEpoch(riseUtc); gmtime_r(&_ae, &rTm); };
+        time_t homeEp = getHomeLocalEpoch(riseUtc);
+        gmtime_r(&homeEp, &rTm);
       }
       char tBuf[12];
       snprintf(tBuf, sizeof(tBuf), "%02d:%02d", rTm.tm_hour, rTm.tm_min);
@@ -493,7 +494,7 @@ void openPlanetsTrackerScreen()
 
   if ((!hasCachedCoords || !hasHomeCoords) && WiFi.status() == WL_CONNECTED)
   {
-    fetchDestinationWeather();
+    startBackgroundWeatherFetch();
   }
 
   tft.drawFastHLine(12, footY, DISP_W - 24, PL_BORDER);

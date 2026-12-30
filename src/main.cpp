@@ -229,7 +229,7 @@ static void connectWifiOnBoot(WiFiMulti &wifiMulti, int savedWifiCount, const St
 // Synchronizes system clock via NTP with automatic HTTPS Date header fallback
 static void syncClockOnBoot(bool &triggerTouchCal)
 {
-  configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
+  configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "time.cloudflare.com");
   struct tm timeinfo;
   unsigned long ntpStartMs = millis(), lastNtpDotMs = 0, lastHttpFallbackMs = 0;
   int ntpDotStep = 0;
@@ -259,7 +259,7 @@ static void syncClockOnBoot(bool &triggerTouchCal)
         usedHttpFallback = true;
         break;
       }
-      configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "https://google.com");
+      configTzTime(MY_TZ, "pool.ntp.org", "time.nist.gov", "time.cloudflare.com");
     }
 
     if (now - lastNtpDotMs >= 300UL)

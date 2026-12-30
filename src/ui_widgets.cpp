@@ -1,6 +1,6 @@
 #include "ui_widgets.h"
 #include "display_config.h"
-#include "display_config.h"
+#include "audio.h"
 #include "gpiopins.h"
 extern void playBeep(uint16_t freq, uint16_t durMs);
 #include <WiFi.h>
@@ -209,6 +209,7 @@ void showSystemMonitorScreen()
   {
     unsigned long loopStartUs = micros();
     otaServer.handleClient();
+    LcarsAudio::update();
 
     bool touching = getTouchPixel(tx, ty);
     if (touching && !wasTouching &&

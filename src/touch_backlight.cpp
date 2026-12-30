@@ -283,7 +283,8 @@ int8_t consumeWaveshareSwipe()
 void updateWaveshareGestures()
 {
   uint16_t tx = 0, ty = 0;
-  if (tft.getTouch(&tx, &ty))
+  bool hasTouch = (gVirtualSwipeSteps > 0) ? getTouchPixel(tx, ty) : tft.getTouch(&tx, &ty);
+  if (hasTouch)
   {
     if (!sWsTouchActive)
     {
