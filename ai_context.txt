@@ -10223,7 +10223,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.2008"
+#define FW_VERSION "2026.12.30.2012"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -13433,7 +13433,7 @@ private void RefreshVersionComparison() {
                 Location = new Point(142, 12),
                 Size = new Size(416, 25),
                 Font = new Font("Segoe UI", 9.5f),
-                Text = "countdown-9420.local"
+                Text = ""
             };
 
             btnTargetAction = new Button
@@ -13890,9 +13890,9 @@ private void RefreshVersionComparison() {
 
             if (!usb && txtHost != null)
             {
-                string cur = txtHost.Text.Trim();
-                if (string.IsNullOrEmpty(cur))
-                    txtHost.Text = (selectedBoard == "waveshare-43c") ? "countdown-9420.local" : "countdown-3811.local";
+                string knownHost = (selectedBoard == "waveshare-43c") ? waveshareHost : aztouchHost;
+                if (!string.IsNullOrEmpty(knownHost))
+                    txtHost.Text = knownHost;
             }
             UpdateVersionBadge();
         }
@@ -13906,16 +13906,7 @@ private void RefreshVersionComparison() {
             if (!useUsb && txtHost != null)
             {
                 string knownHost = (board == "waveshare-43c") ? waveshareHost : aztouchHost;
-                if (!string.IsNullOrEmpty(knownHost))
-                {
-                    txtHost.Text = knownHost;
-                }
-                else
-                {
-                    string cur = txtHost.Text.Trim().ToLowerInvariant();
-                    if (string.IsNullOrEmpty(cur) || cur == "countdown-9420.local" || cur == "countdown-3811.local")
-                        txtHost.Text = (board == "waveshare-43c") ? "countdown-9420.local" : "countdown-3811.local";
-                }
+                txtHost.Text = knownHost ?? "";
             }
 
             discoveredDeviceHost = (board == "waveshare-43c") ? waveshareHost : aztouchHost;
@@ -14249,9 +14240,10 @@ namespace CountdownTool
 
                 if (cmbScreenHost != null)
                 {
+                    cmbScreenHost.Items.Clear();
                     foreach (var d in found)
                     {
-                        if (!cmbScreenHost.Items.Contains(d.Host)) cmbScreenHost.Items.Insert(0, d.Host);
+                        if (!cmbScreenHost.Items.Contains(d.Host)) cmbScreenHost.Items.Add(d.Host);
                     }
                     cmbScreenHost.Text = preferred.Host;
                 }
@@ -14273,25 +14265,31 @@ namespace CountdownTool
             var results = new List<ProbedDevice>();
             var seenHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // Phase 1: Known mDNS hostnames + current textbox value
+            // Phase 1: Multicast DNS-SD (_http._tcp.local) discovery + current textbox value
             var mdnsCandidates = new List<string>();
             string cur = (txtHost.Text ?? "").Trim();
             if (!string.IsNullOrEmpty(cur)) mdnsCandidates.Add(cur);
-            if (!mdnsCandidates.Contains("countdown-9420.local", StringComparer.OrdinalIgnoreCase)) mdnsCandidates.Add("countdown-9420.local");
-            if (!mdnsCandidates.Contains("countdown-3811.local", StringComparer.OrdinalIgnoreCase)) mdnsCandidates.Add("countdown-3811.local");
 
-            var mdnsTasks = mdnsCandidates.Select(h => ProbeSingleHostAsync(h, 900)).ToArray();
-            var mdnsHits = await Task.WhenAll(mdnsTasks);
-            foreach (var hit in mdnsHits)
+            var discoveredMdns = await QueryMdnsHttpHostsAsync(500);
+            foreach (var h in discoveredMdns)
             {
-                if (hit != null && seenHosts.Add(hit.Host))
-                {
-                    results.Add(hit);
-                    AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + " (" + hit.Version + ")");
-                }
+                if (!mdnsCandidates.Contains(h, StringComparer.OrdinalIgnoreCase))
+                    mdnsCandidates.Add(h);
             }
 
-            if (results.Count >= 2) return results;
+            if (mdnsCandidates.Count > 0)
+            {
+                var mdnsTasks = mdnsCandidates.Select(h => ProbeSingleHostAsync(h, 900)).ToArray();
+                var mdnsHits = await Task.WhenAll(mdnsTasks);
+                foreach (var hit in mdnsHits)
+                {
+                    if (hit != null && seenHosts.Add(hit.Host))
+                    {
+                        results.Add(hit);
+                        AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + " (" + hit.Version + ")");
+                    }
+                }
+            }
 
             // Phase 2: Parallel /24 IPv4 subnet TCP:80 sweep for when Windows mDNS stalls
             var subnets = GetLocalIpv4Prefixes();
@@ -14329,6 +14327,45 @@ namespace CountdownTool
             }
 
             return results;
+        }
+
+        private async Task<List<string>> QueryMdnsHttpHostsAsync(int listenMs)
+        {
+            var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                // Standard DNS-SD PTR query for _http._tcp.local
+                byte[] query = new byte[] {
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x05, (byte)'_', (byte)'h', (byte)'t', (byte)'t', (byte)'p',
+                    0x04, (byte)'_', (byte)'t', (byte)'c', (byte)'p',
+                    0x05, (byte)'l', (byte)'o', (byte)'c', (byte)'a', (byte)'l',
+                    0x00, 0x00, 0x0C, 0x00, 0x01
+                };
+                var mcastEp = new IPEndPoint(IPAddress.Parse("224.0.0.251"), 5353);
+                using (var udp = new UdpClient())
+                {
+                    udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
+                    await udp.SendAsync(query, query.Length, mcastEp);
+
+                    var deadline = DateTime.UtcNow.AddMilliseconds(listenMs);
+                    while (DateTime.UtcNow < deadline)
+                    {
+                        int rem = Math.Max(10, (int)(deadline - DateTime.UtcNow).TotalMilliseconds);
+                        var recvTask = udp.ReceiveAsync();
+                        if (await Task.WhenAny(recvTask, Task.Delay(rem)) != recvTask) break;
+                        byte[] buf = recvTask.Result.Buffer;
+                        string ascii = Encoding.ASCII.GetString(buf);
+                        foreach (Match m in Regex.Matches(ascii, @"countdown-[0-9a-fA-F]{4}"))
+                        {
+                            hosts.Add(m.Value.ToLowerInvariant() + ".local");
+                        }
+                    }
+                }
+            }
+            catch { }
+            return hosts.ToList();
         }
 
         private List<string> GetLocalIpv4Prefixes()
@@ -15196,5 +15233,5 @@ namespace CountdownTool
 
 ===== FILE: tools\CountdownTool.Screen.cs =====
 using System;using System.Drawing;using System.IO;using System.Net;using System.Threading.Tasks;using System.Windows.Forms;namespace CountdownTool{public partial class MainForm{private Panel panelScreen;private Button btnTabScreen;private ComboBox cmbScreenHost;private CheckBox chkScreenAuto;private PictureBox pbLiveScreen;private Label lblScreenInfo;private Timer tmrScreen;private bool screenFetchBusy=false;private Point screenDownPt=Point.Empty;private void BuildLiveScreenPanel(int contentTop){panelScreen=new Panel{Location=new Point(0,contentTop),Size=new Size(740,412),BackColor=Color.FromArgb(248,250,252),Visible=false};Panel tb=new Panel{Location=new Point(22,10),Size=new Size(696,40),BackColor=Color.White};Label lh=new Label{Text="Device:",Location=new Point(12,10),Size=new Size(54,20),Font=new Font("Segoe UI",9f),ForeColor=ColText};cmbScreenHost=new ComboBox{Location=new Point(68,8),Size=new Size(240,24),Font=new Font("Segoe UI",9f)};cmbScreenHost.Items.Add("countdown-9420.local");cmbScreenHost.Items.Add("countdown-3811.local");cmbScreenHost.SelectedIndex=0;Button br=new Button{Text="Refresh",Location=new Point(320,7),Size=new Size(86,26),Font=new Font("Segoe UI",9f),BackColor=Color.White,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand};br.FlatAppearance.BorderColor=ColBorder;br.Click+=async(s,e)=>await RefreshLiveScreenAsync(true);chkScreenAuto=new CheckBox{Text="Auto (1.5s)",Location=new Point(418,10),Size=new Size(108,20),Font=new Font("Segoe UI",9f),Checked=true,Cursor=Cursors.Hand};tb.Controls.Add(lh);tb.Controls.Add(cmbScreenHost);tb.Controls.Add(br);tb.Controls.Add(chkScreenAuto);panelScreen.Controls.Add(tb);Panel fr=new Panel{Location=new Point(22,56),Size=new Size(696,326),BackColor=Color.FromArgb(15,23,42)};pbLiveScreen=new PictureBox{Location=new Point(88,3),Size=new Size(520,312),SizeMode=PictureBoxSizeMode.StretchImage,BackColor=Color.Black,Cursor=Cursors.Hand};var ctx=new ContextMenuStrip();ctx.Items.Add("Copy Screenshot to Clipboard",null,delegate{if(pbLiveScreen.Image!=null){Clipboard.SetImage(pbLiveScreen.Image);lblScreenInfo.Text="Copied screenshot to clipboard!";}});pbLiveScreen.ContextMenuStrip=ctx;fr.Controls.Add(pbLiveScreen);panelScreen.Controls.Add(fr);lblScreenInfo=new Label{Text="Click or drag to tap/swipe",Location=new Point(22,388),Size=new Size(696,20),Font=new Font("Segoe UI",8.5f),ForeColor=ColMuted};panelScreen.Controls.Add(lblScreenInfo);this.Controls.Add(panelScreen);
-pbLiveScreen.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left)screenDownPt=e.Location;};pbLiveScreen.MouseUp+=async(s,e)=>{if(e.Button!=MouseButtons.Left||pbLiveScreen.Image==null)return;int w=pbLiveScreen.Image.Width,h=pbLiveScreen.Image.Height;await SendLiveScreenTouchAsync(Math.Max(0,Math.Min(w-1,(screenDownPt.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(screenDownPt.Y*h)/pbLiveScreen.Height)),Math.Max(0,Math.Min(w-1,(e.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(e.Y*h)/pbLiveScreen.Height)));};tmrScreen=new Timer{Interval=1500};tmrScreen.Tick+=async(s,e)=>{if(isDeveloperMode&&activeTabIndex==3&&chkScreenAuto.Checked)await RefreshLiveScreenAsync(false);};tmrScreen.Start();this.FormClosing+=(s,e)=>{if(tmrScreen!=null){tmrScreen.Stop();tmrScreen.Dispose();}};}private string GetActiveScreenHost(){return(cmbScreenHost!=null&&!string.IsNullOrWhiteSpace(cmbScreenHost.Text))?cmbScreenHost.Text.Trim():((selectedBoard=="waveshare-43c")?"countdown-9420.local":"countdown-3811.local");}private async Task RefreshLiveScreenAsync(bool logErr){if(screenFetchBusy)return;screenFetchBusy=true;string host=GetActiveScreenHost();try{string url="http://"+host+"/screen.bmp?t="+DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();byte[] b=await Task.Run(()=>{using(var wc=new WebClient())return wc.DownloadData(url);});using(var ms=new MemoryStream(b))using(Image img=Image.FromStream(ms)){Bitmap cp=new Bitmap(img);pbLiveScreen.Size=cp.Width<cp.Height?new Size(416,312):new Size(520,312);pbLiveScreen.Location=cp.Width<cp.Height?new Point(140,3):new Point(88,3);Image old=pbLiveScreen.Image;pbLiveScreen.Image=cp;if(old!=null)old.Dispose();lblScreenInfo.Text="Live: "+host+" ("+cp.Width+"x"+cp.Height+")";}}catch(Exception ex){if(logErr)AppendLog("[SCREEN] "+host+": "+ex.Message);lblScreenInfo.Text="Waiting for "+host+"...";}finally{screenFetchBusy=false;}}private async Task SendLiveScreenTouchAsync(int x1,int y1,int x2,int y2){string host=GetActiveScreenHost();bool sw=(Math.Abs(x2-x1)>18||Math.Abs(y2-y1)>18);string url=sw?string.Format("http://{0}/tap?x1={1}&y1={2}&x2={3}&y2={4}",host,x1,y1,x2,y2):string.Format("http://{0}/tap?x={1}&y={2}",host,x2,y2);try{await Task.Run(()=>{using(var wc=new WebClient())wc.DownloadString(url);});await Task.Delay(250);await RefreshLiveScreenAsync(false);}catch(Exception ex){AppendLog("[SCREEN] Touch error: "+ex.Message);}}}}
+pbLiveScreen.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left)screenDownPt=e.Location;};pbLiveScreen.MouseUp+=async(s,e)=>{if(e.Button!=MouseButtons.Left||pbLiveScreen.Image==null)return;int w=pbLiveScreen.Image.Width,h=pbLiveScreen.Image.Height;await SendLiveScreenTouchAsync(Math.Max(0,Math.Min(w-1,(screenDownPt.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(screenDownPt.Y*h)/pbLiveScreen.Height)),Math.Max(0,Math.Min(w-1,(e.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(e.Y*h)/pbLiveScreen.Height)));};tmrScreen=new Timer{Interval=1500};tmrScreen.Tick+=async(s,e)=>{if(isDeveloperMode&&activeTabIndex==3&&chkScreenAuto.Checked)await RefreshLiveScreenAsync(false);};tmrScreen.Start();this.FormClosing+=(s,e)=>{if(tmrScreen!=null){tmrScreen.Stop();tmrScreen.Dispose();}};}private string GetActiveScreenHost(){if(cmbScreenHost!=null&&!string.IsNullOrWhiteSpace(cmbScreenHost.Text))return cmbScreenHost.Text.Trim();if(!string.IsNullOrWhiteSpace(discoveredDeviceHost))return discoveredDeviceHost;if(txtHost!=null&&!string.IsNullOrWhiteSpace(txtHost.Text))return txtHost.Text.Trim();return "";}private async Task RefreshLiveScreenAsync(bool logErr){if(screenFetchBusy)return;string host=GetActiveScreenHost();if(string.IsNullOrWhiteSpace(host)){lblScreenInfo.Text="No device discovered yet. Click Scan Wi-Fi.";return;}screenFetchBusy=true;try{string url="http://"+host+"/screen.bmp?t="+DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();byte[] b=await Task.Run(()=>{using(var wc=new WebClient())return wc.DownloadData(url);});using(var ms=new MemoryStream(b))using(Image img=Image.FromStream(ms)){Bitmap cp=new Bitmap(img);pbLiveScreen.Size=cp.Width<cp.Height?new Size(416,312):new Size(520,312);pbLiveScreen.Location=cp.Width<cp.Height?new Point(140,3):new Point(88,3);Image old=pbLiveScreen.Image;pbLiveScreen.Image=cp;if(old!=null)old.Dispose();lblScreenInfo.Text="Live: "+host+" ("+cp.Width+"x"+cp.Height+")";}}catch(Exception ex){if(logErr)AppendLog("[SCREEN] "+host+": "+ex.Message);lblScreenInfo.Text="Waiting for "+host+"...";}finally{screenFetchBusy=false;}}private async Task SendLiveScreenTouchAsync(int x1,int y1,int x2,int y2){string host=GetActiveScreenHost();bool sw=(Math.Abs(x2-x1)>18||Math.Abs(y2-y1)>18);string url=sw?string.Format("http://{0}/tap?x1={1}&y1={2}&x2={3}&y2={4}",host,x1,y1,x2,y2):string.Format("http://{0}/tap?x={1}&y={2}",host,x2,y2);try{await Task.Run(()=>{using(var wc=new WebClient())wc.DownloadString(url);});await Task.Delay(250);await RefreshLiveScreenAsync(false);}catch(Exception ex){AppendLog("[SCREEN] Touch error: "+ex.Message);}}}}
 

@@ -85,9 +85,10 @@ namespace CountdownTool
 
                 if (cmbScreenHost != null)
                 {
+                    cmbScreenHost.Items.Clear();
                     foreach (var d in found)
                     {
-                        if (!cmbScreenHost.Items.Contains(d.Host)) cmbScreenHost.Items.Insert(0, d.Host);
+                        if (!cmbScreenHost.Items.Contains(d.Host)) cmbScreenHost.Items.Add(d.Host);
                     }
                     cmbScreenHost.Text = preferred.Host;
                 }
@@ -109,25 +110,31 @@ namespace CountdownTool
             var results = new List<ProbedDevice>();
             var seenHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // Phase 1: Known mDNS hostnames + current textbox value
+            // Phase 1: Multicast DNS-SD (_http._tcp.local) discovery + current textbox value
             var mdnsCandidates = new List<string>();
             string cur = (txtHost.Text ?? "").Trim();
             if (!string.IsNullOrEmpty(cur)) mdnsCandidates.Add(cur);
-            if (!mdnsCandidates.Contains("countdown-9420.local", StringComparer.OrdinalIgnoreCase)) mdnsCandidates.Add("countdown-9420.local");
-            if (!mdnsCandidates.Contains("countdown-3811.local", StringComparer.OrdinalIgnoreCase)) mdnsCandidates.Add("countdown-3811.local");
 
-            var mdnsTasks = mdnsCandidates.Select(h => ProbeSingleHostAsync(h, 900)).ToArray();
-            var mdnsHits = await Task.WhenAll(mdnsTasks);
-            foreach (var hit in mdnsHits)
+            var discoveredMdns = await QueryMdnsHttpHostsAsync(500);
+            foreach (var h in discoveredMdns)
             {
-                if (hit != null && seenHosts.Add(hit.Host))
-                {
-                    results.Add(hit);
-                    AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + " (" + hit.Version + ")");
-                }
+                if (!mdnsCandidates.Contains(h, StringComparer.OrdinalIgnoreCase))
+                    mdnsCandidates.Add(h);
             }
 
-            if (results.Count >= 2) return results;
+            if (mdnsCandidates.Count > 0)
+            {
+                var mdnsTasks = mdnsCandidates.Select(h => ProbeSingleHostAsync(h, 900)).ToArray();
+                var mdnsHits = await Task.WhenAll(mdnsTasks);
+                foreach (var hit in mdnsHits)
+                {
+                    if (hit != null && seenHosts.Add(hit.Host))
+                    {
+                        results.Add(hit);
+                        AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + " (" + hit.Version + ")");
+                    }
+                }
+            }
 
             // Phase 2: Parallel /24 IPv4 subnet TCP:80 sweep for when Windows mDNS stalls
             var subnets = GetLocalIpv4Prefixes();
@@ -165,6 +172,45 @@ namespace CountdownTool
             }
 
             return results;
+        }
+
+        private async Task<List<string>> QueryMdnsHttpHostsAsync(int listenMs)
+        {
+            var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                // Standard DNS-SD PTR query for _http._tcp.local
+                byte[] query = new byte[] {
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x05, (byte)'_', (byte)'h', (byte)'t', (byte)'t', (byte)'p',
+                    0x04, (byte)'_', (byte)'t', (byte)'c', (byte)'p',
+                    0x05, (byte)'l', (byte)'o', (byte)'c', (byte)'a', (byte)'l',
+                    0x00, 0x00, 0x0C, 0x00, 0x01
+                };
+                var mcastEp = new IPEndPoint(IPAddress.Parse("224.0.0.251"), 5353);
+                using (var udp = new UdpClient())
+                {
+                    udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
+                    await udp.SendAsync(query, query.Length, mcastEp);
+
+                    var deadline = DateTime.UtcNow.AddMilliseconds(listenMs);
+                    while (DateTime.UtcNow < deadline)
+                    {
+                        int rem = Math.Max(10, (int)(deadline - DateTime.UtcNow).TotalMilliseconds);
+                        var recvTask = udp.ReceiveAsync();
+                        if (await Task.WhenAny(recvTask, Task.Delay(rem)) != recvTask) break;
+                        byte[] buf = recvTask.Result.Buffer;
+                        string ascii = Encoding.ASCII.GetString(buf);
+                        foreach (Match m in Regex.Matches(ascii, @"countdown-[0-9a-fA-F]{4}"))
+                        {
+                            hosts.Add(m.Value.ToLowerInvariant() + ".local");
+                        }
+                    }
+                }
+            }
+            catch { }
+            return hosts.ToList();
         }
 
         private List<string> GetLocalIpv4Prefixes()

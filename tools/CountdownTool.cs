@@ -536,7 +536,7 @@ private void RefreshVersionComparison() {
                 Location = new Point(142, 12),
                 Size = new Size(416, 25),
                 Font = new Font("Segoe UI", 9.5f),
-                Text = "countdown-9420.local"
+                Text = ""
             };
 
             btnTargetAction = new Button
@@ -993,9 +993,9 @@ private void RefreshVersionComparison() {
 
             if (!usb && txtHost != null)
             {
-                string cur = txtHost.Text.Trim();
-                if (string.IsNullOrEmpty(cur))
-                    txtHost.Text = (selectedBoard == "waveshare-43c") ? "countdown-9420.local" : "countdown-3811.local";
+                string knownHost = (selectedBoard == "waveshare-43c") ? waveshareHost : aztouchHost;
+                if (!string.IsNullOrEmpty(knownHost))
+                    txtHost.Text = knownHost;
             }
             UpdateVersionBadge();
         }
@@ -1009,16 +1009,7 @@ private void RefreshVersionComparison() {
             if (!useUsb && txtHost != null)
             {
                 string knownHost = (board == "waveshare-43c") ? waveshareHost : aztouchHost;
-                if (!string.IsNullOrEmpty(knownHost))
-                {
-                    txtHost.Text = knownHost;
-                }
-                else
-                {
-                    string cur = txtHost.Text.Trim().ToLowerInvariant();
-                    if (string.IsNullOrEmpty(cur) || cur == "countdown-9420.local" || cur == "countdown-3811.local")
-                        txtHost.Text = (board == "waveshare-43c") ? "countdown-9420.local" : "countdown-3811.local";
-                }
+                txtHost.Text = knownHost ?? "";
             }
 
             discoveredDeviceHost = (board == "waveshare-43c") ? waveshareHost : aztouchHost;
