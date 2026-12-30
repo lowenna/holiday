@@ -430,7 +430,7 @@ private void RefreshVersionComparison() {
             };
 
             btnTabFlash = MakeTabButton("Flash Firmware", 22, 0);
-            btnTabBuild = MakeTabButton("Build & Publish", 168, 1);
+            btnTabBuild = MakeTabButton("Build && Publish", 168, 1);
             btnTabSerial = MakeTabButton("Serial Monitor", 314, 2);
 
             tabStrip.Controls.Add(btnTabFlash);
@@ -1240,6 +1240,7 @@ private void RefreshVersionComparison() {
         }
 }
 }
+
 
 
 

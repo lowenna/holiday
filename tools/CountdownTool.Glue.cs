@@ -127,7 +127,7 @@ namespace CountdownTool
 
             btnPublish = new Button
             {
-                Text = "Build & Publish to GitHub",
+                Text = "Build && Publish to GitHub",
                 Location = new Point(468, 122),
                 Size = new Size(244, 36),
                 BackColor = Color.FromArgb(16, 124, 65),
@@ -307,6 +307,7 @@ namespace CountdownTool
         }
     }
 }
+
 
 
 
