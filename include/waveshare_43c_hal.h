@@ -106,7 +106,17 @@ public:
   {
     static int8_t cached = -1;
     if (cached < 0) {
-      Wire.begin(8, 9);
+      pinMode(8, INPUT_PULLUP);
+      pinMode(9, INPUT_PULLUP);
+      delayMicroseconds(50);
+      if (digitalRead(8) == LOW || digitalRead(9) == LOW) {
+        cached = 0;
+        return false;
+      }
+      if (!Wire.begin(8, 9)) {
+        cached = 0;
+        return false;
+      }
       Wire.setTimeOut(50);
       Wire.beginTransmission(0x5D);
       bool ok5d = (Wire.endTransmission() == 0);
@@ -221,10 +231,15 @@ public:
   }
 
   using lgfx::LGFX_Sprite::pushSprite;
+  void pushSprite(int32_t tx, int32_t ty)
+  {
+    if (!getBuffer() || !getParent()) return;
+    lgfx::LGFX_Sprite::pushSprite(tx, ty);
+  }
   void pushSprite(int32_t tx, int32_t ty, int32_t sx, int32_t sy, int32_t sw, int32_t sh)
   {
     auto *dst = getParent();
-    if (!dst) return;
+    if (!dst || !getBuffer()) return;
     if (sx == 0 && sy == 0 && sw == width() && sh == height()) { lgfx::LGFX_Sprite::pushSprite(tx, ty); return; }
     dst->setClipRect(tx, ty, sw, sh);
     lgfx::LGFX_Sprite::pushSprite(tx - sx, ty - sy);
@@ -348,7 +363,21 @@ struct TJpgDecCompat
 
 inline void ws43cSetBacklight(bool on)
 {
-  static int8_t hasCh422g = -1;   if (hasCh422g == 0) return;   Wire.begin(8, 9);   Wire.setTimeOut(50);   if (hasCh422g < 0) {     Wire.beginTransmission(0x24);     hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;     if (hasCh422g == 0) return;   }
+  static int8_t hasCh422g = -1;
+  if (hasCh422g == 0) return;
+  if (hasCh422g < 0) {
+    pinMode(8, INPUT_PULLUP);
+    pinMode(9, INPUT_PULLUP);
+    delayMicroseconds(50);
+    if (digitalRead(8) == LOW || digitalRead(9) == LOW || !Wire.begin(8, 9)) {
+      hasCh422g = 0;
+      return;
+    }
+    Wire.setTimeOut(50);
+    Wire.beginTransmission(0x24);
+    hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;
+    if (hasCh422g == 0) return;
+  }
   Wire.beginTransmission(0x24);
   Wire.write(0x01); // CH422G output mode
   Wire.endTransmission();

@@ -377,7 +377,7 @@ void drawHourlyForecastBar()
     }
 
     TFT_eSprite cardMask(&tft);
-    cardMask.setColorDepth(8);
+    cardMask.setColorDepth(16);
     if (cardMask.createSprite(slotW, boxH) == nullptr)
         return;
 

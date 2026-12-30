@@ -10,7 +10,7 @@ if not exist "%CSC%" (
 set "ICON_ARG="
 if exist "tools\countdown-tool.ico" set "ICON_ARG=/win32icon:tools\countdown-tool.ico"
 echo Compiling countdown-tool.exe...
-"%CSC%" /nologo /target:winexe /optimize+ %ICON_ARG% /out:countdown-tool.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll tools\CountdownTool*.cs
+"%CSC%" /nologo /target:winexe /optimize+ %ICON_ARG% /out:countdown-tool.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll tools\CountdownTool*.cs
 if errorlevel 1 (
     echo [ERROR] Build failed!
     exit /b 1

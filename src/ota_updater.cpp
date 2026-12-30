@@ -383,6 +383,60 @@ static void performCloudOTA(const String &binUrl)
   }
 }
 
+// Fetches version.json safely over a direct WiFiClientSecure HTTP/1.0 socket (avoids HTTPClient null-deref on S3)
+static String fetchVersionJsonSafe()
+{
+  if (WiFi.status() != WL_CONNECTED)
+    return "";
+
+  WiFiClientSecure client;
+  client.setInsecure();
+  client.setTimeout(5000);
+
+  if (!client.connect("raw.githubusercontent.com", 443))
+  {
+    Serial.println("[OTA] GitHub TLS connect failed");
+    return "";
+  }
+
+  String req = String("GET /lowenna/holiday/refs/heads/master/firmware/version.json?t=") + String(esp_random()) +
+               " HTTP/1.0\r\n"
+               "Host: raw.githubusercontent.com\r\n"
+               "User-Agent: ESP32-OTA\r\n"
+               "Accept: application/json\r\n"
+               "Connection: close\r\n\r\n";
+  client.print(req);
+
+  unsigned long startMs = millis();
+  while (client.connected() && !client.available())
+  {
+    if (millis() - startMs > 5000UL)
+    {
+      client.stop();
+      return "";
+    }
+    delay(10);
+  }
+
+  String statusLine = client.readStringUntil('\n');
+  if (statusLine.indexOf("200") < 0)
+  {
+    client.stop();
+    return "";
+  }
+
+  while (client.available())
+  {
+    String line = client.readStringUntil('\n');
+    if (line == "\r" || line.length() == 0)
+      break;
+  }
+
+  String payload = client.readString();
+  client.stop();
+  return payload;
+}
+
 // Checks GitHub version.json on boot and prompts user to install if newer
 void checkAndPromptFirmwareUpdate()
 {
@@ -391,25 +445,9 @@ void checkAndPromptFirmwareUpdate()
 
   Serial.printf("[OTA] Current version: %s. Checking for updates...\n", FW_VERSION);
 
-  WiFiClientSecure client;
-  client.setInsecure();
-
-  HTTPClient http;
-  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  http.setTimeout(5000);
-
-  if (!http.begin(client, VERSION_JSON_URL))
+  String payload = fetchVersionJsonSafe();
+  if (payload.length() == 0)
     return;
-
-  int code = http.GET();
-  if (code != HTTP_CODE_OK)
-  {
-    http.end();
-    return;
-  }
-
-  String payload = http.getString();
-  http.end();
 
   String remoteVer = extractJsonString(payload, "version");
   int uIdx = payload.indexOf("\"urls\""); String urlScope = (uIdx >= 0) ? payload.substring(uIdx) : payload; String binUrl = extractJsonString(urlScope, BOARD_OTA_KEY);
@@ -516,28 +554,5 @@ void triggerCloudOTAFromWeb(const String &binUrl)
 // Fetches raw version.json from GitHub for the web UI
 String fetchRemoteVersionJson()
 {
-  if (WiFi.status() != WL_CONNECTED)
-    return "";
-
-  WiFiClientSecure client;
-  client.setInsecure();
-
-  HTTPClient http;
-  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  http.setTimeout(6000);
-
-  String checkUrl = String(VERSION_JSON_URL) + "?t=" + String(esp_random());
-  if (!http.begin(client, checkUrl))
-    return "";
-
-  int code = http.GET();
-  if (code != HTTP_CODE_OK)
-  {
-    http.end();
-    return "";
-  }
-
-  String payload = http.getString();
-  http.end();
-  return payload;
+  return fetchVersionJsonSafe();
 }

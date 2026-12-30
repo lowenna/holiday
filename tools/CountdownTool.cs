@@ -538,6 +538,24 @@ private void RefreshVersionComparison() {
                 Font = new Font("Segoe UI", 9.5f),
                 Text = ""
             };
+            txtHost.Leave += async (s, e) =>
+            {
+                string h = (txtHost.Text ?? "").Trim();
+                if (!useUsb && !string.IsNullOrEmpty(h))
+                {
+                    var hit = await ProbeSingleHostAsync(h, 1500);
+                    if (hit != null)
+                    {
+                        if (hit.Board == "waveshare-43c") { waveshareHost = hit.Host; waveshareVersion = hit.Version; }
+                        else if (hit.Board == "aztouch") { aztouchHost = hit.Host; aztouchVersion = hit.Version; }
+                        if (hit.Board != selectedBoard) SelectBoard(hit.Board);
+                        discoveredDeviceHost = hit.Host;
+                        discoveredDeviceBoard = hit.Board;
+                        discoveredDeviceVersion = hit.Version;
+                        UpdateVersionComparisonPill();
+                    }
+                }
+            };
 
             btnTargetAction = new Button
             {
@@ -990,6 +1008,7 @@ private void RefreshVersionComparison() {
             if (cmbComPort != null) cmbComPort.Visible = usb;
             if (txtHost != null) txtHost.Visible = !usb;
             if (btnTargetAction != null) btnTargetAction.Text = usb ? "Refresh" : "Scan Wi-Fi";
+            if (usb) RefreshComPorts();
 
             if (!usb && txtHost != null)
             {

@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.30.2012",
+  "version": "2026.12.30.2104",
   "versions": {
-    "aztouch": "2026.12.30.2012",
-    "waveshare-43c": "2026.12.30.2012"
+    "aztouch": "2026.12.30.2104",
+    "waveshare-43c": "2026.12.30.2104"
   },
   "url": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
   "urls": {

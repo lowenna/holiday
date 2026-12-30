@@ -4,8 +4,10 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Ports;
+using System.Management;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
@@ -23,6 +25,7 @@ namespace CountdownTool
             public string Host;
             public string Board;
             public string Version;
+            public string DeviceId;
         }
 
         private async Task AutoScanOnStartupAsync()
@@ -33,6 +36,7 @@ namespace CountdownTool
 
             lblFlashStatus.Text = "Scanning local network for Countdown devices...";
             var found = await ProbeLanDevicesAsync();
+            AppendLog("[SCAN] Complete (" + found.Count + " device(s) found).");
             if (found.Count > 0)
             {
                 var preferred = found.FirstOrDefault(d => d.Board == selectedBoard) ?? found[0];
@@ -63,6 +67,7 @@ namespace CountdownTool
         {
             lblFlashStatus.Text = "Scanning local network for Countdown devices...";
             var found = await ProbeLanDevicesAsync();
+            AppendLog("[SCAN] Complete (" + found.Count + " device(s) found).");
             waveshareHost = ""; waveshareVersion = "";
             aztouchHost = ""; aztouchVersion = "";
 
@@ -105,73 +110,91 @@ namespace CountdownTool
             }
         }
 
+        private bool lanScanInProgress = false;
+
         private async Task<List<ProbedDevice>> ProbeLanDevicesAsync()
         {
             var results = new List<ProbedDevice>();
-            var seenHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            // Phase 1: Multicast DNS-SD (_http._tcp.local) discovery + current textbox value
-            var mdnsCandidates = new List<string>();
-            string cur = (txtHost.Text ?? "").Trim();
-            if (!string.IsNullOrEmpty(cur)) mdnsCandidates.Add(cur);
-
-            var discoveredMdns = await QueryMdnsHttpHostsAsync(500);
-            foreach (var h in discoveredMdns)
+            if (lanScanInProgress) return results;
+            lanScanInProgress = true;
+            try
             {
-                if (!mdnsCandidates.Contains(h, StringComparer.OrdinalIgnoreCase))
-                    mdnsCandidates.Add(h);
-            }
+                var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var seenHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            if (mdnsCandidates.Count > 0)
-            {
-                var mdnsTasks = mdnsCandidates.Select(h => ProbeSingleHostAsync(h, 900)).ToArray();
-                var mdnsHits = await Task.WhenAll(mdnsTasks);
-                foreach (var hit in mdnsHits)
+                Action<ProbedDevice> addHit = hit =>
                 {
-                    if (hit != null && seenHosts.Add(hit.Host))
-                    {
-                        results.Add(hit);
-                        AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + " (" + hit.Version + ")");
-                    }
+                    if (hit == null) return;
+                    if (!seenHosts.Add(hit.Host)) return;
+                    string idKey = !string.IsNullOrEmpty(hit.DeviceId) ? hit.DeviceId : (hit.Board + "@" + hit.Host);
+                    if (!seenIds.Add(idKey)) return;
+                    results.Add(hit);
+                    AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + (string.IsNullOrEmpty(hit.Version) ? "" : " (" + hit.Version + ")"));
+                };
+
+                // Phase 1: mDNS discovery + current textbox host
+                var mdnsCandidates = new List<string>();
+                string cur = (txtHost != null ? (txtHost.Text ?? "").Trim() : "");
+                if (!string.IsNullOrEmpty(cur)) mdnsCandidates.Add(cur);
+
+                var discoveredMdns = await QueryMdnsHttpHostsAsync(500).ConfigureAwait(false);
+                foreach (var h in discoveredMdns)
+                {
+                    if (!mdnsCandidates.Contains(h, StringComparer.OrdinalIgnoreCase))
+                        mdnsCandidates.Add(h);
                 }
-            }
 
-            // Phase 2: Parallel /24 IPv4 subnet TCP:80 sweep for when Windows mDNS stalls
-            var subnets = GetLocalIpv4Prefixes();
-            var ips = new List<string>();
-            foreach (var prefix in subnets)
-            {
-                for (int i = 1; i <= 254; i++) ips.Add(prefix + i);
-            }
-
-            using (var sem = new SemaphoreSlim(48))
-            {
-                var ipTasks = ips.Select(async ip =>
+                if (mdnsCandidates.Count > 0)
                 {
-                    await sem.WaitAsync();
+                    var mdnsTasks = mdnsCandidates.Select(h => ProbeSingleHostAsync(h, 1500, false)).ToArray();
+                    var mdnsHits = await Task.WhenAll(mdnsTasks).ConfigureAwait(false);
+                    foreach (var hit in mdnsHits) addHit(hit);
+                }
+
+                // Phase 2: Fast parallel /24 subnet sweep (all active LAN hosts including S3 in ~2 seconds)
+                var subnets = GetLocalIpv4Prefixes();
+                AppendLog("[SCAN] Sweeping subnets: " + (subnets.Count > 0 ? string.Join(", ", subnets.Select(s => s + "0/24")) : "none"));
+
+                var allIps = new List<string>();
+                foreach (var prefix in subnets)
+                {
                     try
                     {
-                        if (!await IsTcpPortOpenAsync(ip, 80, 220)) return null;
-                        return await ProbeSingleHostAsync(ip, 900);
+                        using (var ping = new Ping())
+                        {
+                            await ping.SendPingAsync(prefix + "255", 120).ConfigureAwait(false);
+                        }
                     }
-                    finally
-                    {
-                        sem.Release();
-                    }
-                }).ToArray();
-
-                var ipHits = await Task.WhenAll(ipTasks);
-                foreach (var hit in ipHits)
-                {
-                    if (hit != null && seenHosts.Add(hit.Host))
-                    {
-                        results.Add(hit);
-                        AppendLog("[SCAN] Found " + hit.Board + " at " + hit.Host + " (" + hit.Version + ")");
-                    }
+                    catch { }
+                    for (int i = 1; i <= 254; i++) allIps.Add(prefix + i);
                 }
-            }
 
-            return results;
+                using (var sem = new SemaphoreSlim(36))
+                {
+                    var ipTasks = allIps.Select(async ip =>
+                    {
+                        await sem.WaitAsync().ConfigureAwait(false);
+                        try
+                        {
+                            return await ProbeSingleHostAsync(ip, 650, false).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            sem.Release();
+                        }
+                    }).ToArray();
+
+                    var ipHits = await Task.WhenAll(ipTasks).ConfigureAwait(false);
+                    foreach (var hit in ipHits) addHit(hit);
+                }
+
+                AppendLog("[SCAN] Complete (" + results.Count + " device(s) found).");
+                return results;
+            }
+            finally
+            {
+                lanScanInProgress = false;
+            }
         }
 
         private async Task<List<string>> QueryMdnsHttpHostsAsync(int listenMs)
@@ -210,7 +233,71 @@ namespace CountdownTool
                 }
             }
             catch { }
+
+            // Also inspect Windows local DNS/mDNS resolver cache for any countdown-xxxx.local names
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "ipconfig",
+                    Arguments = "/displaydns",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                };
+                using (var p = Process.Start(psi))
+                {
+                    string dnsOut = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(1000);
+                    foreach (Match m in Regex.Matches(dnsOut, @"countdown-[0-9a-fA-F]{4}\.local", RegexOptions.IgnoreCase))
+                    {
+                        hosts.Add(m.Value.ToLowerInvariant());
+                    }
+                }
+            }
+            catch { }
+
             return hosts.ToList();
+        }
+
+        private List<string> GetActiveArpIps(List<string> prefixes)
+        {
+            var ips = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (prefixes == null || prefixes.Count == 0) return ips.ToList();
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "arp",
+                    Arguments = "-a",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                };
+                using (var p = Process.Start(psi))
+                {
+                    string output = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(1500);
+                    foreach (string rawLine in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        if (rawLine.Contains("00-00-00-00-00-00") || rawLine.IndexOf("invalid", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        var m = Regex.Match(rawLine, @"^\s*(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\s+([0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5})\s+");
+                        if (!m.Success) continue;
+                        string ip = m.Groups[1].Value;
+                        if (ip.EndsWith(".0") || ip.EndsWith(".255")) continue;
+                        foreach (var pref in prefixes)
+                        {
+                            if (ip.StartsWith(pref, StringComparison.Ordinal))
+                            {
+                                ips.Add(ip);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return ips.ToList();
         }
 
         private List<string> GetLocalIpv4Prefixes()
@@ -252,28 +339,61 @@ namespace CountdownTool
             catch { return false; }
         }
 
-        private async Task<ProbedDevice> ProbeSingleHostAsync(string host, int timeoutMs)
+                private static readonly HttpClient sProbeHttp = new HttpClient(new HttpClientHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.None
+        })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
+
+private async Task<ProbedDevice> ProbeSingleHostAsync(string host, int timeoutMs, bool logPort80Diag = false)
         {
             try
             {
-                var req = (HttpWebRequest)WebRequest.Create("http://" + host + "/sysinfo");
-                req.Method = "GET";
-                req.Timeout = timeoutMs;
-                req.ReadWriteTimeout = timeoutMs;
-                using (var resp = (HttpWebResponse)await req.GetResponseAsync())
-                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                // 1. Fast TCP port 80 reachability check first (prevents hanging on sleeping/firewalled LAN devices)
+                if (!await IsTcpPortOpenAsync(host, 80, Math.Min(timeoutMs, 650)).ConfigureAwait(false))
+                    return null;
+
+                // 2. Fetch /sysinfo over standard HTTP/1.1 with hard CancellationToken timeout
+                using (var cts = new CancellationTokenSource(Math.Max(timeoutMs, 2500)))
+                using (var req = new HttpRequestMessage(HttpMethod.Get, "http://" + host + "/sysinfo"))
                 {
-                    string json = await sr.ReadToEndAsync();
-                    var mBoard = Regex.Match(json, "\"board\"\\s*:\\s*\"([^\"]+)\"");
-                    if (!mBoard.Success) return null;
-                    string board = mBoard.Groups[1].Value;
-                    string ver = "";
-                    var mVer = Regex.Match(json, "\"(?:fw|fw_version|fwVersion|version)\"\\s*:\\s*\"([^\"]+)\"");
-                    if (mVer.Success) ver = mVer.Groups[1].Value;
-                    return new ProbedDevice { Host = host, Board = board, Version = ver };
+                    req.Headers.ConnectionClose = true;
+                    using (var resp = await sProbeHttp.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false))
+                    {
+                        string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        var mBoard = Regex.Match(json, "\"board\"\\s*:\\s*\"([^\"]+)\"");
+                        if (!mBoard.Success)
+                        {
+                            if (logPort80Diag)
+                                AppendLog("[SCAN-DIAG] " + host + " HTTP " + (int)resp.StatusCode + " (not Countdown)");
+                            return null;
+                        }
+                        string board = mBoard.Groups[1].Value;
+                        string ver = "";
+                        var mVer = Regex.Match(json, "\"(?:fw|fw_version|fwVersion|version)\"\\s*:\\s*\"([^\"]+)\"");
+                        if (mVer.Success) ver = mVer.Groups[1].Value;
+                        string devId = "";
+                        var mMac = Regex.Match(json, "\"mac\"\\s*:\\s*\"([^\"]+)\"");
+                        if (mMac.Success) devId = mMac.Groups[1].Value;
+                        else
+                        {
+                            var mHost = Regex.Match(json, "\"hostname\"\\s*:\\s*\"([^\"]+)\"");
+                            if (mHost.Success) devId = mHost.Groups[1].Value;
+                        }
+                        return new ProbedDevice { Host = host, Board = board, Version = ver, DeviceId = devId };
+                    }
                 }
             }
-            catch { return null; }
+            catch (Exception ex)
+            {
+                if (logPort80Diag)
+                    AppendLog("[SCAN-DIAG] " + host + " error: " + ex.Message);
+                return null;
+            }
         }
 
                 private async Task RefreshAvailableVersionAsync()
@@ -387,18 +507,58 @@ namespace CountdownTool
             if (cmbSerialPort != null && cmbSerialPort.SelectedItem is PortItem)
                 prevSer = ((PortItem)cmbSerialPort.SelectedItem).Port;
 
+            var pnpMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher("SELECT Name, DeviceID FROM Win32_PnPEntity WHERE Name LIKE '%(COM%'"))
+                {
+                    foreach (ManagementObject obj in searcher.Get())
+                    {
+                        string name = obj["Name"] as string ?? "";
+                        string devId = obj["DeviceID"] as string ?? "";
+                        var m = Regex.Match(name, @"\((COM\d+)\)", RegexOptions.IgnoreCase);
+                        if (m.Success)
+                        {
+                            string port = m.Groups[1].Value.ToUpperInvariant();
+                            string cleanName = Regex.Replace(name, @"\s*\(COM\d+\)", "", RegexOptions.IgnoreCase).Trim();
+                            if (devId.IndexOf("VID_303A", StringComparison.OrdinalIgnoreCase) >= 0)
+                                cleanName += " [ESP32-S3]";
+                            pnpMap[port] = cleanName;
+                        }
+                    }
+                }
+            }
+            catch { }
+
             var items = new System.Collections.Generic.List<PortItem>();
             try
             {
                 string[] names = System.IO.Ports.SerialPort.GetPortNames();
-                System.Array.Sort(names);
-                foreach (string p in names)
+                var sorted = names
+                    .Select(n => n.Trim().TrimEnd('\0').ToUpperInvariant())
+                    .Where(n => n.StartsWith("COM"))
+                    .Distinct()
+                    .OrderBy(n => { int num; return int.TryParse(n.Substring(3), out num) ? num : 999; })
+                    .ToList();
+
+                foreach (string p in sorted)
                 {
-                    string desc = p;
-                    items.Add(new PortItem { Port = p, Desc = desc });
+                    string desc = pnpMap.ContainsKey(p) ? pnpMap[p] : "USB Serial Device";
+                    string hint = "";
+                    string low = desc.ToLowerInvariant();
+                    if (low.Contains("esp32-s3") || low.Contains("jtag") || low.Contains("ch343") || low.Contains("ch9102") || low == "usb serial device")
+                        hint = "waveshare-43c";
+                    else if (low.Contains("cp210") || low.Contains("ch340"))
+                        hint = "aztouch";
+
+                    items.Add(new PortItem { Port = p, Desc = desc, BoardHint = hint });
+                    AppendLog("[USB] Detected " + p + " - " + desc);
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                AppendLog("[USB] Port scan error: " + ex.Message);
+            }
 
             if (cmbComPort != null)
             {
@@ -406,12 +566,24 @@ namespace CountdownTool
                 foreach (var it in items) cmbComPort.Items.Add(it);
                 if (cmbComPort.Items.Count > 0)
                 {
-                    int sel = 0;
-                    for (int i = 0; i < cmbComPort.Items.Count; i++)
+                    int sel = -1;
+                    if (!string.IsNullOrEmpty(prevCom))
                     {
-                        var pi = cmbComPort.Items[i] as PortItem;
-                        if (pi != null && prevCom != null && pi.Port == prevCom) { sel = i; break; }
+                        for (int i = 0; i < cmbComPort.Items.Count; i++)
+                        {
+                            var pi = cmbComPort.Items[i] as PortItem;
+                            if (pi != null && pi.Port == prevCom) { sel = i; break; }
+                        }
                     }
+                    if (sel < 0)
+                    {
+                        for (int i = 0; i < cmbComPort.Items.Count; i++)
+                        {
+                            var pi = cmbComPort.Items[i] as PortItem;
+                            if (pi != null && pi.BoardHint == selectedBoard) { sel = i; break; }
+                        }
+                    }
+                    if (sel < 0) sel = cmbComPort.Items.Count - 1;
                     cmbComPort.SelectedIndex = sel;
                 }
             }
@@ -664,8 +836,10 @@ namespace CountdownTool
                 }
                 flashParts.Add(string.Format("0x10000 \"{0}\"", tempBin));
 
-                string flashMode = isS3 ? "qio" : "dio"; string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode {4} --flash_freq 80m --flash_size detect {5}",
-                    esptool, chip, portName, baud, flashMode, string.Join(" ", flashParts.ToArray()));
+                string flashMode = "dio";
+                string flashSize = isS3 ? "16MB" : "4MB";
+                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode {4} --flash_freq 80m --flash_size {5} {6}",
+                    esptool, chip, portName, baud, flashMode, flashSize, string.Join(" ", flashParts.ToArray()));
 
                 lblFlashStatus.Text = "Flashing via USB on " + portName + "...";
                 AppendLog("[USB] " + pythonExe + " " + args);

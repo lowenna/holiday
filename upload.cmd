@@ -53,8 +53,12 @@ if errorlevel 1 (
 )
 
 echo Uploading %BIN% to %MODE% via esptool...
-"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% erase_region 0xe000 0x2000
-"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% write_flash -z 0x10000 "%BIN%"
+if /I "%CHIP%"=="esp32s3" (
+  "%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip esp32s3 --port %MODE% --baud %BAUD% --before default_reset --after hard_reset write_flash -z --flash_mode dio --flash_freq 80m --flash_size 16MB 0x0 "%~dp0firmware\waveshare-43c-bootloader.bin" 0x8000 "%~dp0firmware\waveshare-43c-partitions.bin" 0xe000 "%~dp0firmware\boot_app0.bin" 0x10000 "%BIN%"
+) else (
+  "%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% erase_region 0xe000 0x2000
+  "%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% write_flash -z 0x10000 "%BIN%"
+)
 if errorlevel 1 (
   echo [ERROR] USB upload failed on %MODE%.
   exit /b 1

@@ -68,7 +68,7 @@ constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 286 : 169;
 constexpr int16_t COUNTDOWN_H = (DISP_W >= 600) ? 104 : 48;
 const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
 
-TFT_eSPI tft = TFT_eSPI();
+TFT_eSPI tft;
 TFT_eSprite topTimeSprite(&tft);
 TFT_eSprite countdownFgSprite(&tft);
 Preferences prefs;
@@ -353,16 +353,20 @@ void setup()
 
   bool triggerTouchCal = false;
   connectWifiOnBoot(wifiMulti, savedWifiCount, savedLabel, triggerTouchCal);
+  WiFi.setSleep(false);
 
   if (strcmp(gBgSetting, "builtin") != 0 && strcmp(gBgSetting, "custom") != 0 && !gHasValidFlashBg)
     if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
 
   gMdnsOk = setupOTA();
   Serial.printf("[NET] IP: http://%s/ | mDNS: http://%s.local/ (mdns=%s)\n", WiFi.localIP().toString().c_str(), otaHostname, gMdnsOk ? "ok" : "fail");
+  Serial.println("[S3-STEP] 1: checkAndPromptFirmwareUpdate");
   checkAndPromptFirmwareUpdate();
+  Serial.println("[S3-STEP] 2: syncClockOnBoot");
   syncClockOnBoot(triggerTouchCal);
 
   if (triggerTouchCal) runTouchCalibration();
+  Serial.println("[S3-STEP] 3: initSprites & renderActiveHomeScreen");
   tft.fillScreen(TFT_BLACK);
 
   struct tm holtimeinfo = {};

@@ -347,8 +347,12 @@ static void handleSysInfo()
   if (ci.features & CHIP_FEATURE_BLE)      featStr += "/BLE";
   if (ESP.getPsramSize() > 0)              featStr += "/PSRAM";
 
+#ifdef BOARD_WAVESHARE_43C
+  const char *fmStr = "DIO";
+#else
   FlashMode_t fm = ESP.getFlashChipMode();
   const char *fmStr = (fm == FM_QIO) ? "QIO" : ((fm == FM_QOUT) ? "QOUT" : ((fm == FM_DIO) ? "DIO" : ((fm == FM_DOUT) ? "DOUT" : "OPI")));
+#endif
 
   String touchStr = (gLastTouchX >= 0) ? (String(gLastTouchX) + ", " + String(gLastTouchY) + ", " + String(gLastTouchZ)) : "None";
   String coordStr = hasCachedCoords ? (String(cachedLat, 4) + ", " + String(cachedLon, 4)) : "Not resolved";
@@ -473,6 +477,7 @@ static void handleSaveSettings()
 // Registers all HTTP endpoints and starts the port 80 WebServer
 bool setupOTA()
 {
+  LittleFS.begin(true);
   bool mdnsOk = MDNS.begin(otaHostname);
   if (mdnsOk) MDNS.addService("http", "tcp", 80);
   const char *hdrs[] = {"Content-Length"};
