@@ -321,14 +321,12 @@ static void logS3BootDiagnostics() {
 #endif
 void setup()
 {
+  Serial.begin(115200);
+  delay(250);
 #ifdef BOARD_WAVESHARE_43C
-  Serial.begin(115200); delay(300); Serial.println("[S3-BOOT] setup() start");
-#endif
-#ifdef BOARD_WAVESHARE_43C
+  Serial.println("[S3-BOOT] setup() start");
   logS3BootDiagnostics();
 #endif
-  Serial.begin(115200);
-  delay(150);
   initDisplayHardware();
   purgeLegacyNvsNamespaces();
   initHostname();
@@ -537,7 +535,7 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     return;
   }
 
-  if (gF1ModeEnabled && ty >= ((DISP_W >= 600) ? 330 : 166) && ty <= (DISP_H - 4) && hasF1ScheduleLoaded())
+  if (gF1ModeEnabled && ty >= ((DISP_W >= 600) ? 330 : 166) && ty <= ((DISP_W >= 600) ? 400 : (DISP_H - 4)) && hasF1ScheduleLoaded())
   {
     playBeep(1047, 50);
     openF1HubScreen();
@@ -693,7 +691,9 @@ void loop()
         if ((sRedrawHdr++ % 5) == 0) { drawWhere(isArrived); if (gWeatherEnabled) drawWeatherBadge(); }
         drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
       }
+#ifndef BOARD_WAVESHARE_43C
       if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
+#endif
     }
 #ifdef BOARD_WAVESHARE_43C
     if (!inDimClockMode && !isWeatherPopupOpen)

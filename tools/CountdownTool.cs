@@ -305,19 +305,12 @@ private void RefreshVersionComparison() {
             
             this.Shown += async (s, e) =>
             {
-                var sw = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    await Task.Delay(80);
-                    await RefreshAvailableVersionAsync();
-                    RefreshComPorts();
-                    await ScanWifiDevicesAsync();
+                    await AutoScanOnStartupAsync();
                     UpdateVersionBadge();
                 }
                 catch { }
-                int rem = 1050 - (int)sw.ElapsedMilliseconds;
-                if (rem > 0) await Task.Delay(rem);
-                
             };
         
         }

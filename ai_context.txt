@@ -382,7 +382,7 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
     return curY;
   };
 
-  int16_t nextY = drawPara("Scan QR, or connect to " + apName + " on your phone/PCs WiFi.", apName, qrY) + (big ? 16 : 8);
+  int16_t nextY = drawPara("Scan QR, or connect to " + apName + " on your phone/PC's WiFi.", apName, qrY) + (big ? 16 : 8);
   drawPara("Wait up to 20s, or browse to http://192.168.4.1.", "192.168.4.1", nextY);
 
   if (!isFirstBoot)
@@ -3828,7 +3828,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     else snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", hours, mins, secs);
   } else {
     struct tm dispTm = {};
-    if (activeMode == 1) { long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : ((hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L) + (gIslandPlusOne ? 3600L : 0L)); time_t destEp = time(nullptr) + effOffset; gmtime_r(&destEp, &dispTm); }
+    if (activeMode == 1) { long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (gIslandPlusOne ? 3600L : 0L); time_t destEp = time(nullptr) + effOffset; gmtime_r(&destEp, &dispTm); }
     else { time_t homeEp = getHomeLocalEpoch(rawLocal); gmtime_r(&homeEp, &dispTm); }
     snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", dispTm.tm_hour, dispTm.tm_min, dispTm.tm_sec);
   }
@@ -4091,7 +4091,9 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
     int mx = 150, my = 18, mw = 500, mh = 248;
     if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh) {
       if (ty >= my + 32 && ty <= my + 70 && tx >= mx + 30 && tx <= mx + mw - 30) {
+        extern uint8_t gBacklightMode;
         bool turnOn = ((int)tx > (mx + mw / 2));
+        gBacklightMode = turnOn ? 0 : 3;
         currentBacklightLevel = turnOn ? 255 : 0; ws43cSetBacklight(turnOn);
       } else if (ty >= my + 88 && ty <= my + 126 && tx >= mx + 30 && tx <= mx + mw - 30) {
         int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);
@@ -4382,21 +4384,21 @@ static bool applyIssCoords(float lat, float lon, float alt, float vel, const Str
   }
 
   const char *regionName = "Pacific Ocean";
-  if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)
-    regionName = "Europe";
-  else if (lat > 15.0f && lat < 72.0f && lon > -168.0f && lon < -52.0f)
-    regionName = "North America";
-  else if (lat > -56.0f && lat < 13.0f && lon > -82.0f && lon < -34.0f)
-    regionName = "South America";
-  else if (lat > -35.0f && lat < 37.0f && lon > -18.0f && lon < 52.0f)
+  if (lat >= -35.0f && lat <= 37.0f && lon >= -18.0f && lon <= 52.0f)
     regionName = "Africa";
+  else if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)
+    regionName = "Europe";
+  else if (lat > 12.0f && lat < 72.0f && lon > -168.0f && lon < -52.0f)
+    regionName = "North America";
+  else if (lat > -56.0f && lat <= 12.0f && lon > -82.0f && lon < -34.0f)
+    regionName = "South America";
   else if (lat > 5.0f && lat < 75.0f && lon >= 40.0f && lon < 180.0f)
     regionName = "Asia";
   else if (lat > -48.0f && lat < -10.0f && lon > 110.0f && lon < 180.0f)
     regionName = "Australia";
   else if (lat > -40.0f && lat < 25.0f && lon > 40.0f && lon < 115.0f)
     regionName = "Indian Ocean";
-  else if (lon > -70.0f && lon < 20.0f)
+  else if (lon >= -85.0f && lon <= 20.0f)
     regionName = "Atlantic Ocean";
 
   taskENTER_CRITICAL(&gIssMux);
@@ -5492,14 +5494,12 @@ static void logS3BootDiagnostics() {
 #endif
 void setup()
 {
+  Serial.begin(115200);
+  delay(250);
 #ifdef BOARD_WAVESHARE_43C
-  Serial.begin(115200); delay(300); Serial.println("[S3-BOOT] setup() start");
-#endif
-#ifdef BOARD_WAVESHARE_43C
+  Serial.println("[S3-BOOT] setup() start");
   logS3BootDiagnostics();
 #endif
-  Serial.begin(115200);
-  delay(150);
   initDisplayHardware();
   purgeLegacyNvsNamespaces();
   initHostname();
@@ -5708,7 +5708,7 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     return;
   }
 
-  if (gF1ModeEnabled && ty >= ((DISP_W >= 600) ? 330 : 166) && ty <= (DISP_H - 4) && hasF1ScheduleLoaded())
+  if (gF1ModeEnabled && ty >= ((DISP_W >= 600) ? 330 : 166) && ty <= ((DISP_W >= 600) ? 400 : (DISP_H - 4)) && hasF1ScheduleLoaded())
   {
     playBeep(1047, 50);
     openF1HubScreen();
@@ -5864,7 +5864,9 @@ void loop()
         if ((sRedrawHdr++ % 5) == 0) { drawWhere(isArrived); if (gWeatherEnabled) drawWeatherBadge(); }
         drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
       }
+#ifndef BOARD_WAVESHARE_43C
       if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
+#endif
     }
 #ifdef BOARD_WAVESHARE_43C
     if (!inDimClockMode && !isWeatherPopupOpen)
@@ -6742,8 +6744,13 @@ void checkAndPromptFirmwareUpdate()
   Serial.printf("[OTA] version.json -> installed='%s', url='%s'\n", FW_VERSION, binUrl.c_str());
 #endif
 
-  if (remoteVer.length() == 0 || binUrl.length() == 0 || remoteVer <= String(FW_VERSION))
+  String cleanRemote = remoteVer;
+  if (cleanRemote.startsWith("v") || cleanRemote.startsWith("V")) cleanRemote.remove(0, 1);
+  String cleanLocal = String(FW_VERSION);
+  if (cleanLocal.startsWith("v") || cleanLocal.startsWith("V")) cleanLocal.remove(0, 1);
+  if (cleanRemote.length() == 0 || binUrl.length() == 0 || cleanRemote <= cleanLocal)
     return;
+  remoteVer = cleanRemote;
 
   const bool big = (DISP_W >= 600);
   const uint8_t fnt = big ? 4 : 2;
@@ -7676,11 +7683,28 @@ void initBacklightPWM()
  */
 void updateAutoBacklight(bool hasValidTime)
 {
+  extern bool gDimmerEnabled;
+  extern bool isWeatherPopupOpen;
+
+  if (!inDimClockMode && gDimmerEnabled && gBacklightMode == 0 && !isWeatherPopupOpen &&
+      hasValidTime && (millis() - lastBacklightBoostMs > 60000UL))
+  {
+    struct tm ti;
+    if (getLocalTime(&ti, 5))
+    {
+      if (ti.tm_hour >= 23 || ti.tm_hour < 6)
+      {
+        inDimClockMode = true;
+      }
+    }
+  }
+
   uint8_t target = BL_BRIGHT_DAY;
   if (inDimClockMode) target = BL_BRIGHT_NIGHT;
   else if (gBacklightMode == 1) target = BL_BRIGHT_DAY;
   else if (gBacklightMode == 2) target = BL_BRIGHT_NIGHT;
-  else if (hasValidTime && (millis() - lastBacklightBoostMs > 15000UL))
+  else if (gBacklightMode == 3) target = 0;
+  else if (gDimmerEnabled && hasValidTime && (millis() - lastBacklightBoostMs > 15000UL))
   {
     struct tm ti;
     if (getLocalTime(&ti, 5))
@@ -7707,6 +7731,7 @@ void updateAutoBacklight(bool hasValidTime)
 void wakeFromDimClockMode(bool redrawScreen)
 {
   inDimClockMode = false;
+  if (gBacklightMode == 3) gBacklightMode = 0;
   lastBacklightBoostMs = millis();
   currentBacklightLevel = BL_BRIGHT_DAY;
 #ifdef BOARD_WAVESHARE_43C
@@ -8876,11 +8901,12 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
         return true;
     }
 
-    // 2. Tapping the top current weather summary opens Page 1 of the detail popup
-    const int16_t topMaxY = (DISP_W >= 600) ? 56 : 28;
-    const int16_t topMinX = (DISP_W >= 600) ? 92 : 46;
-    const int16_t topMaxX = DISP_W - ((DISP_W >= 600) ? 120 : 95);
-    if (hasTempSnap && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
+    // 2. Tapping the top current weather summary (or destination title on Waveshare) opens Page 1 of the detail popup
+    const int16_t topMinY = (DISP_W >= 600) ? 44 : 0;
+    const int16_t topMaxY = (DISP_W >= 600) ? 112 : 28;
+    const int16_t topMinX = (DISP_W >= 600) ? 140 : 46;
+    const int16_t topMaxX = DISP_W - ((DISP_W >= 600) ? 140 : 95);
+    if (hasTempSnap && ty >= topMinY && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
     {
         isWeatherPopupOpen = true;
         weatherPopupPage = 0;
@@ -9411,6 +9437,11 @@ void fetchDestinationWeather()
         http.end();
         client.stop();
     }
+    if (!marineOk)
+    {
+        weatherSeaTempC = 0.0f;
+        weatherWaveHeightM = 0.0f;
+    }
     hasMarineData = marineOk;
 }
 
@@ -9902,20 +9933,21 @@ static void handleSaveSettings()
   if (strcmp(gBgSetting, "builtin") == 0) { gHasValidFlashBg = false; if (LittleFS.begin(true) && LittleFS.exists("/bg.jpg")) LittleFS.remove("/bg.jpg"); }
   else if (strcmp(gBgSetting, "custom") == 0) loadCustomBgFromFlash();
   else if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
+  else {
+    strlcpy(gBgSetting, "builtin", sizeof(gBgSetting));
+    gHasValidFlashBg = false;
+    prefs.begin("display", false); prefs.putString("bg_file", "builtin"); prefs.end();
+  }
 
   bool homeChanged = (homeWhere.length() > 0 && !homeWhere.equalsIgnoreCase(prevHomeWhere));
   writePreferences(hr, mn, dy, mo, yr, where);
-  extern bool hasHomeCoords; extern void drawStaticBackgroundImage(); extern void drawWhere(bool isArrived); extern void displayCurrentTimeSprite(time_t rawLocal); extern void drawWeatherBadge();
+  extern bool hasHomeCoords;
   if (homeChanged)
   {
     hasHomeCoords = false; hasHomeUtcOffset = false; gHomeUtcOffsetSec = 0;
     prefs.begin("geocode", false); prefs.remove("home_utc_off"); prefs.remove("home_name"); prefs.end();
     lastWeatherFetchMs = 0;
   }
-  drawStaticBackgroundImage();
-  drawWhere(getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
-  displayCurrentTimeSprite(time(nullptr));
-  drawWeatherBadge();
   otaServer.send(200, "text/plain", "OK");
 }
 
@@ -10191,7 +10223,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.2001"
+#define FW_VERSION "2026.12.30.2008"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -13170,19 +13202,12 @@ private void RefreshVersionComparison() {
             
             this.Shown += async (s, e) =>
             {
-                var sw = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    await Task.Delay(80);
-                    await RefreshAvailableVersionAsync();
-                    RefreshComPorts();
-                    await ScanWifiDevicesAsync();
+                    await AutoScanOnStartupAsync();
                     UpdateVersionBadge();
                 }
                 catch { }
-                int rem = 1050 - (int)sw.ElapsedMilliseconds;
-                if (rem > 0) await Task.Delay(rem);
-                
             };
         
         }

@@ -418,8 +418,13 @@ void checkAndPromptFirmwareUpdate()
   Serial.printf("[OTA] version.json -> installed='%s', url='%s'\n", FW_VERSION, binUrl.c_str());
 #endif
 
-  if (remoteVer.length() == 0 || binUrl.length() == 0 || remoteVer <= String(FW_VERSION))
+  String cleanRemote = remoteVer;
+  if (cleanRemote.startsWith("v") || cleanRemote.startsWith("V")) cleanRemote.remove(0, 1);
+  String cleanLocal = String(FW_VERSION);
+  if (cleanLocal.startsWith("v") || cleanLocal.startsWith("V")) cleanLocal.remove(0, 1);
+  if (cleanRemote.length() == 0 || binUrl.length() == 0 || cleanRemote <= cleanLocal)
     return;
+  remoteVer = cleanRemote;
 
   const bool big = (DISP_W >= 600);
   const uint8_t fnt = big ? 4 : 2;

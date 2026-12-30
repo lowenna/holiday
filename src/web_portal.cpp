@@ -452,20 +452,21 @@ static void handleSaveSettings()
   if (strcmp(gBgSetting, "builtin") == 0) { gHasValidFlashBg = false; if (LittleFS.begin(true) && LittleFS.exists("/bg.jpg")) LittleFS.remove("/bg.jpg"); }
   else if (strcmp(gBgSetting, "custom") == 0) loadCustomBgFromFlash();
   else if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
+  else {
+    strlcpy(gBgSetting, "builtin", sizeof(gBgSetting));
+    gHasValidFlashBg = false;
+    prefs.begin("display", false); prefs.putString("bg_file", "builtin"); prefs.end();
+  }
 
   bool homeChanged = (homeWhere.length() > 0 && !homeWhere.equalsIgnoreCase(prevHomeWhere));
   writePreferences(hr, mn, dy, mo, yr, where);
-  extern bool hasHomeCoords; extern void drawStaticBackgroundImage(); extern void drawWhere(bool isArrived); extern void displayCurrentTimeSprite(time_t rawLocal); extern void drawWeatherBadge();
+  extern bool hasHomeCoords;
   if (homeChanged)
   {
     hasHomeCoords = false; hasHomeUtcOffset = false; gHomeUtcOffsetSec = 0;
     prefs.begin("geocode", false); prefs.remove("home_utc_off"); prefs.remove("home_name"); prefs.end();
     lastWeatherFetchMs = 0;
   }
-  drawStaticBackgroundImage();
-  drawWhere(getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
-  displayCurrentTimeSprite(time(nullptr));
-  drawWeatherBadge();
   otaServer.send(200, "text/plain", "OK");
 }
 

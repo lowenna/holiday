@@ -225,11 +225,28 @@ void initBacklightPWM()
  */
 void updateAutoBacklight(bool hasValidTime)
 {
+  extern bool gDimmerEnabled;
+  extern bool isWeatherPopupOpen;
+
+  if (!inDimClockMode && gDimmerEnabled && gBacklightMode == 0 && !isWeatherPopupOpen &&
+      hasValidTime && (millis() - lastBacklightBoostMs > 60000UL))
+  {
+    struct tm ti;
+    if (getLocalTime(&ti, 5))
+    {
+      if (ti.tm_hour >= 23 || ti.tm_hour < 6)
+      {
+        inDimClockMode = true;
+      }
+    }
+  }
+
   uint8_t target = BL_BRIGHT_DAY;
   if (inDimClockMode) target = BL_BRIGHT_NIGHT;
   else if (gBacklightMode == 1) target = BL_BRIGHT_DAY;
   else if (gBacklightMode == 2) target = BL_BRIGHT_NIGHT;
-  else if (hasValidTime && (millis() - lastBacklightBoostMs > 15000UL))
+  else if (gBacklightMode == 3) target = 0;
+  else if (gDimmerEnabled && hasValidTime && (millis() - lastBacklightBoostMs > 15000UL))
   {
     struct tm ti;
     if (getLocalTime(&ti, 5))
@@ -256,6 +273,7 @@ void updateAutoBacklight(bool hasValidTime)
 void wakeFromDimClockMode(bool redrawScreen)
 {
   inDimClockMode = false;
+  if (gBacklightMode == 3) gBacklightMode = 0;
   lastBacklightBoostMs = millis();
   currentBacklightLevel = BL_BRIGHT_DAY;
 #ifdef BOARD_WAVESHARE_43C

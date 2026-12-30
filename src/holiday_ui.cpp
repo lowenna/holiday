@@ -186,7 +186,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     else snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", hours, mins, secs);
   } else {
     struct tm dispTm = {};
-    if (activeMode == 1) { long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : ((hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L) + (gIslandPlusOne ? 3600L : 0L)); time_t destEp = time(nullptr) + effOffset; gmtime_r(&destEp, &dispTm); }
+    if (activeMode == 1) { long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (gIslandPlusOne ? 3600L : 0L); time_t destEp = time(nullptr) + effOffset; gmtime_r(&destEp, &dispTm); }
     else { time_t homeEp = getHomeLocalEpoch(rawLocal); gmtime_r(&homeEp, &dispTm); }
     snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", dispTm.tm_hour, dispTm.tm_min, dispTm.tm_sec);
   }
@@ -449,7 +449,9 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
     int mx = 150, my = 18, mw = 500, mh = 248;
     if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh) {
       if (ty >= my + 32 && ty <= my + 70 && tx >= mx + 30 && tx <= mx + mw - 30) {
+        extern uint8_t gBacklightMode;
         bool turnOn = ((int)tx > (mx + mw / 2));
+        gBacklightMode = turnOn ? 0 : 3;
         currentBacklightLevel = turnOn ? 255 : 0; ws43cSetBacklight(turnOn);
       } else if (ty >= my + 88 && ty <= my + 126 && tx >= mx + 30 && tx <= mx + mw - 30) {
         int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);

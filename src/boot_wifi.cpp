@@ -259,7 +259,7 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
     return curY;
   };
 
-  int16_t nextY = drawPara("Scan QR, or connect to " + apName + " on your phone/PCs WiFi.", apName, qrY) + (big ? 16 : 8);
+  int16_t nextY = drawPara("Scan QR, or connect to " + apName + " on your phone/PC's WiFi.", apName, qrY) + (big ? 16 : 8);
   drawPara("Wait up to 20s, or browse to http://192.168.4.1.", "192.168.4.1", nextY);
 
   if (!isFirstBoot)

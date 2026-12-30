@@ -233,21 +233,21 @@ static bool applyIssCoords(float lat, float lon, float alt, float vel, const Str
   }
 
   const char *regionName = "Pacific Ocean";
-  if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)
-    regionName = "Europe";
-  else if (lat > 15.0f && lat < 72.0f && lon > -168.0f && lon < -52.0f)
-    regionName = "North America";
-  else if (lat > -56.0f && lat < 13.0f && lon > -82.0f && lon < -34.0f)
-    regionName = "South America";
-  else if (lat > -35.0f && lat < 37.0f && lon > -18.0f && lon < 52.0f)
+  if (lat >= -35.0f && lat <= 37.0f && lon >= -18.0f && lon <= 52.0f)
     regionName = "Africa";
+  else if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)
+    regionName = "Europe";
+  else if (lat > 12.0f && lat < 72.0f && lon > -168.0f && lon < -52.0f)
+    regionName = "North America";
+  else if (lat > -56.0f && lat <= 12.0f && lon > -82.0f && lon < -34.0f)
+    regionName = "South America";
   else if (lat > 5.0f && lat < 75.0f && lon >= 40.0f && lon < 180.0f)
     regionName = "Asia";
   else if (lat > -48.0f && lat < -10.0f && lon > 110.0f && lon < 180.0f)
     regionName = "Australia";
   else if (lat > -40.0f && lat < 25.0f && lon > 40.0f && lon < 115.0f)
     regionName = "Indian Ocean";
-  else if (lon > -70.0f && lon < 20.0f)
+  else if (lon >= -85.0f && lon <= 20.0f)
     regionName = "Atlantic Ocean";
 
   taskENTER_CRITICAL(&gIssMux);

@@ -857,11 +857,12 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
         return true;
     }
 
-    // 2. Tapping the top current weather summary opens Page 1 of the detail popup
-    const int16_t topMaxY = (DISP_W >= 600) ? 56 : 28;
-    const int16_t topMinX = (DISP_W >= 600) ? 92 : 46;
-    const int16_t topMaxX = DISP_W - ((DISP_W >= 600) ? 120 : 95);
-    if (hasTempSnap && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
+    // 2. Tapping the top current weather summary (or destination title on Waveshare) opens Page 1 of the detail popup
+    const int16_t topMinY = (DISP_W >= 600) ? 44 : 0;
+    const int16_t topMaxY = (DISP_W >= 600) ? 112 : 28;
+    const int16_t topMinX = (DISP_W >= 600) ? 140 : 46;
+    const int16_t topMaxX = DISP_W - ((DISP_W >= 600) ? 140 : 95);
+    if (hasTempSnap && ty >= topMinY && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
     {
         isWeatherPopupOpen = true;
         weatherPopupPage = 0;
@@ -1391,6 +1392,11 @@ void fetchDestinationWeather()
         }
         http.end();
         client.stop();
+    }
+    if (!marineOk)
+    {
+        weatherSeaTempC = 0.0f;
+        weatherWaveHeightM = 0.0f;
     }
     hasMarineData = marineOk;
 }
