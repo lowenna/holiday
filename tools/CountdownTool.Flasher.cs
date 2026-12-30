@@ -516,6 +516,8 @@ namespace CountdownTool
 
             progressBar.Value = 100;
             SetBusy(false);
+                lblFlashStatus.Text = "USB flash complete! Join Countdown-Setup Wi-Fi on your phone/PC to configure Wi-Fi, then click Scan Wi-Fi."; MessageBox.Show("Firmware flashed successfully via USB!" + Environment.NewLine + Environment.NewLine + "If this is a brand-new display:" + Environment.NewLine + "1. Scan the QR code on the display (or join the Countdown-Setup Wi-Fi network on your phone/PC)." + Environment.NewLine + "2. Choose your home Wi-Fi network and save." + Environment.NewLine + "3. Click Scan Wi-Fi in this tool once the display restarts.", "USB Flash Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                lblFlashStatus.Text = "USB flash complete! Join Countdown-Setup Wi-Fi on your phone/PC to configure Wi-Fi, then click Scan Wi-Fi."; MessageBox.Show("Firmware flashed successfully via USB!" + Environment.NewLine + Environment.NewLine + "If this is a brand-new display:" + Environment.NewLine + "1. Scan the QR code on the display (or join the Countdown-Setup Wi-Fi network on your phone/PC)." + Environment.NewLine + "2. Choose your home Wi-Fi network and save." + Environment.NewLine + "3. Click Scan Wi-Fi in this tool once the display restarts.", "USB Flash Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
             await Task.Delay(4500);
             var refreshed = await ProbeSingleHostAsync(host, 2000);
             if (refreshed != null)
@@ -591,7 +593,7 @@ namespace CountdownTool
                 }
                 flashParts.Add(string.Format("0x10000 \"{0}\"", tempBin));
 
-                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode dio --flash_freq 80m --flash_size detect {4}",
+                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write-flash -z --flash_mode dio --flash_freq 80m --flash_size detect {4}",
                     esptool, chip, portName, baud, string.Join(" ", flashParts.ToArray()));
 
                 lblFlashStatus.Text = "Flashing via USB on " + portName + "...";
@@ -683,6 +685,8 @@ namespace CountdownTool
         }
     }
 }
+
+
 
 
 
