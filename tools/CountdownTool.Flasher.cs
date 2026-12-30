@@ -548,7 +548,7 @@ namespace CountdownTool
                 string pioBootApp0 = Path.Combine(userProfile, ".platformio", "packages", "framework-arduinoespressif32", "tools", "partitions", "boot_app0.bin");
                 if (File.Exists(pioBootApp0)) return pioBootApp0;
             }
-            return "";
+            string remoteName = (fileName == "boot_app0.bin") ? "boot_app0.bin" : (board + "-" + fileName); string cachePath = Path.Combine(Path.GetTempPath(), "countdown_" + remoteName); if (File.Exists(cachePath)) return cachePath; try { using (var wc = new WebClient()) { wc.Headers.Add("User-Agent", "CountdownTool"); wc.DownloadFile(GITHUB_RAW_BASE + "/" + remoteName + "?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds(), cachePath); } if (File.Exists(cachePath)) return cachePath; } catch { } return "";
         }
 
         private async Task FlashViaUsbAsync(string portName, byte[] fwBytes)
@@ -634,7 +634,7 @@ namespace CountdownTool
         {
             string exeDir = AppDomain.CurrentDomain.BaseDirectory; string[] exes = new string[] { Path.Combine(exeDir, "esptool.exe"), Path.Combine(exeDir, "tools", "esptool.exe") }; foreach (string ex in exes) { if (File.Exists(ex)) return ex; } string toolPy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "packages", "tool-esptoolpy", "esptool.py");
             if (File.Exists(toolPy)) return toolPy;
-            return "";
+            string tempEsp = Path.Combine(Path.GetTempPath(), "countdown_esptool.exe"); if (File.Exists(tempEsp)) return tempEsp; try { string rawTools = GITHUB_RAW_BASE.Replace("/firmware", "/tools/esptool.exe"); using (var wc = new WebClient()) { wc.Headers.Add("User-Agent", "CountdownTool"); wc.DownloadFile(rawTools + "?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds(), tempEsp); } if (File.Exists(tempEsp)) return tempEsp; } catch { } return "";
         }
 
         private void ToggleSerialConnection()
@@ -683,6 +683,7 @@ namespace CountdownTool
         }
     }
 }
+
 
 
 
