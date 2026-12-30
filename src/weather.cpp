@@ -675,10 +675,16 @@ void closeWeatherDetailPopup(bool isArrived)
     isWeatherPopupOpen = false;
     weatherPopupPage = 0;
     tft.fillScreen(TFT_BLACK);
-    displaySSIDAndWhen();
     drawStaticBackgroundImage();
+#ifndef BOARD_WAVESHARE_43C
+    displaySSIDAndWhen();
+#endif
     drawWhere(isArrived);
     drawHourlyForecastBar();
+#ifdef BOARD_WAVESHARE_43C
+    extern void drawWaveshareTopAndBottomChrome();
+    drawWaveshareTopAndBottomChrome();
+#endif
 }
 
 void restoreForecastPillBackground()

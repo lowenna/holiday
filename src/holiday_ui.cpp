@@ -122,7 +122,9 @@ void displayCurrentTimeSprite(time_t rawLocal){
   const int16_t midY=TOP_BAR_H/2;drawWifiSignalBars(5,midY-7);
   topTimeSprite.setFreeFont(nullptr);topTimeSprite.setTextFont(2);topTimeSprite.setTextSize(1);topTimeSprite.setTextDatum(ML_DATUM);
   int x=27,mx=SCREEN_W-26;
-  if(rawLocal>1700000000L&&getHolidayState(rawLocal)==HOLIDAY_ACTIVE&&rawhol>0&&difftime(rawLocal,rawhol)>=0){String d="Day "+String(((int)difftime(rawLocal,rawhol)/86400)+1);topTimeSprite.setTextColor(TFT_GOLD);topTimeSprite.drawString(d,x,midY,2);x+=topTimeSprite.textWidth(d,2)+8;}
+  time_t _nowUtcTop = time(nullptr);
+  time_t _depUtcTop = getDepartureUtcEpoch();
+  if(_nowUtcTop>1700000000L&&getHolidayState(_nowUtcTop)==HOLIDAY_ACTIVE&&_depUtcTop>0&&difftime(_nowUtcTop,_depUtcTop)>=0){String d="Day "+String(((int)difftime(_nowUtcTop,_depUtcTop)/86400)+1);topTimeSprite.setTextColor(TFT_GOLD);topTimeSprite.drawString(d,x,midY,2);x+=topTimeSprite.textWidth(d,2)+8;}
   String st,sc;taskENTER_CRITICAL(&gWeatherMux);st=weatherTempStr;sc=weatherCondStr;taskEXIT_CRITICAL(&gWeatherMux);topTimeSprite.setTextColor(TFT_WHITE);
   if((weatherGeoFailed||homeGeoFailed)&&x<mx){topTimeSprite.setTextColor(TFT_ORANGE);topTimeSprite.drawString(weatherGeoFailed?"Destination not found":"Home not found",x,midY,2);}
   else if(gWeatherEnabled&&st.length()>0&&x<mx){topTimeSprite.drawString(st,x,midY,2);int tw=topTimeSprite.textWidth(st,2);topTimeSprite.drawCircle(x+tw+2,midY-4,2,TFT_WHITE);String sf="C "+(sc.startsWith("C ")?sc.substring(2):sc);while(sf.length()>0&&(x+tw+6+topTimeSprite.textWidth(sf,2))>mx)sf.remove(sf.length()-1);if(sf.length()>0)topTimeSprite.drawString(sf,x+tw+6,midY,2);}
@@ -173,7 +175,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     else snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", hours, mins, secs);
   } else {
     struct tm dispTm = {};
-    if (activeMode == 1) { long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L)); time_t destEp = rawLocal + effOffset; gmtime_r(&destEp, &dispTm); }
+    if (activeMode == 1) { long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : ((hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L) + (gIslandPlusOne ? 3600L : 0L)); time_t destEp = time(nullptr) + effOffset; gmtime_r(&destEp, &dispTm); }
     else { time_t homeEp = getHomeLocalEpoch(rawLocal); gmtime_r(&homeEp, &dispTm); }
     snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", dispTm.tm_hour, dispTm.tm_min, dispTm.tm_sec);
   }

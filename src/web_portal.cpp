@@ -443,7 +443,7 @@ static void handleSaveSettings()
   prefs.begin("location", false); prefs.putString("home_city", String(gHomeWhere)); prefs.end();
   prefs.begin("display", false); prefs.putString("bg_file", String(gBgSetting)); prefs.putString("clk_col", String(gClockHex)); prefs.end();
 
-  if (strcmp(gBgSetting, "builtin") == 0) gHasValidFlashBg = false;
+  if (strcmp(gBgSetting, "builtin") == 0) { gHasValidFlashBg = false; if (LittleFS.begin(true) && LittleFS.exists("/bg.jpg")) LittleFS.remove("/bg.jpg"); }
   else if (strcmp(gBgSetting, "custom") == 0) loadCustomBgFromFlash();
   else if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
 

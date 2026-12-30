@@ -1459,6 +1459,7 @@ static void f1FetchTask(void *pvParameters)
           body = String();
         }
       }
+      vTaskDelay(pdMS_TO_TICKS(10));
     }
   }
 

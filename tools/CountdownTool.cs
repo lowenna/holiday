@@ -599,20 +599,21 @@ private void RefreshVersionComparison() {
                 Text = "firmware-waveshare-43c.bin",
                 Font = new Font("Segoe UI Semibold", 8.5f),
                 ForeColor = Color.FromArgb(22, 163, 74),
-                Location = new Point(306, 51),
-                Size = new Size(182, 22),
+                Location = new Point(304, 51),
+                Size = new Size(148, 22),
                 AutoEllipsis = true
             };
 
             lblVersionBadge = new Label
             {
                 Text = "",
-                Font = new Font("Segoe UI Semibold", 8f),
+                Font = new Font("Segoe UI Semibold", 7.8f),
                 ForeColor = Color.FromArgb(146, 64, 14),
                 BackColor = Color.FromArgb(254, 243, 199),
                 TextAlign = ContentAlignment.MiddleCenter,
-                Location = new Point(494, 48),
-                Size = new Size(184, 24),
+                Location = new Point(454, 48),
+                Size = new Size(224, 24),
+                AutoEllipsis = true,
                 Visible = false
             };
 

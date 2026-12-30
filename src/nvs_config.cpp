@@ -391,7 +391,7 @@ time_t getReturnUtcEpoch() {
   if (localRet <= 0) return 0;
   extern long getEffectiveDestOffsetSec();
   extern bool hasDestUtcOffset;
-  long destOff = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
+  long destOff = hasDestUtcOffset ? getEffectiveDestOffsetSec() : ((hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L) + (gIslandPlusOne ? 3600L : 0L));
   return localRet - destOff;
 }
 
@@ -419,7 +419,7 @@ time_t getHomeLocalEpoch(time_t nowUtc) { return nowUtc + (hasHomeUtcOffset ? gH
 time_t getDestLocalEpoch(time_t nowUtc) {
   extern long getEffectiveDestOffsetSec();
   extern bool hasDestUtcOffset;
-  long off = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
+  long off = hasDestUtcOffset ? getEffectiveDestOffsetSec() : ((hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L) + (gIslandPlusOne ? 3600L : 0L));
   return nowUtc + off;
 }
 time_t getActiveLocalEpoch(time_t nowUtc) { return nowUtc + getActiveLocalOffsetSec(nowUtc); }

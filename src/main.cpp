@@ -447,6 +447,22 @@ extern bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty);
 #endif
 static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool isArrived, bool blinkState, time_t rawlocal, time_t nowUtc, time_t &lastRenderedSec)
 {
+#ifdef BOARD_WAVESHARE_43C
+  extern bool gWsTopMenuOpen;
+  if (!freshTap && gWsTopMenuOpen && !inDimClockMode && !isWeatherPopupOpen)
+  {
+    if (ty >= 50 && ty <= 144 && tx >= 180 && tx <= 620)
+    {
+      if (handleWaveshareTopAndDockTouch(tx, ty))
+      {
+        extern void drawWaveshareTopAndBottomChrome();
+        drawWaveshareTopAndBottomChrome();
+      }
+    }
+    return;
+  }
+#endif
+
   if (!freshTap) return;
   gTotalTaps++;
   lastInteractionMillis = millis();
@@ -457,29 +473,38 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     isClockModePillVisible = false; isForecastPillVisible = false;
     if (gF1ModeEnabled) gSelectedF1Round = -1;
     wakeFromDimClockMode(isArrived);
+    renderActiveHomeScreen(isArrived);
     lastRenderedSec = 0;
     return;
   }
 
 #ifdef BOARD_WAVESHARE_43C
-  if (!isWeatherPopupOpen && handleWaveshareTopAndDockTouch(tx, ty))
+  if (!isWeatherPopupOpen)
   {
-    renderActiveHomeScreen(isArrived);
-    lastRenderedSec = 0;
-    return;
+    bool wasMenuOpen = gWsTopMenuOpen;
+    if (handleWaveshareTopAndDockTouch(tx, ty))
+    {
+      if (wasMenuOpen && !gWsTopMenuOpen)
+      {
+        renderActiveHomeScreen(isArrived);
+      }
+      extern void drawWaveshareTopAndBottomChrome();
+      drawWaveshareTopAndBottomChrome();
+      lastRenderedSec = 0;
+      return;
+    }
   }
-#endif
-
-  if (!isWeatherPopupOpen && ty <= ((DISP_W >= 600) ? 64 : 40))
+#else
+  if (!isWeatherPopupOpen && ty <= 40)
   {
-    if (tx <= ((DISP_W >= 600) ? 90 : 45))
+    if (tx <= 45)
     {
       isClockModePillVisible = false; isForecastPillVisible = false;
       openWifiSetupDirect(isArrived);
       lastRenderedSec = 0;
       return;
     }
-    if (tx >= (DISP_W - ((DISP_W >= 600) ? 110 : 90)))
+    if (tx >= (DISP_W - 90))
     {
       isClockModePillVisible = false; isForecastPillVisible = false;
       playBeep(880, 60);
@@ -489,6 +514,7 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
       return;
     }
   }
+#endif
 
   if (gF1ModeEnabled && ty >= ((DISP_W >= 600) ? 220 : 110) && ty <= ((DISP_W >= 600) ? 324 : 162) && hasF1ScheduleLoaded())
   {
@@ -562,8 +588,10 @@ void loop()
   if (!getLocalTime(&timeinfo, 100)) { delay(200); return; }
 
   time_t rawlocal = mktime(&timeinfo), nowUtc = time(nullptr);
-  double diffSecs = difftime(rawhol, rawlocal);
-  bool isArrived = (getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
+  time_t depUtc = getDepartureUtcEpoch();
+  double diffSecs = (depUtc > 0) ? difftime(depUtc, nowUtc) : difftime(rawhol, rawlocal);
+  if (diffSecs < 0) diffSecs = 0;
+  bool isArrived = (getHolidayState(nowUtc) == HOLIDAY_ACTIVE);
   if (gF1ModeEnabled)
   {
     time_t targetEp = getSelectedF1TargetEpoch(nowUtc);

@@ -2094,6 +2094,7 @@ static void f1FetchTask(void *pvParameters)
           body = String();
         }
       }
+      vTaskDelay(pdMS_TO_TICKS(10));
     }
   }
 
@@ -3739,7 +3740,9 @@ void displayCurrentTimeSprite(time_t rawLocal){
   const int16_t midY=TOP_BAR_H/2;drawWifiSignalBars(5,midY-7);
   topTimeSprite.setFreeFont(nullptr);topTimeSprite.setTextFont(2);topTimeSprite.setTextSize(1);topTimeSprite.setTextDatum(ML_DATUM);
   int x=27,mx=SCREEN_W-26;
-  if(rawLocal>1700000000L&&getHolidayState(rawLocal)==HOLIDAY_ACTIVE&&rawhol>0&&difftime(rawLocal,rawhol)>=0){String d="Day "+String(((int)difftime(rawLocal,rawhol)/86400)+1);topTimeSprite.setTextColor(TFT_GOLD);topTimeSprite.drawString(d,x,midY,2);x+=topTimeSprite.textWidth(d,2)+8;}
+  time_t _nowUtcTop = time(nullptr);
+  time_t _depUtcTop = getDepartureUtcEpoch();
+  if(_nowUtcTop>1700000000L&&getHolidayState(_nowUtcTop)==HOLIDAY_ACTIVE&&_depUtcTop>0&&difftime(_nowUtcTop,_depUtcTop)>=0){String d="Day "+String(((int)difftime(_nowUtcTop,_depUtcTop)/86400)+1);topTimeSprite.setTextColor(TFT_GOLD);topTimeSprite.drawString(d,x,midY,2);x+=topTimeSprite.textWidth(d,2)+8;}
   String st,sc;taskENTER_CRITICAL(&gWeatherMux);st=weatherTempStr;sc=weatherCondStr;taskEXIT_CRITICAL(&gWeatherMux);topTimeSprite.setTextColor(TFT_WHITE);
   if((weatherGeoFailed||homeGeoFailed)&&x<mx){topTimeSprite.setTextColor(TFT_ORANGE);topTimeSprite.drawString(weatherGeoFailed?"Destination not found":"Home not found",x,midY,2);}
   else if(gWeatherEnabled&&st.length()>0&&x<mx){topTimeSprite.drawString(st,x,midY,2);int tw=topTimeSprite.textWidth(st,2);topTimeSprite.drawCircle(x+tw+2,midY-4,2,TFT_WHITE);String sf="C "+(sc.startsWith("C ")?sc.substring(2):sc);while(sf.length()>0&&(x+tw+6+topTimeSprite.textWidth(sf,2))>mx)sf.remove(sf.length()-1);if(sf.length()>0)topTimeSprite.drawString(sf,x+tw+6,midY,2);}
@@ -3790,7 +3793,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     else snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", hours, mins, secs);
   } else {
     struct tm dispTm = {};
-    if (activeMode == 1) { long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L)); time_t destEp = rawLocal + effOffset; gmtime_r(&destEp, &dispTm); }
+    if (activeMode == 1) { long effOffset = hasDestUtcOffset ? getEffectiveDestOffsetSec() : ((hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L) + (gIslandPlusOne ? 3600L : 0L)); time_t destEp = time(nullptr) + effOffset; gmtime_r(&destEp, &dispTm); }
     else { time_t homeEp = getHomeLocalEpoch(rawLocal); gmtime_r(&homeEp, &dispTm); }
     snprintf(mainStr, sizeof(mainStr), "%02d:%02d:%02d", dispTm.tm_hour, dispTm.tm_min, dispTm.tm_sec);
   }
@@ -5598,6 +5601,22 @@ extern bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty);
 #endif
 static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool isArrived, bool blinkState, time_t rawlocal, time_t nowUtc, time_t &lastRenderedSec)
 {
+#ifdef BOARD_WAVESHARE_43C
+  extern bool gWsTopMenuOpen;
+  if (!freshTap && gWsTopMenuOpen && !inDimClockMode && !isWeatherPopupOpen)
+  {
+    if (ty >= 50 && ty <= 144 && tx >= 180 && tx <= 620)
+    {
+      if (handleWaveshareTopAndDockTouch(tx, ty))
+      {
+        extern void drawWaveshareTopAndBottomChrome();
+        drawWaveshareTopAndBottomChrome();
+      }
+    }
+    return;
+  }
+#endif
+
   if (!freshTap) return;
   gTotalTaps++;
   lastInteractionMillis = millis();
@@ -5608,29 +5627,38 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     isClockModePillVisible = false; isForecastPillVisible = false;
     if (gF1ModeEnabled) gSelectedF1Round = -1;
     wakeFromDimClockMode(isArrived);
+    renderActiveHomeScreen(isArrived);
     lastRenderedSec = 0;
     return;
   }
 
 #ifdef BOARD_WAVESHARE_43C
-  if (!isWeatherPopupOpen && handleWaveshareTopAndDockTouch(tx, ty))
+  if (!isWeatherPopupOpen)
   {
-    renderActiveHomeScreen(isArrived);
-    lastRenderedSec = 0;
-    return;
+    bool wasMenuOpen = gWsTopMenuOpen;
+    if (handleWaveshareTopAndDockTouch(tx, ty))
+    {
+      if (wasMenuOpen && !gWsTopMenuOpen)
+      {
+        renderActiveHomeScreen(isArrived);
+      }
+      extern void drawWaveshareTopAndBottomChrome();
+      drawWaveshareTopAndBottomChrome();
+      lastRenderedSec = 0;
+      return;
+    }
   }
-#endif
-
-  if (!isWeatherPopupOpen && ty <= ((DISP_W >= 600) ? 64 : 40))
+#else
+  if (!isWeatherPopupOpen && ty <= 40)
   {
-    if (tx <= ((DISP_W >= 600) ? 90 : 45))
+    if (tx <= 45)
     {
       isClockModePillVisible = false; isForecastPillVisible = false;
       openWifiSetupDirect(isArrived);
       lastRenderedSec = 0;
       return;
     }
-    if (tx >= (DISP_W - ((DISP_W >= 600) ? 110 : 90)))
+    if (tx >= (DISP_W - 90))
     {
       isClockModePillVisible = false; isForecastPillVisible = false;
       playBeep(880, 60);
@@ -5640,6 +5668,7 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
       return;
     }
   }
+#endif
 
   if (gF1ModeEnabled && ty >= ((DISP_W >= 600) ? 220 : 110) && ty <= ((DISP_W >= 600) ? 324 : 162) && hasF1ScheduleLoaded())
   {
@@ -5713,8 +5742,10 @@ void loop()
   if (!getLocalTime(&timeinfo, 100)) { delay(200); return; }
 
   time_t rawlocal = mktime(&timeinfo), nowUtc = time(nullptr);
-  double diffSecs = difftime(rawhol, rawlocal);
-  bool isArrived = (getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
+  time_t depUtc = getDepartureUtcEpoch();
+  double diffSecs = (depUtc > 0) ? difftime(depUtc, nowUtc) : difftime(rawhol, rawlocal);
+  if (diffSecs < 0) diffSecs = 0;
+  bool isArrived = (getHolidayState(nowUtc) == HOLIDAY_ACTIVE);
   if (gF1ModeEnabled)
   {
     time_t targetEp = getSelectedF1TargetEpoch(nowUtc);
@@ -6220,7 +6251,7 @@ time_t getReturnUtcEpoch() {
   if (localRet <= 0) return 0;
   extern long getEffectiveDestOffsetSec();
   extern bool hasDestUtcOffset;
-  long destOff = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
+  long destOff = hasDestUtcOffset ? getEffectiveDestOffsetSec() : ((hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L) + (gIslandPlusOne ? 3600L : 0L));
   return localRet - destOff;
 }
 
@@ -6248,7 +6279,7 @@ time_t getHomeLocalEpoch(time_t nowUtc) { return nowUtc + (hasHomeUtcOffset ? gH
 time_t getDestLocalEpoch(time_t nowUtc) {
   extern long getEffectiveDestOffsetSec();
   extern bool hasDestUtcOffset;
-  long off = hasDestUtcOffset ? getEffectiveDestOffsetSec() : (18000L + (gIslandPlusOne ? 3600L : 0L));
+  long off = hasDestUtcOffset ? getEffectiveDestOffsetSec() : ((hasHomeUtcOffset ? gHomeUtcOffsetSec : 0L) + (gIslandPlusOne ? 3600L : 0L));
   return nowUtc + off;
 }
 time_t getActiveLocalEpoch(time_t nowUtc) { return nowUtc + getActiveLocalOffsetSec(nowUtc); }
@@ -8632,10 +8663,16 @@ void closeWeatherDetailPopup(bool isArrived)
     isWeatherPopupOpen = false;
     weatherPopupPage = 0;
     tft.fillScreen(TFT_BLACK);
-    displaySSIDAndWhen();
     drawStaticBackgroundImage();
+#ifndef BOARD_WAVESHARE_43C
+    displaySSIDAndWhen();
+#endif
     drawWhere(isArrived);
     drawHourlyForecastBar();
+#ifdef BOARD_WAVESHARE_43C
+    extern void drawWaveshareTopAndBottomChrome();
+    drawWaveshareTopAndBottomChrome();
+#endif
 }
 
 void restoreForecastPillBackground()
@@ -9798,7 +9835,7 @@ static void handleSaveSettings()
   prefs.begin("location", false); prefs.putString("home_city", String(gHomeWhere)); prefs.end();
   prefs.begin("display", false); prefs.putString("bg_file", String(gBgSetting)); prefs.putString("clk_col", String(gClockHex)); prefs.end();
 
-  if (strcmp(gBgSetting, "builtin") == 0) gHasValidFlashBg = false;
+  if (strcmp(gBgSetting, "builtin") == 0) { gHasValidFlashBg = false; if (LittleFS.begin(true) && LittleFS.exists("/bg.jpg")) LittleFS.remove("/bg.jpg"); }
   else if (strcmp(gBgSetting, "custom") == 0) loadCustomBgFromFlash();
   else if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
 
@@ -10090,7 +10127,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1905"
+#define FW_VERSION "2026.12.30.1912"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -13366,20 +13403,21 @@ private void RefreshVersionComparison() {
                 Text = "firmware-waveshare-43c.bin",
                 Font = new Font("Segoe UI Semibold", 8.5f),
                 ForeColor = Color.FromArgb(22, 163, 74),
-                Location = new Point(306, 51),
-                Size = new Size(182, 22),
+                Location = new Point(304, 51),
+                Size = new Size(148, 22),
                 AutoEllipsis = true
             };
 
             lblVersionBadge = new Label
             {
                 Text = "",
-                Font = new Font("Segoe UI Semibold", 8f),
+                Font = new Font("Segoe UI Semibold", 7.8f),
                 ForeColor = Color.FromArgb(146, 64, 14),
                 BackColor = Color.FromArgb(254, 243, 199),
                 TextAlign = ContentAlignment.MiddleCenter,
-                Location = new Point(494, 48),
-                Size = new Size(184, 24),
+                Location = new Point(454, 48),
+                Size = new Size(224, 24),
+                AutoEllipsis = true,
                 Visible = false
             };
 
