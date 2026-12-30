@@ -683,7 +683,7 @@ void closeWeatherDetailPopup(bool isArrived)
 
 void restoreForecastPillBackground()
 {
-    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 114 : 51); // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 134 : 51); // Just below the 51px forecast boxes (y = 137)
     const int16_t stripH = 22;            // Covers y = 137..158 (well above COUNTDOWN_Y = 169)
 
     // Reuse pre-allocated 320x48 countdownFgSprite so background restore never allocates heap
@@ -740,7 +740,7 @@ void showForecastPill()
         dotCol = TFT_GREEN;
     }
 
-    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 114 : 51); // Just below the 51px forecast boxes (y = 137)
+    const int16_t stripY = HOURLY_Y + ((DISP_W >= 600) ? 134 : 51); // Just below the 51px forecast boxes (y = 137)
     const int16_t stripH = 22;            // y = 137..158
     const int16_t pillY  = 1;             // screen y = 138..157 (overlays the page dots at y = 142)
     const int16_t pillH  = 20;
@@ -1392,5 +1392,6 @@ void startBackgroundWeatherFetch()
         weatherFetchInProgress = false;
     }
 }
+
 
 

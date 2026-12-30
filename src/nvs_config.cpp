@@ -1,5 +1,5 @@
-#include "nvs_config.h"
-int gTargetYear = 2026, gTargetMonth = 12, gTargetDay = 5, gTargetHour = 10, gTargetMinute = 5;
+﻿#include "nvs_config.h"
+int gTargetYear = 2027, gTargetMonth = 6, gTargetDay = 15, gTargetHour = 10, gTargetMinute = 5;
 #include <Preferences.h>
 #include <WiFi.h>
 #ifdef BOARD_WAVESHARE_43C
@@ -52,7 +52,7 @@ void setClockColorFromHex(const String &hexIn)
   String h = hexIn;
   h.trim();
   if (!h.startsWith("#") || h.length() != 7)
-    h = "#06143a";
+    h = "#ffffff";
   strlcpy(gClockHex, h.c_str(), sizeof(gClockHex));
 
   uint32_t rgb = (uint32_t)strtoul(h.c_str() + 1, nullptr, 16);
@@ -150,7 +150,7 @@ void readPreferences()
   if (!prefs.isKey("sound_enabled")) prefs.putBool("sound_enabled", true);
   if (!prefs.isKey("formula1_mode")) prefs.putBool("formula1_mode", false);
   if (!prefs.isKey("bg_file")) prefs.putString("bg_file", "builtin");
-  if (!prefs.isKey("clk_col")) prefs.putString("clk_col", "#06143a");
+  if (!prefs.isKey("clk_col")) prefs.putString("clk_col", "#ffffff");
 
   gDimmerEnabled = prefs.getBool("auto_dim", true);
   gWeatherEnabled = prefs.getBool("weather_enabled", true);
@@ -158,7 +158,7 @@ void readPreferences()
   gSoundEnabled = prefs.getBool("sound_enabled", true);
   gF1ModeEnabled = prefs.getBool("formula1_mode", false);
   strlcpy(gBgSetting, prefs.getString("bg_file", "builtin").c_str(), sizeof(gBgSetting));
-  setClockColorFromHex(prefs.getString("clk_col", "#06143a"));
+  setClockColorFromHex(prefs.getString("clk_col", "#ffffff"));
   prefs.end();
 
   loadCustomBgFromFlash();
@@ -187,7 +187,7 @@ void readPreferences()
   prefs.end();
 
   int h = hour.toInt(), m = mins.toInt(), d = day.toInt(), mo = month.toInt(), y = year.toInt();
-  if (!isValidDateTime(h, m, d, mo, y)) { h = 10; m = 0; d = 5; mo = 12; y = 2026; }
+  if (!isValidDateTime(h, m, d, mo, y)) { h = 10; m = 0; d = 15; mo = 6; y = 2027; }
   snprintf(gHour, sizeof(gHour), "%02d", h);
   snprintf(gMins, sizeof(gMins), "%02d", m);
   snprintf(gDay, sizeof(gDay), "%02d", d);
@@ -431,3 +431,5 @@ void saveReturnDateSettings() {
   p.putBool("has_ret", gHasReturnDate);
   p.end();
 }
+
+

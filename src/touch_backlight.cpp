@@ -1,4 +1,4 @@
-volatile bool gPortalTouchPending = false;
+﻿volatile bool gPortalTouchPending = false;
 #include <stdint.h>
 volatile int16_t gPortalTouchX = 0, gPortalTouchY = 0;
 #include "touch_backlight.h"
@@ -30,7 +30,7 @@ int16_t gLastTouchX = -1, gLastTouchY = -1, gLastTouchZ = -1;
 
 volatile bool gVirtualTapPending = false;
 volatile uint16_t gVirtualTapX = 0;
-volatile uint16_t gVirtualTapY = 0;
+volatile uint16_t gVirtualTapY = 0; volatile int gVirtualSwipeSteps = 0; volatile int gVirtualSwipeTotal = 6; volatile int16_t gVsX1 = 0, gVsY1 = 0, gVsX2 = 0, gVsY2 = 0;
 
 bool inDimClockMode = false;
 uint8_t currentBacklightLevel = 255;
@@ -76,14 +76,7 @@ void notifyStartupCalibrationQueued()
  */
 bool getTouchPixel(uint16_t &px, uint16_t &py)
 {
-  if (gVirtualTapPending)
-  {
-    px = gVirtualTapX;
-    py = gVirtualTapY;
-    gVirtualTapPending = false;
-    lastBacklightBoostMs = millis();
-    return true;
-  }
+  if (gVirtualSwipeSteps > 0) { int idx = gVirtualSwipeTotal - gVirtualSwipeSteps; int denom = (gVirtualSwipeTotal > 1) ? (gVirtualSwipeTotal - 1) : 1; px = (uint16_t)constrain(gVsX1 + ((gVsX2 - gVsX1) * idx) / denom, 0, DISP_W - 1); py = (uint16_t)constrain(gVsY1 + ((gVsY2 - gVsY1) * idx) / denom, 0, DISP_H - 1); gVirtualSwipeSteps--; lastBacklightBoostMs = millis(); return true; } if (gVirtualTapPending) { px = gVirtualTapX; py = gVirtualTapY; gVirtualTapPending = false; lastBacklightBoostMs = millis(); return true; }
 
 #ifdef BOARD_WAVESHARE_43C
   uint16_t tx = 0, ty = 0;

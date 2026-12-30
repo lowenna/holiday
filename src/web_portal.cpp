@@ -1,4 +1,4 @@
-#include "web_portal.h"
+﻿#include "web_portal.h"
 #include "display_config.h"
 #include "nvs_config.h"
 #include "ota_updater.h"
@@ -45,7 +45,7 @@ extern bool inDimClockMode;
 extern uint32_t gLoopHz, gMaxLoopMs, gTotalTaps;
 extern int16_t gLastTouchX, gLastTouchY, gLastTouchZ;
 extern volatile bool gVirtualTapPending;
-extern volatile uint16_t gVirtualTapX, gVirtualTapY;
+extern volatile uint16_t gVirtualTapX, gVirtualTapY; extern volatile int gVirtualSwipeSteps, gVirtualSwipeTotal; extern volatile int16_t gVsX1, gVsY1, gVsX2, gVsY2;
 extern long getEffectiveDestOffsetSec();
 
 char otaHostname[24];
@@ -491,12 +491,7 @@ otaServer.on("/sysinfo", HTTP_GET, handleSysInfo);
   if (otaServer.hasArg("x1") && otaServer.hasArg("y1") && otaServer.hasArg("x2") && otaServer.hasArg("y2")) {
       int x1 = otaServer.arg("x1").toInt(), y1 = otaServer.arg("y1").toInt(), x2 = otaServer.arg("x2").toInt(), y2 = otaServer.arg("y2").toInt();
       Serial.printf("[PORTAL-SWIPE] (%d,%d)->(%d,%d)\n", x1, y1, x2, y2);
-      for (int s = 0; s <= 4; s++) {
-        gVirtualTapX = x1 + ((x2 - x1) * s) / 4;
-        gVirtualTapY = y1 + ((y2 - y1) * s) / 4;
-        gVirtualTapPending = true;
-        delay(22);
-      }
+      gVsX1 = x1; gVsY1 = y1; gVsX2 = x2; gVsY2 = y2; gVirtualSwipeTotal = 6; gVirtualSwipeSteps = 6;
       otaServer.send(200, "text/plain", "OK");
       return;
     }
@@ -560,4 +555,5 @@ otaServer.on("/sysinfo", HTTP_GET, handleSysInfo);
   otaServer.begin();
   return mdnsOk;
 }
+
 

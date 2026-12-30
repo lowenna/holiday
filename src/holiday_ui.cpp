@@ -1,4 +1,4 @@
-#include "display_config.h"
+﻿#include "display_config.h"
 #include "holiday_ui.h"
 #include "ui_widgets.h"
 #include "nvs_config.h"
@@ -97,8 +97,8 @@ void fillSpriteWithMaldivesSlice(TFT_eSprite &spr, int16_t screenY, int16_t slic
   if (sBgSpr && sBgSpr->width() == SCREEN_W && sBgSpr->height() == SCREEN_H) {
     if (!sOk || sFl != wf) {
       sBgSpr->fillSprite(TFT_BLACK);
-      if (wf) sBgSpr->drawJpgFile(LittleFS, "/bg.jpg", 0, 0, 0, 0, 0, 0, 800.0f / 320.0f, 480.0f / 240.0f);
-      else sBgSpr->drawJpg(maldives__esp32__jpg, sizeof(maldives__esp32__jpg), 0, 0, 0, 0, 0, 0, 800.0f / 320.0f, 480.0f / 240.0f);
+      if (wf) { TJpgDec.setTargetSprite(sBgSpr); TJpgDec.drawFsJpg(0, 0, "/bg.jpg", LittleFS); TJpgDec.setTargetSprite(nullptr); }
+      else { TJpgDec.setTargetSprite(sBgSpr); TJpgDec.drawJpg(0, 0, maldives__esp32__jpg, sizeof(maldives__esp32__jpg)); TJpgDec.setTargetSprite(nullptr); }
       sFl = wf; sOk = true;
     }
     spr.fillSprite(TFT_BLACK);
@@ -179,42 +179,13 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   }
   int len = strlen(mainStr);
   bool compact = (len >= 11);
-  const int16_t digitW = compact ? 27 : 28, sepW = compact ? 11 : 13;
+  const int16_t digitW = (compact ? 27 : 28) * (bigCd ? 2 : 1), sepW = (compact ? 11 : 13) * (bigCd ? 2 : 1);
   int16_t totalW = 0;
   for (int i = 0; i < len; i++) totalW += (mainStr[i] == 58 || mainStr[i] == 46) ? sepW : digitW;
   const int16_t startX = (SCREEN_W - totalW) / 2;
 
 #ifdef BOARD_WAVESHARE_43C
-  if (bigCd) {
-    const int16_t hW = 400, hH = 52;
-    int16_t sx = (hW - totalW) / 2;
-    TFT_eSprite halfSpr(&tft); halfSpr.setColorDepth(16);
-    if (halfSpr.createSprite(hW, hH) != nullptr) {
-      if (inDimClockMode) halfSpr.fillSprite(TFT_BLACK);
-      else {
-        if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); countdownFgSprite.createSprite(SCREEN_W, boxH); }
-        fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH);
-        for (int16_t y = 0; y < hH; y++) for (int16_t x = 0; x < hW; x++) { halfSpr.drawPixel(x, y, countdownFgSprite.readPixel(x * 2, y * 2)); }
-      }
-      uint16_t aaBg = inDimClockMode ? TFT_BLACK : halfSpr.readPixel(hW / 2, hH / 2);
-      uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg);
-      halfSpr.setFreeFont(&FreeSansBold24pt7b); halfSpr.setTextSize(1); halfSpr.setTextDatum(MC_DATUM);
-      auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
-        int16_t cx = sx; char chStr[2] = {0, 0};
-        for (int i = 0; i < len; i++) {
-          char ch = mainStr[i]; int16_t cw = (ch == 58 || ch == 46) ? sepW : digitW;
-          if (ch == 58 && !showColon) { cx += cw; continue; }
-          halfSpr.setTextColor(fg); chStr[0] = ch;
-          halfSpr.drawString(chStr, cx + (cw / 2) + dx, (hH / 2) - 2 + dy); cx += cw;
-        }
-      };
-      if (!inDimClockMode) drawPass(2, 2, shCol);
-      drawPass(0, 0, mainCol); halfSpr.setFreeFont(nullptr);
-      halfSpr.pushRotateZoom(SCREEN_W / 2, boxY + (boxH / 2), 0.0f, 2.0f, 2.0f);
-      halfSpr.deleteSprite();
-    }
-    return;
-  }
+  if (bigCd) { if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); if (countdownFgSprite.createSprite(SCREEN_W, boxH) == nullptr) return; } countdownFgSprite.setSwapBytes(true); if (inDimClockMode) countdownFgSprite.fillSprite(TFT_BLACK); else fillSpriteWithMaldivesSlice(countdownFgSprite, boxY, boxH); countdownFgSprite.setSwapBytes(true); uint16_t aaBg = inDimClockMode ? TFT_BLACK : countdownFgSprite.readPixel(SCREEN_W / 2, boxH / 2); uint16_t shCol = tft.alphaBlend(185, shadowCol, aaBg); countdownFgSprite.setFont(&fonts::DejaVu72); countdownFgSprite.setTextSize(1); countdownFgSprite.setTextDatum(MC_DATUM); auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) { int16_t cx = startX; char chStr[2] = {0, 0}; for (int i = 0; i < len; i++) { char ch = mainStr[i]; int16_t cw = (ch == 58 || ch == 46) ? sepW : digitW; if (ch == 58 && !showColon) { cx += cw; continue; } countdownFgSprite.setTextColor(fg); chStr[0] = ch; countdownFgSprite.drawString(chStr, cx + (cw / 2) + dx, (boxH / 2) - 4 + dy); cx += cw; } }; if (!inDimClockMode) drawPass(3, 3, shCol); drawPass(0, 0, mainCol); countdownFgSprite.setFreeFont(nullptr); countdownFgSprite.setTextSize(1); countdownFgSprite.setTextDatum(TL_DATUM); countdownFgSprite.pushSprite(0, boxY, 0, 0, SCREEN_W, boxH); return; }
 #endif
 
   if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < halfH) { countdownFgSprite.deleteSprite(); countdownFgSprite.setColorDepth(16); if (countdownFgSprite.createSprite(SCREEN_W, halfH) == nullptr) return; }
@@ -518,3 +489,4 @@ void drawWaveshareHomeButton()
   tft.drawString("< Home", 71, 31, 2);
 }
 #endif
+

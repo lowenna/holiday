@@ -1,4 +1,4 @@
-#include "display_config.h"
+﻿#include "display_config.h"
 #include <WiFiManager.h>
 #include <WiFiMulti.h>
 #include <Preferences.h>
@@ -85,8 +85,8 @@ char gYear[5] = "2026";
 char gWhere[21] = "Horubadhoo";
 char gHomeWhere[21] = "Croydon";
 char gClockHex[8] = "#06143a";
-uint16_t gClockColor565 = TFT_NAVY;
-bool gClockColorIsBright = false;
+uint16_t gClockColor565 = TFT_WHITE;
+bool gClockColorIsBright = true;
 
 bool gSoundEnabled = true;
 bool gWeatherEnabled = true;
@@ -638,3 +638,5 @@ void loop()
   if (elapsedMs > gMaxLoopMs) gMaxLoopMs = elapsedMs;
   delay(25);
 }
+
+
