@@ -2,24 +2,31 @@
 setlocal enabledelayedexpansion
 for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd.HHmm"') do set "FW_VERSION_OVERRIDE=%%i"
 
-echo [1/4] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE%...
+echo [1/5] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE%...
 pio run -e az-delivery-devkit-v4-com3
 if errorlevel 1 (
     echo [ERROR] AZ-Touch build failed. Aborting publish.
     exit /b 1
 )
 
-echo [2/4] Building Waveshare 4.3C firmware...
+echo [2/5] Building Waveshare 4.3C firmware...
 pio run -e waveshare-43c-usb
 if errorlevel 1 (
     echo [ERROR] Waveshare 4.3C build failed. Aborting publish.
     exit /b 1
 )
 
-echo [3/4] Regenerating ai_context.txt...
+echo [3/5] Building countdown-tool.exe...
+call "%~dp0tools\build_tool.cmd"
+if errorlevel 1 (
+    echo [ERROR] countdown-tool.exe build failed. Aborting publish.
+    exit /b 1
+)
+
+echo [4/5] Regenerating ai_context.txt...
 powershell -NoProfile -Command "$root = (Get-Location).Path; $files = @(Get-ChildItem -Path 'src\*','include\*' -File -Include *.c,*.cpp,*.h -Exclude maldives.h,NotoSansBold36.h,NotoSansBold48Digits.h,FreeSans7pt7b.h) + @(Get-ChildItem -Path ($root + '\*') -File -Include *.ini,*.py,*.cmd,*.md,*.txt -Exclude ai_context.txt) + @(Get-ChildItem -Path 'scripts\*' -File -Include *.py -ErrorAction SilentlyContinue) + @(Get-ChildItem -Path 'tools\*' -File -Include *.cs,*.cmd,*.py,*.csproj -ErrorAction SilentlyContinue); $files | ForEach-Object { '===== FILE: ' + $_.FullName.Replace($root + '\','') + ' ====='; Get-Content $_.FullName } | Out-File -Encoding utf8 ai_context.txt"
 
-echo [4/4] Staging and committing to GitHub...
+echo [5/5] Staging and committing to GitHub...
 powershell -NoProfile -Command "[IO.File]::WriteAllText('README.md', ([IO.File]::ReadAllText('README.md') -replace '\r?\n', \"`r`n\"), (New-Object System.Text.UTF8Encoding $false))"
 git add -A .
 

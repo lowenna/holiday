@@ -10090,7 +10090,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1903"
+#define FW_VERSION "2026.12.30.1905"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11706,21 +11706,28 @@ set "PIO=%USERPROFILE%\.platformio\penv\Scripts\pio.exe"
 if not exist "%PIO%" set "PIO=pio"
 for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd.HHmm"') do set "FW_VERSION_OVERRIDE=%%i"
 
-echo [1/2] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE% (az-delivery-devkit-v4-ota)...
+echo [1/3] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE% (az-delivery-devkit-v4-ota)...
 "%PIO%" run -d "%~dp0." -e az-delivery-devkit-v4-ota
 if errorlevel 1 (
   echo [ERROR] AZ-Touch build failed!
   exit /b 1
 )
 
-echo [2/2] Building Waveshare 4.3C firmware (waveshare-43c-ota)...
+echo [2/3] Building Waveshare 4.3C firmware (waveshare-43c-ota)...
 "%PIO%" run -d "%~dp0." -e waveshare-43c-ota
 if errorlevel 1 (
   echo [ERROR] Waveshare 4.3C build failed!
   exit /b 1
 )
 
-echo [OK] Both targets compiled successfully!
+echo [3/3] Building countdown-tool.exe...
+call "%~dp0tools\build_tool.cmd"
+if errorlevel 1 (
+  echo [ERROR] countdown-tool.exe build failed!
+  exit /b 1
+)
+
+echo [OK] All targets compiled successfully!
 exit /b 0
 ===== FILE: make_clock_font.py =====
 import ctypes
@@ -12115,24 +12122,31 @@ Give a description of what you think you could do with an interactive demo I can
 setlocal enabledelayedexpansion
 for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd.HHmm"') do set "FW_VERSION_OVERRIDE=%%i"
 
-echo [1/4] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE%...
+echo [1/5] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE%...
 pio run -e az-delivery-devkit-v4-com3
 if errorlevel 1 (
     echo [ERROR] AZ-Touch build failed. Aborting publish.
     exit /b 1
 )
 
-echo [2/4] Building Waveshare 4.3C firmware...
+echo [2/5] Building Waveshare 4.3C firmware...
 pio run -e waveshare-43c-usb
 if errorlevel 1 (
     echo [ERROR] Waveshare 4.3C build failed. Aborting publish.
     exit /b 1
 )
 
-echo [3/4] Regenerating ai_context.txt...
+echo [3/5] Building countdown-tool.exe...
+call "%~dp0tools\build_tool.cmd"
+if errorlevel 1 (
+    echo [ERROR] countdown-tool.exe build failed. Aborting publish.
+    exit /b 1
+)
+
+echo [4/5] Regenerating ai_context.txt...
 powershell -NoProfile -Command "$root = (Get-Location).Path; $files = @(Get-ChildItem -Path 'src\*','include\*' -File -Include *.c,*.cpp,*.h -Exclude maldives.h,NotoSansBold36.h,NotoSansBold48Digits.h,FreeSans7pt7b.h) + @(Get-ChildItem -Path ($root + '\*') -File -Include *.ini,*.py,*.cmd,*.md,*.txt -Exclude ai_context.txt) + @(Get-ChildItem -Path 'scripts\*' -File -Include *.py -ErrorAction SilentlyContinue) + @(Get-ChildItem -Path 'tools\*' -File -Include *.cs,*.cmd,*.py,*.csproj -ErrorAction SilentlyContinue); $files | ForEach-Object { '===== FILE: ' + $_.FullName.Replace($root + '\','') + ' ====='; Get-Content $_.FullName } | Out-File -Encoding utf8 ai_context.txt"
 
-echo [4/4] Staging and committing to GitHub...
+echo [5/5] Staging and committing to GitHub...
 powershell -NoProfile -Command "[IO.File]::WriteAllText('README.md', ([IO.File]::ReadAllText('README.md') -replace '\r?\n', \"`r`n\"), (New-Object System.Text.UTF8Encoding $false))"
 git add -A .
 
@@ -12615,6 +12629,14 @@ namespace CountdownTool
                 SetBusy(true, "Building Waveshare 4.3C...", 50);
                 int rc2 = await RunProcessLiveAsync(pioExe, "run -e waveshare-43c-usb", workspaceRoot);
                 if (rc2 != 0) { AppendLog("[ERR] Waveshare build failed."); return; }
+
+                SetBusy(true, "Rebuilding countdown-tool.exe...", 65);
+                string toolCmd = Path.Combine(workspaceRoot, "tools", "build_tool.cmd");
+                if (File.Exists(toolCmd))
+                {
+                    int rcTool = await RunProcessLiveAsync("cmd.exe", "/c \"" + toolCmd + "\"", workspaceRoot);
+                    if (rcTool != 0) AppendLog("[WARN] countdown-tool.exe rebuild skipped (file may be open/locked).");
+                }
 
                 SetBusy(true, "Bundling ai_context.txt...", 75);
                 try { string fwDir = Path.Combine(workspaceRoot, "firmware"); Directory.CreateDirectory(fwDir); string wsDir = Path.Combine(workspaceRoot, ".pio", "build", "waveshare-43c-usb"); string azDir = Path.Combine(workspaceRoot, ".pio", "build", "az-delivery-devkit-v4-com3"); if (File.Exists(Path.Combine(wsDir, "bootloader.bin"))) File.Copy(Path.Combine(wsDir, "bootloader.bin"), Path.Combine(fwDir, "waveshare-43c-bootloader.bin"), true); if (File.Exists(Path.Combine(wsDir, "partitions.bin"))) File.Copy(Path.Combine(wsDir, "partitions.bin"), Path.Combine(fwDir, "waveshare-43c-partitions.bin"), true); if (File.Exists(Path.Combine(azDir, "bootloader.bin"))) File.Copy(Path.Combine(azDir, "bootloader.bin"), Path.Combine(fwDir, "aztouch-bootloader.bin"), true); if (File.Exists(Path.Combine(azDir, "partitions.bin"))) File.Copy(Path.Combine(azDir, "partitions.bin"), Path.Combine(fwDir, "aztouch-partitions.bin"), true); string ba0 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".platformio", "packages", "framework-arduinoespressif32", "tools", "partitions", "boot_app0.bin"); if (File.Exists(ba0)) File.Copy(ba0, Path.Combine(fwDir, "boot_app0.bin"), true); } catch { }
