@@ -394,7 +394,7 @@ namespace CountdownTool
                 }
                 else
                 {
-                    string url = "https://github.com/johnstiles74/holiday/releases/latest/download/" + binName;
+                    string url = GITHUB_RAW_BASE + "/" + binName + "?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                     AppendLog("[FLASH] Downloading firmware: " + url);
                     using (var wc = new WebClient())
                     {
@@ -688,6 +688,9 @@ namespace CountdownTool
         }
     }
 }
+
+
+
 
 
 

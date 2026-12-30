@@ -26,7 +26,7 @@ namespace CountdownTool
                     return;
                 }
 
-                string fwVer = "v" + DateTime.Now.ToString("yyyy.MM.dd.HHmm");
+                string fwVer = DateTime.Now.ToString("yyyy.MM.dd.HHmm");
                 Environment.SetEnvironmentVariable("FW_VERSION_OVERRIDE", fwVer);
                 AppendLog("[BUILD] Unified FW_VERSION_OVERRIDE = " + fwVer);
 
@@ -75,7 +75,7 @@ namespace CountdownTool
                     return;
                 }
 
-                string fwVer = "v" + DateTime.Now.ToString("yyyy.MM.dd.HHmm");
+                string fwVer = DateTime.Now.ToString("yyyy.MM.dd.HHmm");
                 Environment.SetEnvironmentVariable("FW_VERSION_OVERRIDE", fwVer);
                 AppendLog("[PUBLISH] Unified FW_VERSION_OVERRIDE = " + fwVer);
 
@@ -206,3 +206,5 @@ namespace CountdownTool
         }
     }
 }
+
+

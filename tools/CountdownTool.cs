@@ -60,7 +60,7 @@ namespace CountdownTool
         private bool isDeveloperMode = false;
         private int activeTabIndex = 0;
 
-        private bool logsExpanded = false;
+        private bool logsExpanded = true;
 
         private int activeTab = 0; // 0=Flash, 1=Build, 2=Serial
 
@@ -270,6 +270,7 @@ private void RefreshVersionComparison() {
         {
             BuildUi();
 
+            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
             AutoScaleMode = AutoScaleMode.None;
 
             Text = "Countdown Device Tool";
@@ -584,7 +585,7 @@ private void RefreshVersionComparison() {
                 Font = new Font("Segoe UI", 9f)
             };
             cmbSource.Items.AddRange(new object[] { "Local firmware/*.bin", "Latest GitHub Release" });
-            cmbSource.SelectedIndex = 0;
+            cmbSource.SelectedIndex = 1;
             cmbSource.SelectedIndexChanged += async (s, e) =>
             {
                 await RefreshAvailableVersionAsync();
@@ -691,7 +692,7 @@ private void RefreshVersionComparison() {
             btnToggleLogs.FlatAppearance.BorderColor = ColBorder;
             btnToggleLogs.Click += (s, e) =>
             {
-                if (txtLogs != null) txtLogs.Visible = !txtLogs.Visible;
+                logsExpanded = !logsExpanded;
                 UpdateWindowHeight();
             };
 
@@ -747,6 +748,7 @@ private void RefreshVersionComparison() {
             btnMaxLogs.FlatAppearance.BorderColor = ColBorder;
             btnMaxLogs.Click += delegate { logsMaximized = !logsMaximized; UpdateWindowHeight(); };
             panelLogDrawer.Controls.Add(btnMaxLogs);
+            txtLogs.Visible = true;
             panelLogDrawer.Controls.Add(txtLogs);
             this.Controls.Add(panelLogDrawer);
             Action<Control, Action> wireCardClick = null;
@@ -1097,6 +1099,7 @@ private void RefreshVersionComparison() {
                 headerPanel.Size = new Size(740, 74);
             }
 
+            if (cmbSource != null && cmbSource.Items.Count > 1) cmbSource.SelectedIndex = isDeveloperMode ? 0 : 1;
             if (tabStrip != null)
             {
                 tabStrip.Location = new Point(0, 74);
@@ -1146,7 +1149,7 @@ private void RefreshVersionComparison() {
             UpdateWindowHeight();
         }
 
-        private void UpdateWindowHeight() { int baseTop = isDeveloperMode ? 114 : 74; if (isDeveloperMode && txtLogs != null) txtLogs.Visible = true; bool logsOpen = isDeveloperMode || (txtLogs != null && txtLogs.Visible); if (!logsOpen) logsMaximized = false; int drawerY = logsMaximized ? (baseTop + 8) : (baseTop + 412); int drawerH = logsMaximized ? 584 : (logsOpen ? 184 : 36); if (panelLogDrawer != null) { panelLogDrawer.Location = new Point(22, drawerY); panelLogDrawer.Size = new Size(696, drawerH); panelLogDrawer.Visible = true; panelLogDrawer.BringToFront(); } if (btnToggleLogs != null) { btnToggleLogs.Visible = !isDeveloperMode && !logsMaximized; btnToggleLogs.Location = new Point(0, 0); btnToggleLogs.Text = logsOpen ? "Hide Activity Logs" : "Show Activity Logs"; } int bx = (isDeveloperMode || logsMaximized) ? 0 : 156; if (btnCopyLogs != null) { btnCopyLogs.Location = new Point(bx, 0); btnCopyLogs.Visible = logsOpen; } if (btnClearLogs != null) { btnClearLogs.Location = new Point(bx + 106, 0); btnClearLogs.Visible = logsOpen; } if (btnMaxLogs != null) { btnMaxLogs.Location = new Point(bx + 212, 0); btnMaxLogs.Text = logsMaximized ? "Restore Logs" : "Maximize Logs"; btnMaxLogs.Visible = logsOpen; } if (txtLogs != null) { txtLogs.Visible = logsOpen; txtLogs.Location = new Point(0, 36); txtLogs.Size = new Size(692, drawerH - 40); } int targetH = logsMaximized ? (baseTop + 604) : (drawerY + (logsOpen ? 196 : 48)); this.ClientSize = new Size(740, targetH); }
+        private void UpdateWindowHeight() { int baseTop = isDeveloperMode ? 114 : 74; if (isDeveloperMode && txtLogs != null) txtLogs.Visible = true; bool logsOpen = isDeveloperMode || logsExpanded; if (!logsOpen) logsMaximized = false; int drawerY = logsMaximized ? (baseTop + 8) : (baseTop + 412); int drawerH = logsMaximized ? 584 : (logsOpen ? 184 : 36); if (panelLogDrawer != null) { panelLogDrawer.Location = new Point(22, drawerY); panelLogDrawer.Size = new Size(696, drawerH); panelLogDrawer.Visible = true; panelLogDrawer.BringToFront(); } if (btnToggleLogs != null) { btnToggleLogs.Visible = !isDeveloperMode && !logsMaximized; btnToggleLogs.Location = new Point(0, 0); btnToggleLogs.Text = logsOpen ? "Hide Activity Logs" : "Show Activity Logs"; } int bx = (isDeveloperMode || logsMaximized) ? 0 : 156; if (btnCopyLogs != null) { btnCopyLogs.Location = new Point(bx, 0); btnCopyLogs.Visible = logsOpen; } if (btnClearLogs != null) { btnClearLogs.Location = new Point(bx + 106, 0); btnClearLogs.Visible = logsOpen; } if (btnMaxLogs != null) { btnMaxLogs.Location = new Point(bx + 212, 0); btnMaxLogs.Text = logsMaximized ? "Restore Logs" : "Maximize Logs"; btnMaxLogs.Visible = logsOpen; } if (txtLogs != null) { txtLogs.Visible = logsOpen; txtLogs.Location = new Point(0, 36); txtLogs.Size = new Size(692, drawerH - 40); } int targetH = logsMaximized ? (baseTop + 604) : (drawerY + (logsOpen ? 196 : 48)); this.ClientSize = new Size(740, targetH); }
 
                 private void HideStartupSplash()
         {
@@ -1237,6 +1240,10 @@ private void RefreshVersionComparison() {
         }
 }
 }
+
+
+
+
 
 
 
