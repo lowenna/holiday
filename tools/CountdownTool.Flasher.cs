@@ -593,7 +593,7 @@ namespace CountdownTool
                 }
                 flashParts.Add(string.Format("0x10000 \"{0}\"", tempBin));
 
-                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write-flash -z --flash_mode dio --flash_freq 80m --flash_size detect {4}",
+                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode dio --flash_freq 80m --flash_size detect {4}",
                     esptool, chip, portName, baud, string.Join(" ", flashParts.ToArray()));
 
                 lblFlashStatus.Text = "Flashing via USB on " + portName + "...";
@@ -685,6 +685,8 @@ namespace CountdownTool
         }
     }
 }
+
+
 
 
 

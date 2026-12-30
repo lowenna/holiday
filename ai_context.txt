@@ -1,4 +1,4 @@
-# AI Context Bundle - Generated 2026-12-30 17:08:12Z
+# AI Context Bundle - Generated 2026-12-30 17:14:50Z
 
 === FILE: User_Setup.h ===
 //                            USER DEFINED SETTINGS
@@ -644,7 +644,7 @@ if __name__ == "__main__":
 
 === FILE: firmware\\version.json ===
 {
-  "version": "2026.12.30.1707",
+  "version": "2026.12.30.1714",
   "url": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
   "urls": {
     "aztouch": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
@@ -921,7 +921,7 @@ void updateF1Audio();
 
 === FILE: include\fw_version.h ===
 #pragma once
-#define FW_VERSION "2026.12.30.1707"
+#define FW_VERSION "2026.12.30.1714"
 
 
 === FILE: include\gpiopins.h ===
@@ -18000,7 +18000,7 @@ namespace CountdownTool
                 }
                 flashParts.Add(string.Format("0x10000 \"{0}\"", tempBin));
 
-                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write-flash -z --flash_mode dio --flash_freq 80m --flash_size detect {4}",
+                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode dio --flash_freq 80m --flash_size detect {4}",
                     esptool, chip, portName, baud, string.Join(" ", flashParts.ToArray()));
 
                 lblFlashStatus.Text = "Flashing via USB on " + portName + "...";
@@ -18092,6 +18092,8 @@ namespace CountdownTool
         }
     }
 }
+
+
 
 
 
