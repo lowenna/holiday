@@ -241,7 +241,9 @@ static void performCloudOTA(const String &binUrl)
   http.setConnectTimeout(10000);
   http.setTimeout(20000);
 
-  if (!http.begin(client, binUrl))
+  String fullBinUrl = binUrl;
+  fullBinUrl += (fullBinUrl.indexOf('?') >= 0 ? "&t=" : "?t=") + String(esp_random());
+  if (!http.begin(client, fullBinUrl))
   {
     otaInProgress = false;
     otaServer.begin();

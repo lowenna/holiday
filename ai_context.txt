@@ -6475,7 +6475,9 @@ static void performCloudOTA(const String &binUrl)
   http.setConnectTimeout(10000);
   http.setTimeout(20000);
 
-  if (!http.begin(client, binUrl))
+  String fullBinUrl = binUrl;
+  fullBinUrl += (fullBinUrl.indexOf('?') >= 0 ? "&t=" : "?t=") + String(esp_random());
+  if (!http.begin(client, fullBinUrl))
   {
     otaInProgress = false;
     otaServer.begin();
@@ -10057,7 +10059,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1246"
+#define FW_VERSION "2026.12.30.1252"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11671,8 +11673,9 @@ setlocal
 
 set "PIO=%USERPROFILE%\.platformio\penv\Scripts\pio.exe"
 if not exist "%PIO%" set "PIO=pio"
+for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd.HHmm"') do set "FW_VERSION_OVERRIDE=%%i"
 
-echo [1/2] Building AZ-Touch firmware (az-delivery-devkit-v4-ota)...
+echo [1/2] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE% (az-delivery-devkit-v4-ota)...
 "%PIO%" run -d "%~dp0." -e az-delivery-devkit-v4-ota
 if errorlevel 1 (
   echo [ERROR] AZ-Touch build failed!
@@ -12044,8 +12047,9 @@ Give a description of what you think you could do with an interactive demo I can
 ===== FILE: publish.cmd =====
 @echo off
 setlocal enabledelayedexpansion
+for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd.HHmm"') do set "FW_VERSION_OVERRIDE=%%i"
 
-echo [1/4] Building AZ-Touch firmware...
+echo [1/4] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE%...
 pio run -e az-delivery-devkit-v4-com3
 if errorlevel 1 (
     echo [ERROR] AZ-Touch build failed. Aborting publish.
@@ -12428,7 +12432,7 @@ def stamp_version_before_build():
     os.makedirs(inc_dir, exist_ok=True)
     ver_header = os.path.join(inc_dir, "fw_version.h")
 
-    version_str = datetime.now().strftime("%Y.%m.%d.%H%M")
+    version_str = os.environ.get("FW_VERSION_OVERRIDE", "").strip() or datetime.now().strftime("%Y.%m.%d.%H%M")
     with open(ver_header, "w", encoding="utf-8") as f:
         f.write("#pragma once\n")
         f.write(f'#define FW_VERSION "{version_str}"\n')

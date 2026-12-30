@@ -71,7 +71,7 @@ def stamp_version_before_build():
     os.makedirs(inc_dir, exist_ok=True)
     ver_header = os.path.join(inc_dir, "fw_version.h")
 
-    version_str = datetime.now().strftime("%Y.%m.%d.%H%M")
+    version_str = os.environ.get("FW_VERSION_OVERRIDE", "").strip() or datetime.now().strftime("%Y.%m.%d.%H%M")
     with open(ver_header, "w", encoding="utf-8") as f:
         f.write("#pragma once\n")
         f.write(f'#define FW_VERSION "{version_str}"\n')

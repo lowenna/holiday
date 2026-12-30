@@ -1,7 +1,8 @@
 @echo off
 setlocal enabledelayedexpansion
+for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd.HHmm"') do set "FW_VERSION_OVERRIDE=%%i"
 
-echo [1/4] Building AZ-Touch firmware...
+echo [1/4] Building AZ-Touch firmware v%FW_VERSION_OVERRIDE%...
 pio run -e az-delivery-devkit-v4-com3
 if errorlevel 1 (
     echo [ERROR] AZ-Touch build failed. Aborting publish.
