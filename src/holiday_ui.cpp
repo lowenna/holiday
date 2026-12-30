@@ -400,10 +400,10 @@ void drawWaveshareTopAndBottomChrome()
     tft.drawRoundRect(mx, my, mw, mh, 20, 0x055B);
     tft.fillRoundRect((DISP_W - 80) / 2, my + mh - 12, 80, 5, 2, 0x9CD3);
     tft.setTextDatum(TL_DATUM); tft.setTextColor(0xCE79, 0x0842);
-    int bPct = (int)(((long)currentBacklightLevel * 100L) / 255L);
-    tft.drawString("Brightness  " + String(bPct) + "%", mx + 30, my + 20, 2);
+    bool blOn = (currentBacklightLevel > 10);
+    tft.drawString(blOn ? "Backlight  ON" : "Backlight  OFF", mx + 30, my + 20, 2);
     tft.fillRoundRect(mx + 30, my + 40, mw - 60, 22, 11, 0x18E3);
-    tft.fillRoundRect(mx + 30, my + 40, max(22, ((mw - 60) * bPct) / 100), 22, 11, 0x07FF);
+    tft.fillRoundRect(mx + 30, my + 40, blOn ? (mw - 60) : 22, 22, 11, blOn ? 0x07FF : 0x52AA);
     tft.drawString(gMasterVolumePct == 0 ? "Volume  Muted" : ("Volume  " + String(gMasterVolumePct) + "%"), mx + 30, my + 76, 2);
     tft.fillRoundRect(mx + 30, my + 96, mw - 60, 22, 11, 0x18E3);
     tft.fillRoundRect(mx + 30, my + 96, max(22, ((mw - 60) * (int)gMasterVolumePct) / 100), 22, 11, gMasterVolumePct == 0 ? 0x52AA : 0x07E0);
@@ -448,8 +448,8 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
     int mx = 150, my = 18, mw = 500, mh = 248;
     if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh) {
       if (ty >= my + 32 && ty <= my + 70 && tx >= mx + 30 && tx <= mx + mw - 30) {
-        int pct = constrain(((int)tx - (mx + 30)) * 100 / (mw - 60), 10, 100);
-        currentBacklightLevel = (uint8_t)((pct * 255) / 100); ws43cSetBacklight(true);
+        bool turnOn = ((int)tx > (mx + mw / 2));
+        currentBacklightLevel = turnOn ? 255 : 0; ws43cSetBacklight(turnOn);
       } else if (ty >= my + 88 && ty <= my + 126 && tx >= mx + 30 && tx <= mx + mw - 30) {
         int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);
         gMasterVolumePct = (pct < 8) ? 0 : (uint8_t)constrain(pct, 0, 100);

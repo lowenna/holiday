@@ -44,19 +44,27 @@ def after_build(source, target, env):
         "aztouch": f"{REPO_RAW_BASE}/firmware-aztouch.bin",
         "waveshare-43c": f"{REPO_RAW_BASE}/firmware-waveshare-43c.bin"
     }
+    versions_map = {}
     if os.path.exists(dest_json):
         try:
             with open(dest_json, "r", encoding="utf-8") as f:
                 existing = json.load(f)
                 if isinstance(existing.get("urls"), dict):
                     urls_map.update(existing["urls"])
+                if isinstance(existing.get("versions"), dict):
+                    versions_map.update(existing["versions"])
+                elif isinstance(existing.get("version"), str):
+                    versions_map["aztouch"] = existing["version"]
+                    versions_map["waveshare-43c"] = existing["version"]
         except Exception:
             pass
 
     urls_map[board_key] = f"{REPO_RAW_BASE}/{bin_filename}"
+    versions_map[board_key] = version_str
 
     version_data = {
         "version": version_str,
+        "versions": versions_map,
         "url": urls_map["aztouch"],
         "urls": urls_map
     }

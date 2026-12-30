@@ -1,8 +1,0 @@
-At line:49 char:84
-+ ... eAllText($p -replace "`n", "`r`n"), [Text.UTF8Encoding]::new($false))
-+                                                                         ~
-Unexpected token ')' in expression or statement.
-    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
-    + FullyQualifiedErrorId : UnexpectedToken
- 
-Press any key to continue . . . 

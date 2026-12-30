@@ -371,7 +371,8 @@ void setup()
   holtimeinfo.tm_hour = atoi(gHour); holtimeinfo.tm_min = atoi(gMins);
   holtimeinfo.tm_mday = atoi(gDay);  holtimeinfo.tm_mon = atoi(gMonth) - 1;
   holtimeinfo.tm_year = atoi(gYear) - 1900; holtimeinfo.tm_isdst = -1;
-  rawhol = mktime(&holtimeinfo);
+  time_t depEpInit = getDepartureUtcEpoch();
+  rawhol = (depEpInit > 0) ? depEpInit : mktime(&holtimeinfo);
   if (rawhol == (time_t)-1)
     showScreenError("DATE ERROR", "Could not parse holiday target date.\nPlease re-run setup.", true, 4000);
 

@@ -184,9 +184,12 @@ static void handleScreenBmp()
     uint16_t rows = min((uint16_t)32, (uint16_t)(tft.height() - y));
     tft.readRectRGB(0, y, tft.width(), rows, buf);
     for (uint32_t i = 0; i < rows * rowBytes; i += 3) { uint8_t t = buf[i]; buf[i] = buf[i + 2]; buf[i + 2] = t; }
-    if (client.write(buf, rows * rowBytes) != rows * rowBytes) break;
+    size_t want = rows * rowBytes;
+    if (client.write(buf, want) != want) break;
     yield();
   }
+  client.flush();
+  client.stop();
   free(buf);
 
   #ifndef BOARD_WAVESHARE_43C
