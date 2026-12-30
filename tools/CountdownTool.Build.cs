@@ -161,7 +161,7 @@ namespace CountdownTool
             try
             {
                 string outFile = Path.Combine(root, "ai_context.txt");
-                string[] folders = new string[] { "include", "src", "scripts" };
+                string[] folders = new string[] { "include", "src", "scripts", "tools" };
                 using (StreamWriter sw = new StreamWriter(outFile, false, new UTF8Encoding(false)))
                 {
                     sw.WriteLine("# AI Context Bundle - Generated " + DateTime.UtcNow.ToString("u"));
@@ -178,7 +178,7 @@ namespace CountdownTool
                         foreach (string f in Directory.GetFiles(dir, "*.*", SearchOption.AllDirectories))
                         {
                             string ext = Path.GetExtension(f).ToLowerInvariant();
-                            if (ext != ".h" && ext != ".cpp" && ext != ".py" && ext != ".ps1" && ext != ".cmd") continue;
+                            if (Path.GetFileName(f).Equals("maldives.h", StringComparison.OrdinalIgnoreCase)) continue; if (ext != ".h" && ext != ".cpp" && ext != ".py" && ext != ".ps1" && ext != ".cmd" && ext != ".cs") continue;
                             string rel = f.Substring(root.Length).TrimStart('\\', '/');
                             sw.WriteLine("\n=== FILE: " + rel + " ===");
                             sw.WriteLine(File.ReadAllText(f));

@@ -163,6 +163,8 @@ namespace CountdownTool
         private Button btnCopyLogs;
 
         private Button btnClearLogs;
+        private Button btnMaxLogs;
+        private bool logsMaximized = false;
 
         private TextBox txtLogs;
 
@@ -297,7 +299,7 @@ private void RefreshVersionComparison() {
             workspaceRoot = FindWorkspaceRoot();
             this.ClientSize = new Size(740, 560);
             ApplyModeState();
-            BuildStartupSplash();
+            
             this.Shown += async (s, e) =>
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -312,7 +314,7 @@ private void RefreshVersionComparison() {
                 catch { }
                 int rem = 1050 - (int)sw.ElapsedMilliseconds;
                 if (rem > 0) await Task.Delay(rem);
-                HideStartupSplash();
+                
             };
         
         }
@@ -741,6 +743,10 @@ private void RefreshVersionComparison() {
             panelLogDrawer.Controls.Add(btnToggleLogs);
             panelLogDrawer.Controls.Add(btnCopyLogs);
             panelLogDrawer.Controls.Add(btnClearLogs);
+            btnMaxLogs = new Button { Text = "Maximize Logs", Font = new Font("Segoe UI", 9f), Size = new Size(112, 30), FlatStyle = FlatStyle.Flat, BackColor = Color.White, Visible = false, Cursor = Cursors.Hand };
+            btnMaxLogs.FlatAppearance.BorderColor = ColBorder;
+            btnMaxLogs.Click += delegate { logsMaximized = !logsMaximized; UpdateWindowHeight(); };
+            panelLogDrawer.Controls.Add(btnMaxLogs);
             panelLogDrawer.Controls.Add(txtLogs);
             this.Controls.Add(panelLogDrawer);
             Action<Control, Action> wireCardClick = null;
@@ -1140,92 +1146,7 @@ private void RefreshVersionComparison() {
             UpdateWindowHeight();
         }
 
-        private void UpdateWindowHeight() { int baseTop = isDeveloperMode ? 114 : 74; int drawerY = baseTop + 412; if (isDeveloperMode && txtLogs != null) txtLogs.Visible = true; bool logsOpen = isDeveloperMode || (txtLogs != null && txtLogs.Visible); if (panelLogDrawer != null) { panelLogDrawer.Location = new Point(22, drawerY); panelLogDrawer.Size = new Size(696, logsOpen ? 184 : 36); panelLogDrawer.Visible = true; panelLogDrawer.BringToFront(); } if (btnToggleLogs != null) { btnToggleLogs.Visible = !isDeveloperMode; btnToggleLogs.Location = new Point(0, 0); btnToggleLogs.Text = logsOpen ? "Hide Activity Logs" : "Show Activity Logs"; } if (btnCopyLogs != null) { btnCopyLogs.Location = new Point(isDeveloperMode ? 0 : 156, 0); btnCopyLogs.Visible = logsOpen; } if (btnClearLogs != null) { btnClearLogs.Location = new Point(isDeveloperMode ? 106 : 262, 0); btnClearLogs.Visible = logsOpen; } if (txtLogs != null) { txtLogs.Visible = logsOpen; txtLogs.Location = new Point(0, 36); txtLogs.Size = new Size(692, 144); } int targetH = drawerY + (logsOpen ? 196 : 48); this.ClientSize = new Size(740, targetH); }
-
-                
-private void BuildStartupSplash()
-        {
-            if (pnlSplashOverlay != null) return;
-            pnlSplashOverlay = new Panel
-            {
-                Location = new Point(0, 0),
-                Size = new Size(Math.Max(740, this.ClientSize.Width), Math.Max(556, this.ClientSize.Height)),
-                BackColor = Color.FromArgb(245, 247, 250),
-                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
-            };
-
-            var card = new Panel
-            {
-                Size = new Size(430, 195),
-                BackColor = Color.White
-            };
-            card.Paint += (ps, pe) =>
-            {
-                using (var pen = new Pen(Color.FromArgb(215, 222, 232), 1))
-                {
-                    pe.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
-                }
-            };
-
-            var pic = new PictureBox
-            {
-                Size = new Size(48, 48),
-                Location = new Point(191, 20),
-                SizeMode = PictureBoxSizeMode.Zoom
-            };
-            try
-            {
-                if (this.Icon != null) pic.Image = this.Icon.ToBitmap();
-            }
-            catch { }
-
-            var lblT = new Label
-            {
-                Text = "Countdown Device Tool",
-                Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(24, 32, 44),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Location = new Point(20, 76),
-                Size = new Size(390, 28)
-            };
-
-            lblSplashStatus = new Label
-            {
-                Text = "Scanning USB ports and local network for displays...",
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
-                ForeColor = Color.FromArgb(90, 102, 118),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Location = new Point(20, 108),
-                Size = new Size(390, 22)
-            };
-
-            pbSplash = new ProgressBar
-            {
-                Style = ProgressBarStyle.Marquee,
-                MarqueeAnimationSpeed = 24,
-                Location = new Point(55, 144),
-                Size = new Size(320, 14)
-            };
-
-            card.Controls.Add(pic);
-            card.Controls.Add(lblT);
-            card.Controls.Add(lblSplashStatus);
-            card.Controls.Add(pbSplash);
-            pnlSplashOverlay.Controls.Add(card);
-
-            Action centerCard = () =>
-            {
-                card.Location = new Point(
-                    Math.Max(12, (pnlSplashOverlay.Width - card.Width) / 2),
-                    Math.Max(12, (pnlSplashOverlay.Height - card.Height) / 2)
-                );
-            };
-            centerCard();
-            pnlSplashOverlay.Resize += (rs, re) => centerCard();
-
-            this.Controls.Add(pnlSplashOverlay);
-            pnlSplashOverlay.BringToFront();
-        }
+        private void UpdateWindowHeight() { int baseTop = isDeveloperMode ? 114 : 74; if (isDeveloperMode && txtLogs != null) txtLogs.Visible = true; bool logsOpen = isDeveloperMode || (txtLogs != null && txtLogs.Visible); if (!logsOpen) logsMaximized = false; int drawerY = logsMaximized ? (baseTop + 8) : (baseTop + 412); int drawerH = logsMaximized ? 584 : (logsOpen ? 184 : 36); if (panelLogDrawer != null) { panelLogDrawer.Location = new Point(22, drawerY); panelLogDrawer.Size = new Size(696, drawerH); panelLogDrawer.Visible = true; panelLogDrawer.BringToFront(); } if (btnToggleLogs != null) { btnToggleLogs.Visible = !isDeveloperMode && !logsMaximized; btnToggleLogs.Location = new Point(0, 0); btnToggleLogs.Text = logsOpen ? "Hide Activity Logs" : "Show Activity Logs"; } int bx = (isDeveloperMode || logsMaximized) ? 0 : 156; if (btnCopyLogs != null) { btnCopyLogs.Location = new Point(bx, 0); btnCopyLogs.Visible = logsOpen; } if (btnClearLogs != null) { btnClearLogs.Location = new Point(bx + 106, 0); btnClearLogs.Visible = logsOpen; } if (btnMaxLogs != null) { btnMaxLogs.Location = new Point(bx + 212, 0); btnMaxLogs.Text = logsMaximized ? "Restore Logs" : "Maximize Logs"; btnMaxLogs.Visible = logsOpen; } if (txtLogs != null) { txtLogs.Visible = logsOpen; txtLogs.Location = new Point(0, 36); txtLogs.Size = new Size(692, drawerH - 40); } int targetH = logsMaximized ? (baseTop + 604) : (drawerY + (logsOpen ? 196 : 48)); this.ClientSize = new Size(740, targetH); }
 
                 private void HideStartupSplash()
         {
@@ -1316,6 +1237,9 @@ private void BuildStartupSplash()
         }
 }
 }
+
+
+
 
 
 
