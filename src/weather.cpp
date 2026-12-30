@@ -327,6 +327,7 @@ void drawMiniWeatherIcon(TFT_eSprite &spr, int cx, int cy, int code, bool isDay)
     }
 }
 
+
 portMUX_TYPE gWeatherMux = portMUX_INITIALIZER_UNLOCKED;
 
 void drawHourlyForecastBar()
