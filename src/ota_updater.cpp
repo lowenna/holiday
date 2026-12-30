@@ -176,7 +176,7 @@ void handleOTAUpload()
     else if (otaExpectedSize > 0)
     {
       int pct = (int)min(99UL, (unsigned long)((upload.totalSize * 100UL) / otaExpectedSize));
-      if (pct != lastOtaPct)
+      if (pct != lastOtaPct && (pct % 4 == 0 || pct >= 98))
       {
         lastOtaPct = pct;
         drawOtaProgressScreen("Updating...", pct);
