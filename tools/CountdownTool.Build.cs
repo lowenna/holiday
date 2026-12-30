@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -166,7 +166,7 @@ namespace CountdownTool
                 using (StreamWriter sw = new StreamWriter(outFile, false, new UTF8Encoding(false)))
                 {
                     sw.WriteLine("# AI Context Bundle - Generated " + DateTime.UtcNow.ToString("u"));
-                    string[] extras = new string[] { "User_Setup.h", "make_clock_font.py", "ota_push.py", "backgrounds\\\\manifest.json", "firmware\\\\version.json" }; foreach (string rf in extras) { string fp = Path.Combine(root, rf); if (File.Exists(fp)) { sw.WriteLine("\n=== FILE: " + rf + " ==="); sw.WriteLine(File.ReadAllText(fp)); AppendLog("  + " + rf); } }
+                    string[] extras = new string[] { "User_Setup.h", "make_clock_font.py", "ota_push.py", "build.cmd", "upload.cmd", "publish.cmd", "serial.cmd", "README.md", "port-to-waveshare AI Prompt.txt", "backgrounds\\\\manifest.json", "firmware\\\\version.json" }; foreach (string rf in extras) { string fp = Path.Combine(root, rf); if (File.Exists(fp)) { sw.WriteLine("\n=== FILE: " + rf + " ==="); sw.WriteLine(File.ReadAllText(fp)); AppendLog("  + " + rf); } }
                     string ini = Path.Combine(root, "platformio.ini");
                     if (File.Exists(ini))
                     {

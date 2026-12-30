@@ -1,4 +1,4 @@
-﻿#include "display_config.h"
+#include "display_config.h"
 #include "holiday_ui.h"
 #include "ui_widgets.h"
 #include "nvs_config.h"
@@ -213,7 +213,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
 
 void hideClockModePill() {
   if (!isClockModePillVisible) return; isClockModePillVisible = false;
-  if (inDimClockMode) tft.fillRect(0, 152, SCREEN_W, 24, TFT_BLACK);
+  if (inDimClockMode) tft.fillRect(0, (SCREEN_H / 2) + 40, SCREEN_W, 24, TFT_BLACK);
   else { const int16_t stripY = SCREEN_H - 26, stripH = SCREEN_H - stripY; fillSpriteWithMaldivesSlice(countdownFgSprite, stripY, stripH); countdownFgSprite.pushSprite(0, stripY, 0, 0, SCREEN_W, stripH); }
 }
 void showClockModePill(bool isArrived) {
@@ -443,7 +443,7 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
         gSoundEnabled = (gMasterVolumePct > 0);
         LcarsAudio::setEnabled(gSoundEnabled);
         prefs.begin("display", false);
-        prefs.putBool("sound_enabled", gSoundEnabled);
+        prefs.putBool("sound_enabled", gSoundEnabled); prefs.putUChar("master_vol", gMasterVolumePct);
         prefs.end();
       } else if (ty >= my + 136 && ty <= my + 220) {
         int bw = (mw - 76) / 2, col = ((int)tx - (mx + 30)) / (bw + 16);

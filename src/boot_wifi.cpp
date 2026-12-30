@@ -468,7 +468,7 @@ static void drawWaveshareFlowBoot(int pct, const String &subText)
 #ifdef BOARD_WAVESHARE_43C
 #include <WiFi.h>
 void openWaveshareOnScreenWifi() {
-  if (false) {
+  if (!tft.hasTouchHardware()) {
     Serial.println("[S3-DIAG] Headless S3 detected (no GT911) -> skipping on-screen Wi-Fi picker for SoftAP");
     return;
   }

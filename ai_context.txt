@@ -591,7 +591,7 @@ static void drawWaveshareFlowBoot(int pct, const String &subText)
 #ifdef BOARD_WAVESHARE_43C
 #include <WiFi.h>
 void openWaveshareOnScreenWifi() {
-  if (false) {
+  if (!tft.hasTouchHardware()) {
     Serial.println("[S3-DIAG] Headless S3 detected (no GT911) -> skipping on-screen Wi-Fi picker for SoftAP");
     return;
   }
@@ -634,6 +634,7 @@ void openWaveshareOnScreenWifi() {
 #endif
 ===== FILE: src\f1.cpp =====
 #include "f1.h"
+#include "nvs_config.h"
 #include "display_config.h"
 #include "audio.h"
 #ifdef BOARD_WAVESHARE_43C
@@ -848,7 +849,7 @@ extern long getEffectiveDestOffsetSec();
 
 static bool isCurrentlyOnHoliday(time_t nowUtc)
 {
-  return (rawhol > 0 && nowUtc >= rawhol);
+  return (getHolidayState(nowUtc) == HOLIDAY_ACTIVE);
 }
 
 static void getActiveF1Tm(time_t epochUtc, struct tm &outTm)
@@ -3829,7 +3830,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
 
 void hideClockModePill() {
   if (!isClockModePillVisible) return; isClockModePillVisible = false;
-  if (inDimClockMode) tft.fillRect(0, 152, SCREEN_W, 24, TFT_BLACK);
+  if (inDimClockMode) tft.fillRect(0, (SCREEN_H / 2) + 40, SCREEN_W, 24, TFT_BLACK);
   else { const int16_t stripY = SCREEN_H - 26, stripH = SCREEN_H - stripY; fillSpriteWithMaldivesSlice(countdownFgSprite, stripY, stripH); countdownFgSprite.pushSprite(0, stripY, 0, 0, SCREEN_W, stripH); }
 }
 void showClockModePill(bool isArrived) {
@@ -4059,7 +4060,7 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
         gSoundEnabled = (gMasterVolumePct > 0);
         LcarsAudio::setEnabled(gSoundEnabled);
         prefs.begin("display", false);
-        prefs.putBool("sound_enabled", gSoundEnabled);
+        prefs.putBool("sound_enabled", gSoundEnabled); prefs.putUChar("master_vol", gMasterVolumePct);
         prefs.end();
       } else if (ty >= my + 136 && ty <= my + 220) {
         int bw = (mw - 76) / 2, col = ((int)tx - (mx + 30)) / (bw + 16);
@@ -4159,6 +4160,7 @@ struct IssTelemetry
 };
 
 static IssTelemetry gIss;
+static portMUX_TYPE gIssMux = portMUX_INITIALIZER_UNLOCKED;
 
 
 static String parseJsonStr(const String &json, const String &key)
@@ -4333,21 +4335,40 @@ static int trailCount = 0;
 
 static bool applyIssCoords(float lat, float lon, float alt, float vel, const String &apiVis)
 {
+  String visVal = apiVis;
+  if (visVal.length() == 0)
+  {
+    float issSunEl = calcSunElevationDeg(lat, lon, time(nullptr));
+    visVal = (issSunEl > -20.0f) ? "daylight" : "eclipsed";
+  }
+
+  const char *regionName = "Pacific Ocean";
+  if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)
+    regionName = "Europe";
+  else if (lat > 15.0f && lat < 72.0f && lon > -168.0f && lon < -52.0f)
+    regionName = "North America";
+  else if (lat > -56.0f && lat < 13.0f && lon > -82.0f && lon < -34.0f)
+    regionName = "South America";
+  else if (lat > -35.0f && lat < 37.0f && lon > -18.0f && lon < 52.0f)
+    regionName = "Africa";
+  else if (lat > 5.0f && lat < 75.0f && lon >= 40.0f && lon < 180.0f)
+    regionName = "Asia";
+  else if (lat > -48.0f && lat < -10.0f && lon > 110.0f && lon < 180.0f)
+    regionName = "Australia";
+  else if (lat > -40.0f && lat < 25.0f && lon > 40.0f && lon < 115.0f)
+    regionName = "Indian Ocean";
+  else if (lon > -70.0f && lon < 20.0f)
+    regionName = "Atlantic Ocean";
+
+  taskENTER_CRITICAL(&gIssMux);
   gIss.lat = lat;
   gIss.lon = lon;
   gIss.altKm = (alt > 100.0f) ? alt : 408.0f;
   gIss.velKmh = (vel > 1000.0f) ? vel : 27600.0f;
-
-  if (apiVis.length() > 0)
-  {
-    gIss.visibility = apiVis;
-  }
-  else
-  {
-    float issSunEl = calcSunElevationDeg(lat, lon, time(nullptr));
-    gIss.visibility = (issSunEl > -20.0f) ? "daylight" : "eclipsed";
-  }
+  gIss.visibility = visVal;
+  gIss.overRegion = regionName;
   gIss.valid = true;
+  taskEXIT_CRITICAL(&gIssMux);
 
   unsigned long now = millis();
 
@@ -4506,7 +4527,6 @@ static bool fetchIssLive()
 // ============================================================================
 // Non-Blocking Core 0 Background Fetcher (keeps UI & Touch 100% instant)
 // ============================================================================
-static portMUX_TYPE gIssMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool gIssTaskActive = false;
 static volatile bool gIssTaskShouldRun = false;
 static volatile bool gIssNeedsRedraw = false;
@@ -5475,7 +5495,11 @@ void setup()
   int savedWifiCount = loadSavedWifiSlots(wifiMulti, savedLabel);
   drawBootWelcomeScreen(savedLabel);
 
+  #ifdef BOARD_WAVESHARE_43C
+  LcarsAudio::begin(-1);
+#else
   LcarsAudio::begin(AZTOUCH_BEEPER);
+#endif
   initTouchscreen();
   readPreferences();
   LcarsAudio::setEnabled(gSoundEnabled);
@@ -5588,6 +5612,15 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     return;
   }
 
+#ifdef BOARD_WAVESHARE_43C
+  if (!isWeatherPopupOpen && handleWaveshareTopAndDockTouch(tx, ty))
+  {
+    renderActiveHomeScreen(isArrived);
+    lastRenderedSec = 0;
+    return;
+  }
+#endif
+
   if (!isWeatherPopupOpen && ty <= ((DISP_W >= 600) ? 64 : 40))
   {
     if (tx <= ((DISP_W >= 600) ? 90 : 45))
@@ -5631,15 +5664,6 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     lastInteractionMillis = millis(); lastBacklightBoostMs = millis(); lastRenderedSec = 0;
     return;
   }
-
-#ifdef BOARD_WAVESHARE_43C
-  if (!isWeatherPopupOpen && handleWaveshareTopAndDockTouch(tx, ty))
-  {
-    renderActiveHomeScreen(isArrived);
-    lastRenderedSec = 0;
-    return;
-  }
-#endif
 
   if (!gF1ModeEnabled && handleWeatherForecastTouch(tx, ty))
   {
@@ -5697,6 +5721,27 @@ void loop()
     diffSecs = (targetEp > nowUtc) ? difftime(targetEp, nowUtc) : 0;
   }
 
+#ifdef BOARD_WAVESHARE_43C
+  extern void updateWaveshareGestures();
+  extern int8_t consumeWaveshareSwipe();
+  extern bool gWsTopMenuOpen;
+  extern void wakeWaveshareDock();
+  updateWaveshareGestures();
+  int8_t swipeDir = consumeWaveshareSwipe();
+  if (swipeDir != 0 && !inDimClockMode && !isWeatherPopupOpen)
+  {
+    lastInteractionMillis = millis();
+    lastBacklightBoostMs = millis();
+    if (swipeDir == 1) { gWsTopMenuOpen = true; renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
+    else if (swipeDir == 2) { gWsTopMenuOpen = false; wakeWaveshareDock(); renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
+    else if (gF1ModeEnabled && hasF1ScheduleLoaded() && (swipeDir == 3 || swipeDir == 4))
+    {
+      int delta = (swipeDir == 3) ? 1 : -1;
+      if (stepSelectedF1Round(delta)) { drawF1RoundPanel(); lastRenderedSec = 0; }
+    }
+  }
+#endif
+
   uint16_t tx, ty;
   bool touching = getTouchPixel(tx, ty);
   bool freshTap = touching && !touchWasDown;
@@ -5747,15 +5792,25 @@ void loop()
 
     int totalSecs = (int)diffSecs;
     int dDays = totalSecs / 86400, dHrs = (totalSecs % 86400) / 3600, dMins = (totalSecs % 3600) / 60, rSecs = totalSecs % 60;
-    if (gF1ModeEnabled && !inDimClockMode)
+    bool blockBgRedraw = false;
+#ifdef BOARD_WAVESHARE_43C
+    extern bool gWsTopMenuOpen;
+    blockBgRedraw = gWsTopMenuOpen;
+#endif
+    if (!f1FetchInProgress && !blockBgRedraw)
     {
-      if (hasF1ScheduleLoaded() && gF1MainScreenDrawn) drawF1MainCountdown(dDays, dHrs, dMins, rSecs, blinkState, rawlocal);
+      if (gF1ModeEnabled && !inDimClockMode)
+      {
+        if (hasF1ScheduleLoaded() && gF1MainScreenDrawn) drawF1MainCountdown(dDays, dHrs, dMins, rSecs, blinkState, rawlocal);
+      }
+      else if (!isWeatherPopupOpen)
+      {
+        static int sRedrawHdr = 0;
+        if ((sRedrawHdr++ % 5) == 0) { drawWhere(isArrived); if (gWeatherEnabled) drawWeatherBadge(); }
+        drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
+      }
+      if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
     }
-    else if (!isWeatherPopupOpen)
-    {
-    static int sRedrawHdr = 0; if ((sRedrawHdr++ % 5) == 0) { drawWhere(isArrived); if (gWeatherEnabled) drawWeatherBadge(); } drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
-    }
-    if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
 #ifdef BOARD_WAVESHARE_43C
     if (!inDimClockMode && !isWeatherPopupOpen)
     {
@@ -5930,6 +5985,10 @@ void readPreferences()
   gWeatherEnabled = prefs.getBool("weather_enabled", true);
   gRainAsPercent = prefs.getBool("rain_as_percent", false);
   gSoundEnabled = prefs.getBool("sound_enabled", true);
+#ifdef BOARD_WAVESHARE_43C
+  extern uint8_t gMasterVolumePct;
+  gMasterVolumePct = prefs.getUChar("master_vol", gSoundEnabled ? 80 : 0);
+#endif
   gF1ModeEnabled = prefs.getBool("formula1_mode", false);
   strlcpy(gBgSetting, prefs.getString("bg_file", "builtin").c_str(), sizeof(gBgSetting));
   setClockColorFromHex(prefs.getString("clk_col", "#ffffff"));
@@ -6366,7 +6425,12 @@ void handleOTAUpload()
 
     drawOtaProgressScreen("Uploading firmware...", 0);
     if (!Update.begin(otaExpectedSize > 0 ? otaExpectedSize : UPDATE_SIZE_UNKNOWN))
+    {
       Update.printError(Serial);
+      otaInProgress = false;
+      loadCustomBgFromFlash();
+      initSprites();
+    }
   }
   else if (upload.status == UPLOAD_FILE_WRITE)
   {
@@ -7392,10 +7456,11 @@ void initTouchscreen()
  */
 void notifyStartupCalibrationQueued()
 {
-  tft.fillRoundRect(20, 198, 320 - 40, 28, 8, 0x0386);
+  int16_t y = DISP_H - 42;
+  tft.fillRoundRect(20, y, DISP_W - 40, 28, 8, 0x0386);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_WHITE, 0x0386);
-  tft.drawString("Touch calibration queued...", 320 / 2, 212, 2);
+  tft.drawString("Touch calibration queued...", DISP_W / 2, y + 14, 2);
 }
 
 /**
@@ -8732,7 +8797,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
     }
 
     // 3. Tapping the 8-slot forecast bar cycles through the 5 forecast pages & shows pill
-    if (tx >= 8 && tx <= (DISP_W - 8) && ty >= HOURLY_Y && ty <= (HOURLY_Y + HOURLY_H))
+    const int16_t padX = (DISP_W >= 600) ? 16 : 8; if (tx >= padX && tx <= (DISP_W - padX) && ty >= HOURLY_Y && ty <= (HOURLY_Y + HOURLY_H))
     {
         for (int step = 0; step < 5; step++)
         {
@@ -9216,8 +9281,8 @@ void fetchDestinationWeather()
     http.setTimeout(5000);
 
     String marineUrl = String("http://") + "marine-api." + "open-meteo.com" +
-                       "/v1/marine?latitude=" + String(cachedLat, 4) +
-                       "&longitude=" + String(cachedLon, 4) +
+                       "/v1/marine?latitude=" + String(wxLat, 4) +
+                       "&longitude=" + String(wxLon, 4) +
                        "&current=sea_surface_temperature,wave_height";
 
     bool marineOk = false;
@@ -9631,7 +9696,7 @@ static void handleSysInfo()
   if (ci.features & CHIP_FEATURE_BLE)      featStr += "/BLE";
   if (ESP.getPsramSize() > 0)              featStr += "/PSRAM";
 
-  FlashMode_t fm = (FlashMode_t)0;
+  FlashMode_t fm = ESP.getFlashChipMode();
   const char *fmStr = (fm == FM_QIO) ? "QIO" : ((fm == FM_QOUT) ? "QOUT" : ((fm == FM_DIO) ? "DIO" : ((fm == FM_DOUT) ? "DOUT" : "OPI")));
 
   String touchStr = (gLastTouchX >= 0) ? (String(gLastTouchX) + ", " + String(gLastTouchY) + ", " + String(gLastTouchZ)) : "None";
@@ -9681,7 +9746,7 @@ static void handleSysInfo()
       ",\"timeSync\":\"" + String(gUsedHttpTimeFallback ? "HTTPS Date" : "UDP NTP") +
       "\",\"coords\":\"" + coordStr + "\",\"destTz\":\"" + tzStr + "\",\"wxAge\":\"" + wxAgeStr +
       "\",\"homewhere\":\"" + String(gHomeWhere) + "\",\"where\":\"" + String(gWhere) +
-      "\",\"date\":\"" + String(dBuf) + "\",\"time\":\"" + String(tBuf) +
+      "\",\"date\":\"" + String(dBuf) + "\",\"time\":\"" + String(tBuf) + "\",\"ret_date\":\"" + String(rdBuf) + "\",\"ret_time\":\"" + String(rtBuf) +
       "\",\"bg\":\"" + String(gBgSetting) + "\",\"clkcol\":\"" + String(gClockHex) +
       "\",\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") +
       ",\"dispW\":" + String(tft.width()) + ",\"dispH\":" + String(tft.height()) + ",\"marine\":" + String(hasMarineData ? "true" : "false") +
@@ -10025,7 +10090,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1844"
+#define FW_VERSION "2026.12.30.1903"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -10404,7 +10469,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         <button type="button" id="refreshScreenBtn" style="background:#00acc1;">Refresh</button>
         <label class="chk"><input type="checkbox" id="autoScreenChk" checked>Auto (5s)</label>
       </div>
-      <div style="display:flex;gap:10px;margin-top:10px"><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y=12').then(()=>setTimeout(refreshScreen,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Top Menu</button><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y='+((DISP_H||480)-12)).then(()=>setTimeout(refreshScreen,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Bottom Dock</button></div>
+      <div style="display:flex;gap:10px;margin-top:10px"><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y=12').then(()=>setTimeout(loadScreenShot,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Top Menu</button><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y='+((DISP_H||480)-12)).then(()=>setTimeout(loadScreenShot,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Bottom Dock</button></div>
     </div>
   </div>
 
@@ -10696,7 +10761,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
       if (document.getElementById('bgSelect').value === 'custom' && customJpegBlob) {
         st.style.color = '#ffd54f';
-        st.textContent = 'Uploading 320x240 background (' + (customJpegBlob.size / 1024).toFixed(1) + ' KB)...';
+        st.textContent = 'Uploading background (' + (customJpegBlob.size / 1024).toFixed(1) + ' KB)...';
         try {
           const fd = new FormData();
           fd.append('bgfile', customJpegBlob, 'bg.jpg');
@@ -11588,9 +11653,9 @@ struct TJpgDecCompat
       else tft.drawJpgFile(fs, path, x, y);
       return;
     }
-    f.read(buf, sz);
+    size_t got = f.read(buf, sz);
     f.close();
-    drawJpg(x, y, buf, sz);
+    if (got == sz) drawJpg(x, y, buf, sz);
     free(buf);
   }
 };static TJpgDecCompat TJpgDec;
@@ -11598,7 +11663,6 @@ struct TJpgDecCompat
 inline void ws43cSetBacklight(bool on)
 {
   static int8_t hasCh422g = -1;   if (hasCh422g == 0) return;   Wire.begin(8, 9);   Wire.setTimeOut(50);   if (hasCh422g < 0) {     Wire.beginTransmission(0x24);     hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;     if (hasCh422g == 0) return;   }
-  Wire.begin(8, 9);
   Wire.beginTransmission(0x24);
   Wire.write(0x01); // CH422G output mode
   Wire.endTransmission();
@@ -12631,7 +12695,7 @@ namespace CountdownTool
                 using (StreamWriter sw = new StreamWriter(outFile, false, new UTF8Encoding(false)))
                 {
                     sw.WriteLine("# AI Context Bundle - Generated " + DateTime.UtcNow.ToString("u"));
-                    string[] extras = new string[] { "User_Setup.h", "make_clock_font.py", "ota_push.py", "backgrounds\\\\manifest.json", "firmware\\\\version.json" }; foreach (string rf in extras) { string fp = Path.Combine(root, rf); if (File.Exists(fp)) { sw.WriteLine("\n=== FILE: " + rf + " ==="); sw.WriteLine(File.ReadAllText(fp)); AppendLog("  + " + rf); } }
+                    string[] extras = new string[] { "User_Setup.h", "make_clock_font.py", "ota_push.py", "build.cmd", "upload.cmd", "publish.cmd", "serial.cmd", "README.md", "port-to-waveshare AI Prompt.txt", "backgrounds\\\\manifest.json", "firmware\\\\version.json" }; foreach (string rf in extras) { string fp = Path.Combine(root, rf); if (File.Exists(fp)) { sw.WriteLine("\n=== FILE: " + rf + " ==="); sw.WriteLine(File.ReadAllText(fp)); AppendLog("  + " + rf); } }
                     string ini = Path.Combine(root, "platformio.ini");
                     if (File.Exists(ini))
                     {
@@ -12980,6 +13044,8 @@ private void RefreshVersionComparison() {
 
             workspaceRoot = FindWorkspaceRoot(); isDeveloperMode = !string.IsNullOrEmpty(workspaceRoot) && File.Exists(Path.Combine(workspaceRoot, "platformio.ini"));
             this.ClientSize = new Size(740, 560);
+            SelectBoard("waveshare-43c");
+            SelectConnection(false);
             ApplyModeState();
             
             this.Shown += async (s, e) =>
@@ -14038,6 +14104,15 @@ namespace CountdownTool
                 discoveredDeviceVersion = preferred.Version;
                 UpdateVersionComparisonPill();
 
+                if (cmbScreenHost != null)
+                {
+                    foreach (var d in found)
+                    {
+                        if (!cmbScreenHost.Items.Contains(d.Host)) cmbScreenHost.Items.Insert(0, d.Host);
+                    }
+                    cmbScreenHost.Text = preferred.Host;
+                }
+
                 var summary = string.Join(" | ", found.Select(d =>
                     (d.Board == "waveshare-43c" ? "Waveshare" : "AZ-Touch") + ": " + d.Host +
                     (string.IsNullOrEmpty(d.Version) ? "" : " (" + d.Version + ")")));
@@ -14190,7 +14265,7 @@ namespace CountdownTool
                     using (var wc = new WebClient())
                     {
                         wc.Headers.Add("User-Agent", "CountdownTool");
-                        json = await wc.DownloadStringTaskAsync(new Uri(GITHUB_RAW_BASE + "/firmware/version.json?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+                        json = await wc.DownloadStringTaskAsync(new Uri(GITHUB_RAW_BASE + "/version.json?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
                     }
                 }
 
@@ -14245,7 +14320,10 @@ namespace CountdownTool
             lblVersionBadge.Visible = true;
             if (!string.IsNullOrEmpty(availableFirmwareVersion))
             {
-                if (string.Equals(discoveredDeviceVersion, availableFirmwareVersion, StringComparison.OrdinalIgnoreCase))
+                string dNorm = discoveredDeviceVersion.Trim().TrimStart('v', 'V');
+                string aNorm = availableFirmwareVersion.Trim().TrimStart('v', 'V');
+                int cmp = string.Compare(aNorm, dNorm, StringComparison.OrdinalIgnoreCase);
+                if (cmp <= 0)
                 {
                     lblVersionBadge.Text = "UP TO DATE (" + discoveredDeviceVersion + ")";
                     lblVersionBadge.BackColor = Color.FromArgb(223, 246, 221);
@@ -14376,7 +14454,7 @@ namespace CountdownTool
 
                 if (useUsb)
                 {
-                    var pi = (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null) ?? (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null);
+                    var pi = (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null) ?? (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null);
                     if (pi == null)
                     {
                         MessageBox.Show("Select a USB COM port first.", "No COM Port", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -14471,8 +14549,8 @@ namespace CountdownTool
 
             progressBar.Value = 100;
             SetBusy(false);
-                lblFlashStatus.Text = "USB flash complete! Join Countdown-Setup Wi-Fi on your phone/PC to configure Wi-Fi, then click Scan Wi-Fi."; MessageBox.Show("Firmware flashed successfully via USB!" + Environment.NewLine + Environment.NewLine + "If this is a brand-new display:" + Environment.NewLine + "1. Scan the QR code on the display (or join the Countdown-Setup Wi-Fi network on your phone/PC)." + Environment.NewLine + "2. Choose your home Wi-Fi network and save." + Environment.NewLine + "3. Click Scan Wi-Fi in this tool once the display restarts.", "USB Flash Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                lblFlashStatus.Text = "USB flash complete! Join Countdown-Setup Wi-Fi on your phone/PC to configure Wi-Fi, then click Scan Wi-Fi."; MessageBox.Show("Firmware flashed successfully via USB!" + Environment.NewLine + Environment.NewLine + "If this is a brand-new display:" + Environment.NewLine + "1. Scan the QR code on the display (or join the Countdown-Setup Wi-Fi network on your phone/PC)." + Environment.NewLine + "2. Choose your home Wi-Fi network and save." + Environment.NewLine + "3. Click Scan Wi-Fi in this tool once the display restarts.", "USB Flash Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            lblFlashStatus.Text = "Wi-Fi OTA update complete! Device rebooting...";
+            MessageBox.Show("Firmware uploaded successfully over Wi-Fi to " + host + "!\r\n\r\nThe device is rebooting now.", "Wi-Fi Update Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
             await Task.Delay(4500);
             var refreshed = await ProbeSingleHostAsync(host, 2000);
             if (refreshed != null)
@@ -14548,8 +14626,8 @@ namespace CountdownTool
                 }
                 flashParts.Add(string.Format("0x10000 \"{0}\"", tempBin));
 
-                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode dio --flash_freq 80m --flash_size detect {4}",
-                    esptool, chip, portName, baud, string.Join(" ", flashParts.ToArray()));
+                string flashMode = isS3 ? "qio" : "dio"; string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode {4} --flash_freq 80m --flash_size detect {5}",
+                    esptool, chip, portName, baud, flashMode, string.Join(" ", flashParts.ToArray()));
 
                 lblFlashStatus.Text = "Flashing via USB on " + portName + "...";
                 AppendLog("[USB] " + pythonExe + " " + args);
@@ -14605,7 +14683,7 @@ namespace CountdownTool
                 return;
             }
 
-            var pi = (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null) ?? (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null);
+            var pi = (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null) ?? (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null);
             if (pi == null)
             {
                 MessageBox.Show("Select a COM port on the Flash Firmware tab first.", "No COM Port", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -14914,37 +14992,7 @@ namespace CountdownTool
 
         private void UpdateVersionBadge()
         {
-            if (lblVersionBadge != null)
-            {
-                if (!string.IsNullOrEmpty(discoveredDeviceVersion) && !string.IsNullOrEmpty(availableFirmwareVersion))
-                {
-                    if (string.Equals(discoveredDeviceVersion.Trim(), availableFirmwareVersion.Trim(), StringComparison.OrdinalIgnoreCase))
-                    {
-                        lblVersionBadge.Text = "UP TO DATE" + discoveredDeviceVersion + ")";
-                        lblVersionBadge.BackColor = Color.FromArgb(220, 252, 231);
-                        lblVersionBadge.ForeColor = Color.FromArgb(22, 101, 52);
-                        lblVersionBadge.Visible = true;
-                    }
-                    else
-                    {
-                        lblVersionBadge.Text = "UPDATE AVAILABLE" + discoveredDeviceVersion + " -> " + availableFirmwareVersion;
-                        lblVersionBadge.BackColor = Color.FromArgb(254, 243, 199);
-                        lblVersionBadge.ForeColor = Color.FromArgb(146, 64, 14);
-                        lblVersionBadge.Visible = true;
-                    }
-                }
-                else if (!string.IsNullOrEmpty(discoveredDeviceVersion))
-                {
-                    lblVersionBadge.Text = "INSTALLED: " + discoveredDeviceVersion;
-                    lblVersionBadge.BackColor = Color.FromArgb(224, 242, 254);
-                    lblVersionBadge.ForeColor = Color.FromArgb(7, 89, 133);
-                    lblVersionBadge.Visible = true;
-                }
-                else
-                {
-                    lblVersionBadge.Visible = false;
-                }
-            }
+            UpdateVersionComparisonPill();
         }
 
         private async System.Threading.Tasks.Task<int> RunExternalProcessAsync(string exe, string args, string workDir, Action<string> onLine)
@@ -14983,5 +15031,5 @@ namespace CountdownTool
 
 ===== FILE: tools\CountdownTool.Screen.cs =====
 using System;using System.Drawing;using System.IO;using System.Net;using System.Threading.Tasks;using System.Windows.Forms;namespace CountdownTool{public partial class MainForm{private Panel panelScreen;private Button btnTabScreen;private ComboBox cmbScreenHost;private CheckBox chkScreenAuto;private PictureBox pbLiveScreen;private Label lblScreenInfo;private Timer tmrScreen;private bool screenFetchBusy=false;private Point screenDownPt=Point.Empty;private void BuildLiveScreenPanel(int contentTop){panelScreen=new Panel{Location=new Point(0,contentTop),Size=new Size(740,412),BackColor=Color.FromArgb(248,250,252),Visible=false};Panel tb=new Panel{Location=new Point(22,10),Size=new Size(696,40),BackColor=Color.White};Label lh=new Label{Text="Device:",Location=new Point(12,10),Size=new Size(54,20),Font=new Font("Segoe UI",9f),ForeColor=ColText};cmbScreenHost=new ComboBox{Location=new Point(68,8),Size=new Size(240,24),Font=new Font("Segoe UI",9f)};cmbScreenHost.Items.Add("countdown-9420.local");cmbScreenHost.Items.Add("countdown-3811.local");cmbScreenHost.SelectedIndex=0;Button br=new Button{Text="Refresh",Location=new Point(320,7),Size=new Size(86,26),Font=new Font("Segoe UI",9f),BackColor=Color.White,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand};br.FlatAppearance.BorderColor=ColBorder;br.Click+=async(s,e)=>await RefreshLiveScreenAsync(true);chkScreenAuto=new CheckBox{Text="Auto (1.5s)",Location=new Point(418,10),Size=new Size(108,20),Font=new Font("Segoe UI",9f),Checked=true,Cursor=Cursors.Hand};tb.Controls.Add(lh);tb.Controls.Add(cmbScreenHost);tb.Controls.Add(br);tb.Controls.Add(chkScreenAuto);panelScreen.Controls.Add(tb);Panel fr=new Panel{Location=new Point(22,56),Size=new Size(696,326),BackColor=Color.FromArgb(15,23,42)};pbLiveScreen=new PictureBox{Location=new Point(88,3),Size=new Size(520,312),SizeMode=PictureBoxSizeMode.StretchImage,BackColor=Color.Black,Cursor=Cursors.Hand};var ctx=new ContextMenuStrip();ctx.Items.Add("Copy Screenshot to Clipboard",null,delegate{if(pbLiveScreen.Image!=null){Clipboard.SetImage(pbLiveScreen.Image);lblScreenInfo.Text="Copied screenshot to clipboard!";}});pbLiveScreen.ContextMenuStrip=ctx;fr.Controls.Add(pbLiveScreen);panelScreen.Controls.Add(fr);lblScreenInfo=new Label{Text="Click or drag to tap/swipe",Location=new Point(22,388),Size=new Size(696,20),Font=new Font("Segoe UI",8.5f),ForeColor=ColMuted};panelScreen.Controls.Add(lblScreenInfo);this.Controls.Add(panelScreen);
-pbLiveScreen.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left)screenDownPt=e.Location;};pbLiveScreen.MouseUp+=async(s,e)=>{if(e.Button!=MouseButtons.Left||pbLiveScreen.Image==null)return;int w=pbLiveScreen.Image.Width,h=pbLiveScreen.Image.Height;await SendLiveScreenTouchAsync(Math.Max(0,Math.Min(w-1,(screenDownPt.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(screenDownPt.Y*h)/pbLiveScreen.Height)),Math.Max(0,Math.Min(w-1,(e.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(e.Y*h)/pbLiveScreen.Height)));};tmrScreen=new Timer{Interval=1500};tmrScreen.Tick+=async(s,e)=>{if(isDeveloperMode&&activeTabIndex==3&&chkScreenAuto.Checked)await RefreshLiveScreenAsync(false);};tmrScreen.Start();}private string GetActiveScreenHost(){return(cmbScreenHost!=null&&!string.IsNullOrWhiteSpace(cmbScreenHost.Text))?cmbScreenHost.Text.Trim():((selectedBoard=="waveshare-43c")?"countdown-9420.local":"countdown-3811.local");}private async Task RefreshLiveScreenAsync(bool logErr){if(screenFetchBusy)return;screenFetchBusy=true;string host=GetActiveScreenHost();try{string url="http://"+host+"/screen.bmp?t="+DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();byte[] b=await Task.Run(()=>{using(var wc=new WebClient())return wc.DownloadData(url);});using(var ms=new MemoryStream(b))using(Image img=Image.FromStream(ms)){Bitmap cp=new Bitmap(img);pbLiveScreen.Size=cp.Width<cp.Height?new Size(416,312):new Size(520,312);pbLiveScreen.Location=cp.Width<cp.Height?new Point(140,3):new Point(88,3);Image old=pbLiveScreen.Image;pbLiveScreen.Image=cp;if(old!=null)old.Dispose();lblScreenInfo.Text="Live: "+host+" ("+cp.Width+"x"+cp.Height+")";}}catch(Exception ex){if(logErr)AppendLog("[SCREEN] "+host+": "+ex.Message);lblScreenInfo.Text="Waiting for "+host+"...";}finally{screenFetchBusy=false;}}private async Task SendLiveScreenTouchAsync(int x1,int y1,int x2,int y2){string host=GetActiveScreenHost();bool sw=(Math.Abs(x2-x1)>18||Math.Abs(y2-y1)>18);string url=sw?string.Format("http://{0}/tap?x1={1}&y1={2}&x2={3}&y2={4}",host,x1,y1,x2,y2):string.Format("http://{0}/tap?x={1}&y={2}",host,x2,y2);try{await Task.Run(()=>{using(var wc=new WebClient())wc.DownloadString(url);});await Task.Delay(250);await RefreshLiveScreenAsync(false);}catch(Exception ex){AppendLog("[SCREEN] Touch error: "+ex.Message);}}}}
+pbLiveScreen.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left)screenDownPt=e.Location;};pbLiveScreen.MouseUp+=async(s,e)=>{if(e.Button!=MouseButtons.Left||pbLiveScreen.Image==null)return;int w=pbLiveScreen.Image.Width,h=pbLiveScreen.Image.Height;await SendLiveScreenTouchAsync(Math.Max(0,Math.Min(w-1,(screenDownPt.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(screenDownPt.Y*h)/pbLiveScreen.Height)),Math.Max(0,Math.Min(w-1,(e.X*w)/pbLiveScreen.Width)),Math.Max(0,Math.Min(h-1,(e.Y*h)/pbLiveScreen.Height)));};tmrScreen=new Timer{Interval=1500};tmrScreen.Tick+=async(s,e)=>{if(isDeveloperMode&&activeTabIndex==3&&chkScreenAuto.Checked)await RefreshLiveScreenAsync(false);};tmrScreen.Start();this.FormClosing+=(s,e)=>{if(tmrScreen!=null){tmrScreen.Stop();tmrScreen.Dispose();}};}private string GetActiveScreenHost(){return(cmbScreenHost!=null&&!string.IsNullOrWhiteSpace(cmbScreenHost.Text))?cmbScreenHost.Text.Trim():((selectedBoard=="waveshare-43c")?"countdown-9420.local":"countdown-3811.local");}private async Task RefreshLiveScreenAsync(bool logErr){if(screenFetchBusy)return;screenFetchBusy=true;string host=GetActiveScreenHost();try{string url="http://"+host+"/screen.bmp?t="+DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();byte[] b=await Task.Run(()=>{using(var wc=new WebClient())return wc.DownloadData(url);});using(var ms=new MemoryStream(b))using(Image img=Image.FromStream(ms)){Bitmap cp=new Bitmap(img);pbLiveScreen.Size=cp.Width<cp.Height?new Size(416,312):new Size(520,312);pbLiveScreen.Location=cp.Width<cp.Height?new Point(140,3):new Point(88,3);Image old=pbLiveScreen.Image;pbLiveScreen.Image=cp;if(old!=null)old.Dispose();lblScreenInfo.Text="Live: "+host+" ("+cp.Width+"x"+cp.Height+")";}}catch(Exception ex){if(logErr)AppendLog("[SCREEN] "+host+": "+ex.Message);lblScreenInfo.Text="Waiting for "+host+"...";}finally{screenFetchBusy=false;}}private async Task SendLiveScreenTouchAsync(int x1,int y1,int x2,int y2){string host=GetActiveScreenHost();bool sw=(Math.Abs(x2-x1)>18||Math.Abs(y2-y1)>18);string url=sw?string.Format("http://{0}/tap?x1={1}&y1={2}&x2={3}&y2={4}",host,x1,y1,x2,y2):string.Format("http://{0}/tap?x={1}&y={2}",host,x2,y2);try{await Task.Run(()=>{using(var wc=new WebClient())wc.DownloadString(url);});await Task.Delay(250);await RefreshLiveScreenAsync(false);}catch(Exception ex){AppendLog("[SCREEN] Touch error: "+ex.Message);}}}}
 

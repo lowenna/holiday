@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -82,6 +82,15 @@ namespace CountdownTool
                 discoveredDeviceBoard = preferred.Board;
                 discoveredDeviceVersion = preferred.Version;
                 UpdateVersionComparisonPill();
+
+                if (cmbScreenHost != null)
+                {
+                    foreach (var d in found)
+                    {
+                        if (!cmbScreenHost.Items.Contains(d.Host)) cmbScreenHost.Items.Insert(0, d.Host);
+                    }
+                    cmbScreenHost.Text = preferred.Host;
+                }
 
                 var summary = string.Join(" | ", found.Select(d =>
                     (d.Board == "waveshare-43c" ? "Waveshare" : "AZ-Touch") + ": " + d.Host +
@@ -235,7 +244,7 @@ namespace CountdownTool
                     using (var wc = new WebClient())
                     {
                         wc.Headers.Add("User-Agent", "CountdownTool");
-                        json = await wc.DownloadStringTaskAsync(new Uri(GITHUB_RAW_BASE + "/firmware/version.json?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+                        json = await wc.DownloadStringTaskAsync(new Uri(GITHUB_RAW_BASE + "/version.json?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
                     }
                 }
 
@@ -290,7 +299,10 @@ namespace CountdownTool
             lblVersionBadge.Visible = true;
             if (!string.IsNullOrEmpty(availableFirmwareVersion))
             {
-                if (string.Equals(discoveredDeviceVersion, availableFirmwareVersion, StringComparison.OrdinalIgnoreCase))
+                string dNorm = discoveredDeviceVersion.Trim().TrimStart('v', 'V');
+                string aNorm = availableFirmwareVersion.Trim().TrimStart('v', 'V');
+                int cmp = string.Compare(aNorm, dNorm, StringComparison.OrdinalIgnoreCase);
+                if (cmp <= 0)
                 {
                     lblVersionBadge.Text = "UP TO DATE (" + discoveredDeviceVersion + ")";
                     lblVersionBadge.BackColor = Color.FromArgb(223, 246, 221);
@@ -421,7 +433,7 @@ namespace CountdownTool
 
                 if (useUsb)
                 {
-                    var pi = (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null) ?? (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null);
+                    var pi = (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null) ?? (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null);
                     if (pi == null)
                     {
                         MessageBox.Show("Select a USB COM port first.", "No COM Port", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -516,8 +528,8 @@ namespace CountdownTool
 
             progressBar.Value = 100;
             SetBusy(false);
-                lblFlashStatus.Text = "USB flash complete! Join Countdown-Setup Wi-Fi on your phone/PC to configure Wi-Fi, then click Scan Wi-Fi."; MessageBox.Show("Firmware flashed successfully via USB!" + Environment.NewLine + Environment.NewLine + "If this is a brand-new display:" + Environment.NewLine + "1. Scan the QR code on the display (or join the Countdown-Setup Wi-Fi network on your phone/PC)." + Environment.NewLine + "2. Choose your home Wi-Fi network and save." + Environment.NewLine + "3. Click Scan Wi-Fi in this tool once the display restarts.", "USB Flash Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                lblFlashStatus.Text = "USB flash complete! Join Countdown-Setup Wi-Fi on your phone/PC to configure Wi-Fi, then click Scan Wi-Fi."; MessageBox.Show("Firmware flashed successfully via USB!" + Environment.NewLine + Environment.NewLine + "If this is a brand-new display:" + Environment.NewLine + "1. Scan the QR code on the display (or join the Countdown-Setup Wi-Fi network on your phone/PC)." + Environment.NewLine + "2. Choose your home Wi-Fi network and save." + Environment.NewLine + "3. Click Scan Wi-Fi in this tool once the display restarts.", "USB Flash Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            lblFlashStatus.Text = "Wi-Fi OTA update complete! Device rebooting...";
+            MessageBox.Show("Firmware uploaded successfully over Wi-Fi to " + host + "!\r\n\r\nThe device is rebooting now.", "Wi-Fi Update Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
             await Task.Delay(4500);
             var refreshed = await ProbeSingleHostAsync(host, 2000);
             if (refreshed != null)
@@ -593,8 +605,8 @@ namespace CountdownTool
                 }
                 flashParts.Add(string.Format("0x10000 \"{0}\"", tempBin));
 
-                string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode dio --flash_freq 80m --flash_size detect {4}",
-                    esptool, chip, portName, baud, string.Join(" ", flashParts.ToArray()));
+                string flashMode = isS3 ? "qio" : "dio"; string args = string.Format("\"{0}\" --chip {1} --port {2} --baud {3} --before default_reset --after hard_reset write_flash -z --flash_mode {4} --flash_freq 80m --flash_size detect {5}",
+                    esptool, chip, portName, baud, flashMode, string.Join(" ", flashParts.ToArray()));
 
                 lblFlashStatus.Text = "Flashing via USB on " + portName + "...";
                 AppendLog("[USB] " + pythonExe + " " + args);
@@ -650,7 +662,7 @@ namespace CountdownTool
                 return;
             }
 
-            var pi = (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null) ?? (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null);
+            var pi = (cmbComPort != null ? cmbComPort.SelectedItem as PortItem : null) ?? (cmbSerialPort != null ? cmbSerialPort.SelectedItem as PortItem : null);
             if (pi == null)
             {
                 MessageBox.Show("Select a COM port on the Flash Firmware tab first.", "No COM Port", MessageBoxButtons.OK, MessageBoxIcon.Information);

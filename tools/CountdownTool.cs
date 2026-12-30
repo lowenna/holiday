@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 using System.Collections.Generic;
 
@@ -299,6 +299,8 @@ private void RefreshVersionComparison() {
 
             workspaceRoot = FindWorkspaceRoot(); isDeveloperMode = !string.IsNullOrEmpty(workspaceRoot) && File.Exists(Path.Combine(workspaceRoot, "platformio.ini"));
             this.ClientSize = new Size(740, 560);
+            SelectBoard("waveshare-43c");
+            SelectConnection(false);
             ApplyModeState();
             
             this.Shown += async (s, e) =>

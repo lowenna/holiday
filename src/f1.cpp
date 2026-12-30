@@ -1,4 +1,5 @@
 #include "f1.h"
+#include "nvs_config.h"
 #include "display_config.h"
 #include "audio.h"
 #ifdef BOARD_WAVESHARE_43C
@@ -213,7 +214,7 @@ extern long getEffectiveDestOffsetSec();
 
 static bool isCurrentlyOnHoliday(time_t nowUtc)
 {
-  return (rawhol > 0 && nowUtc >= rawhol);
+  return (getHolidayState(nowUtc) == HOLIDAY_ACTIVE);
 }
 
 static void getActiveF1Tm(time_t epochUtc, struct tm &outTm)

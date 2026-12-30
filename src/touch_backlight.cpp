@@ -1,4 +1,4 @@
-﻿volatile bool gPortalTouchPending = false;
+volatile bool gPortalTouchPending = false;
 #include <stdint.h>
 volatile int16_t gPortalTouchX = 0, gPortalTouchY = 0;
 #include "touch_backlight.h"
@@ -65,10 +65,11 @@ void initTouchscreen()
  */
 void notifyStartupCalibrationQueued()
 {
-  tft.fillRoundRect(20, 198, 320 - 40, 28, 8, 0x0386);
+  int16_t y = DISP_H - 42;
+  tft.fillRoundRect(20, y, DISP_W - 40, 28, 8, 0x0386);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_WHITE, 0x0386);
-  tft.drawString("Touch calibration queued...", 320 / 2, 212, 2);
+  tft.drawString("Touch calibration queued...", DISP_W / 2, y + 14, 2);
 }
 
 /**

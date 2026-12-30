@@ -156,7 +156,12 @@ void handleOTAUpload()
 
     drawOtaProgressScreen("Uploading firmware...", 0);
     if (!Update.begin(otaExpectedSize > 0 ? otaExpectedSize : UPDATE_SIZE_UNKNOWN))
+    {
       Update.printError(Serial);
+      otaInProgress = false;
+      loadCustomBgFromFlash();
+      initSprites();
+    }
   }
   else if (upload.status == UPLOAD_FILE_WRITE)
   {

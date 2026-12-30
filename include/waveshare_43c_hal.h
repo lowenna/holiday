@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #ifdef BOARD_WAVESHARE_43C
 
 #include <Arduino.h>
@@ -339,9 +339,9 @@ struct TJpgDecCompat
       else tft.drawJpgFile(fs, path, x, y);
       return;
     }
-    f.read(buf, sz);
+    size_t got = f.read(buf, sz);
     f.close();
-    drawJpg(x, y, buf, sz);
+    if (got == sz) drawJpg(x, y, buf, sz);
     free(buf);
   }
 };static TJpgDecCompat TJpgDec;
@@ -349,7 +349,6 @@ struct TJpgDecCompat
 inline void ws43cSetBacklight(bool on)
 {
   static int8_t hasCh422g = -1;   if (hasCh422g == 0) return;   Wire.begin(8, 9);   Wire.setTimeOut(50);   if (hasCh422g < 0) {     Wire.beginTransmission(0x24);     hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;     if (hasCh422g == 0) return;   }
-  Wire.begin(8, 9);
   Wire.beginTransmission(0x24);
   Wire.write(0x01); // CH422G output mode
   Wire.endTransmission();

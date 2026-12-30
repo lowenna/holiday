@@ -50,6 +50,7 @@ struct IssTelemetry
 };
 
 static IssTelemetry gIss;
+static portMUX_TYPE gIssMux = portMUX_INITIALIZER_UNLOCKED;
 
 
 static String parseJsonStr(const String &json, const String &key)
@@ -224,21 +225,40 @@ static int trailCount = 0;
 
 static bool applyIssCoords(float lat, float lon, float alt, float vel, const String &apiVis)
 {
+  String visVal = apiVis;
+  if (visVal.length() == 0)
+  {
+    float issSunEl = calcSunElevationDeg(lat, lon, time(nullptr));
+    visVal = (issSunEl > -20.0f) ? "daylight" : "eclipsed";
+  }
+
+  const char *regionName = "Pacific Ocean";
+  if (lat > 35.0f && lat < 71.0f && lon > -11.0f && lon < 40.0f)
+    regionName = "Europe";
+  else if (lat > 15.0f && lat < 72.0f && lon > -168.0f && lon < -52.0f)
+    regionName = "North America";
+  else if (lat > -56.0f && lat < 13.0f && lon > -82.0f && lon < -34.0f)
+    regionName = "South America";
+  else if (lat > -35.0f && lat < 37.0f && lon > -18.0f && lon < 52.0f)
+    regionName = "Africa";
+  else if (lat > 5.0f && lat < 75.0f && lon >= 40.0f && lon < 180.0f)
+    regionName = "Asia";
+  else if (lat > -48.0f && lat < -10.0f && lon > 110.0f && lon < 180.0f)
+    regionName = "Australia";
+  else if (lat > -40.0f && lat < 25.0f && lon > 40.0f && lon < 115.0f)
+    regionName = "Indian Ocean";
+  else if (lon > -70.0f && lon < 20.0f)
+    regionName = "Atlantic Ocean";
+
+  taskENTER_CRITICAL(&gIssMux);
   gIss.lat = lat;
   gIss.lon = lon;
   gIss.altKm = (alt > 100.0f) ? alt : 408.0f;
   gIss.velKmh = (vel > 1000.0f) ? vel : 27600.0f;
-
-  if (apiVis.length() > 0)
-  {
-    gIss.visibility = apiVis;
-  }
-  else
-  {
-    float issSunEl = calcSunElevationDeg(lat, lon, time(nullptr));
-    gIss.visibility = (issSunEl > -20.0f) ? "daylight" : "eclipsed";
-  }
+  gIss.visibility = visVal;
+  gIss.overRegion = regionName;
   gIss.valid = true;
+  taskEXIT_CRITICAL(&gIssMux);
 
   unsigned long now = millis();
 
@@ -397,7 +417,6 @@ static bool fetchIssLive()
 // ============================================================================
 // Non-Blocking Core 0 Background Fetcher (keeps UI & Touch 100% instant)
 // ============================================================================
-static portMUX_TYPE gIssMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool gIssTaskActive = false;
 static volatile bool gIssTaskShouldRun = false;
 static volatile bool gIssNeedsRedraw = false;

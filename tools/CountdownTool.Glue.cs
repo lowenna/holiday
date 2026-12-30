@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -247,37 +247,7 @@ namespace CountdownTool
 
         private void UpdateVersionBadge()
         {
-            if (lblVersionBadge != null)
-            {
-                if (!string.IsNullOrEmpty(discoveredDeviceVersion) && !string.IsNullOrEmpty(availableFirmwareVersion))
-                {
-                    if (string.Equals(discoveredDeviceVersion.Trim(), availableFirmwareVersion.Trim(), StringComparison.OrdinalIgnoreCase))
-                    {
-                        lblVersionBadge.Text = "UP TO DATE" + discoveredDeviceVersion + ")";
-                        lblVersionBadge.BackColor = Color.FromArgb(220, 252, 231);
-                        lblVersionBadge.ForeColor = Color.FromArgb(22, 101, 52);
-                        lblVersionBadge.Visible = true;
-                    }
-                    else
-                    {
-                        lblVersionBadge.Text = "UPDATE AVAILABLE" + discoveredDeviceVersion + " -> " + availableFirmwareVersion;
-                        lblVersionBadge.BackColor = Color.FromArgb(254, 243, 199);
-                        lblVersionBadge.ForeColor = Color.FromArgb(146, 64, 14);
-                        lblVersionBadge.Visible = true;
-                    }
-                }
-                else if (!string.IsNullOrEmpty(discoveredDeviceVersion))
-                {
-                    lblVersionBadge.Text = "INSTALLED: " + discoveredDeviceVersion;
-                    lblVersionBadge.BackColor = Color.FromArgb(224, 242, 254);
-                    lblVersionBadge.ForeColor = Color.FromArgb(7, 89, 133);
-                    lblVersionBadge.Visible = true;
-                }
-                else
-                {
-                    lblVersionBadge.Visible = false;
-                }
-            }
+            UpdateVersionComparisonPill();
         }
 
         private async System.Threading.Tasks.Task<int> RunExternalProcessAsync(string exe, string args, string workDir, Action<string> onLine)

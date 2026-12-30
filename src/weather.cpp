@@ -1,4 +1,4 @@
-﻿#include "nvs_config.h"
+#include "nvs_config.h"
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
 #else
@@ -840,7 +840,7 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
     }
 
     // 3. Tapping the 8-slot forecast bar cycles through the 5 forecast pages & shows pill
-    if (tx >= 8 && tx <= (DISP_W - 8) && ty >= HOURLY_Y && ty <= (HOURLY_Y + HOURLY_H))
+    const int16_t padX = (DISP_W >= 600) ? 16 : 8; if (tx >= padX && tx <= (DISP_W - padX) && ty >= HOURLY_Y && ty <= (HOURLY_Y + HOURLY_H))
     {
         for (int step = 0; step < 5; step++)
         {
@@ -1324,8 +1324,8 @@ void fetchDestinationWeather()
     http.setTimeout(5000);
 
     String marineUrl = String("http://") + "marine-api." + "open-meteo.com" +
-                       "/v1/marine?latitude=" + String(cachedLat, 4) +
-                       "&longitude=" + String(cachedLon, 4) +
+                       "/v1/marine?latitude=" + String(wxLat, 4) +
+                       "&longitude=" + String(wxLon, 4) +
                        "&current=sea_surface_temperature,wave_height";
 
     bool marineOk = false;

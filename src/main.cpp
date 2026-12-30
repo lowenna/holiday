@@ -1,4 +1,4 @@
-﻿#include "display_config.h"
+#include "display_config.h"
 #include <WiFiManager.h>
 #include <WiFiMulti.h>
 #include <Preferences.h>
@@ -344,7 +344,11 @@ void setup()
   int savedWifiCount = loadSavedWifiSlots(wifiMulti, savedLabel);
   drawBootWelcomeScreen(savedLabel);
 
+  #ifdef BOARD_WAVESHARE_43C
+  LcarsAudio::begin(-1);
+#else
   LcarsAudio::begin(AZTOUCH_BEEPER);
+#endif
   initTouchscreen();
   readPreferences();
   LcarsAudio::setEnabled(gSoundEnabled);
@@ -457,6 +461,15 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     return;
   }
 
+#ifdef BOARD_WAVESHARE_43C
+  if (!isWeatherPopupOpen && handleWaveshareTopAndDockTouch(tx, ty))
+  {
+    renderActiveHomeScreen(isArrived);
+    lastRenderedSec = 0;
+    return;
+  }
+#endif
+
   if (!isWeatherPopupOpen && ty <= ((DISP_W >= 600) ? 64 : 40))
   {
     if (tx <= ((DISP_W >= 600) ? 90 : 45))
@@ -500,15 +513,6 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     lastInteractionMillis = millis(); lastBacklightBoostMs = millis(); lastRenderedSec = 0;
     return;
   }
-
-#ifdef BOARD_WAVESHARE_43C
-  if (!isWeatherPopupOpen && handleWaveshareTopAndDockTouch(tx, ty))
-  {
-    renderActiveHomeScreen(isArrived);
-    lastRenderedSec = 0;
-    return;
-  }
-#endif
 
   if (!gF1ModeEnabled && handleWeatherForecastTouch(tx, ty))
   {
@@ -566,6 +570,27 @@ void loop()
     diffSecs = (targetEp > nowUtc) ? difftime(targetEp, nowUtc) : 0;
   }
 
+#ifdef BOARD_WAVESHARE_43C
+  extern void updateWaveshareGestures();
+  extern int8_t consumeWaveshareSwipe();
+  extern bool gWsTopMenuOpen;
+  extern void wakeWaveshareDock();
+  updateWaveshareGestures();
+  int8_t swipeDir = consumeWaveshareSwipe();
+  if (swipeDir != 0 && !inDimClockMode && !isWeatherPopupOpen)
+  {
+    lastInteractionMillis = millis();
+    lastBacklightBoostMs = millis();
+    if (swipeDir == 1) { gWsTopMenuOpen = true; renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
+    else if (swipeDir == 2) { gWsTopMenuOpen = false; wakeWaveshareDock(); renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
+    else if (gF1ModeEnabled && hasF1ScheduleLoaded() && (swipeDir == 3 || swipeDir == 4))
+    {
+      int delta = (swipeDir == 3) ? 1 : -1;
+      if (stepSelectedF1Round(delta)) { drawF1RoundPanel(); lastRenderedSec = 0; }
+    }
+  }
+#endif
+
   uint16_t tx, ty;
   bool touching = getTouchPixel(tx, ty);
   bool freshTap = touching && !touchWasDown;
@@ -616,15 +641,25 @@ void loop()
 
     int totalSecs = (int)diffSecs;
     int dDays = totalSecs / 86400, dHrs = (totalSecs % 86400) / 3600, dMins = (totalSecs % 3600) / 60, rSecs = totalSecs % 60;
-    if (gF1ModeEnabled && !inDimClockMode)
+    bool blockBgRedraw = false;
+#ifdef BOARD_WAVESHARE_43C
+    extern bool gWsTopMenuOpen;
+    blockBgRedraw = gWsTopMenuOpen;
+#endif
+    if (!f1FetchInProgress && !blockBgRedraw)
     {
-      if (hasF1ScheduleLoaded() && gF1MainScreenDrawn) drawF1MainCountdown(dDays, dHrs, dMins, rSecs, blinkState, rawlocal);
+      if (gF1ModeEnabled && !inDimClockMode)
+      {
+        if (hasF1ScheduleLoaded() && gF1MainScreenDrawn) drawF1MainCountdown(dDays, dHrs, dMins, rSecs, blinkState, rawlocal);
+      }
+      else if (!isWeatherPopupOpen)
+      {
+        static int sRedrawHdr = 0;
+        if ((sRedrawHdr++ % 5) == 0) { drawWhere(isArrived); if (gWeatherEnabled) drawWeatherBadge(); }
+        drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
+      }
+      if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
     }
-    else if (!isWeatherPopupOpen)
-    {
-    static int sRedrawHdr = 0; if ((sRedrawHdr++ % 5) == 0) { drawWhere(isArrived); if (gWeatherEnabled) drawWeatherBadge(); } drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
-    }
-    if (!gF1ModeEnabled && !inDimClockMode) displayCurrentTimeSprite(rawlocal);
 #ifdef BOARD_WAVESHARE_43C
     if (!inDimClockMode && !isWeatherPopupOpen)
     {

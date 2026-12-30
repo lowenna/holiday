@@ -1,4 +1,4 @@
-﻿#include "nvs_config.h"
+#include "nvs_config.h"
 int gTargetYear = 2027, gTargetMonth = 6, gTargetDay = 15, gTargetHour = 10, gTargetMinute = 5;
 #include <Preferences.h>
 #include <WiFi.h>
@@ -156,6 +156,10 @@ void readPreferences()
   gWeatherEnabled = prefs.getBool("weather_enabled", true);
   gRainAsPercent = prefs.getBool("rain_as_percent", false);
   gSoundEnabled = prefs.getBool("sound_enabled", true);
+#ifdef BOARD_WAVESHARE_43C
+  extern uint8_t gMasterVolumePct;
+  gMasterVolumePct = prefs.getUChar("master_vol", gSoundEnabled ? 80 : 0);
+#endif
   gF1ModeEnabled = prefs.getBool("formula1_mode", false);
   strlcpy(gBgSetting, prefs.getString("bg_file", "builtin").c_str(), sizeof(gBgSetting));
   setClockColorFromHex(prefs.getString("clk_col", "#ffffff"));

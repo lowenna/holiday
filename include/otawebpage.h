@@ -276,7 +276,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         <button type="button" id="refreshScreenBtn" style="background:#00acc1;">Refresh</button>
         <label class="chk"><input type="checkbox" id="autoScreenChk" checked>Auto (5s)</label>
       </div>
-      <div style="display:flex;gap:10px;margin-top:10px"><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y=12').then(()=>setTimeout(refreshScreen,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Top Menu</button><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y='+((DISP_H||480)-12)).then(()=>setTimeout(refreshScreen,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Bottom Dock</button></div>
+      <div style="display:flex;gap:10px;margin-top:10px"><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y=12').then(()=>setTimeout(loadScreenShot,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Top Menu</button><button type="button" onclick="fetch('/tap?x='+Math.round((DISP_W||800)/2)+'&y='+((DISP_H||480)-12)).then(()=>setTimeout(loadScreenShot,350))" style="flex:1;background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:10px;border-radius:10px;font-weight:600;cursor:pointer">Bottom Dock</button></div>
     </div>
   </div>
 
@@ -568,7 +568,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 
       if (document.getElementById('bgSelect').value === 'custom' && customJpegBlob) {
         st.style.color = '#ffd54f';
-        st.textContent = 'Uploading 320x240 background (' + (customJpegBlob.size / 1024).toFixed(1) + ' KB)...';
+        st.textContent = 'Uploading background (' + (customJpegBlob.size / 1024).toFixed(1) + ' KB)...';
         try {
           const fd = new FormData();
           fd.append('bgfile', customJpegBlob, 'bg.jpg');

@@ -1,4 +1,4 @@
-﻿#include "web_portal.h"
+#include "web_portal.h"
 #include "display_config.h"
 #include "nvs_config.h"
 #include "ota_updater.h"
@@ -341,7 +341,7 @@ static void handleSysInfo()
   if (ci.features & CHIP_FEATURE_BLE)      featStr += "/BLE";
   if (ESP.getPsramSize() > 0)              featStr += "/PSRAM";
 
-  FlashMode_t fm = (FlashMode_t)0;
+  FlashMode_t fm = ESP.getFlashChipMode();
   const char *fmStr = (fm == FM_QIO) ? "QIO" : ((fm == FM_QOUT) ? "QOUT" : ((fm == FM_DIO) ? "DIO" : ((fm == FM_DOUT) ? "DOUT" : "OPI")));
 
   String touchStr = (gLastTouchX >= 0) ? (String(gLastTouchX) + ", " + String(gLastTouchY) + ", " + String(gLastTouchZ)) : "None";
@@ -391,7 +391,7 @@ static void handleSysInfo()
       ",\"timeSync\":\"" + String(gUsedHttpTimeFallback ? "HTTPS Date" : "UDP NTP") +
       "\",\"coords\":\"" + coordStr + "\",\"destTz\":\"" + tzStr + "\",\"wxAge\":\"" + wxAgeStr +
       "\",\"homewhere\":\"" + String(gHomeWhere) + "\",\"where\":\"" + String(gWhere) +
-      "\",\"date\":\"" + String(dBuf) + "\",\"time\":\"" + String(tBuf) +
+      "\",\"date\":\"" + String(dBuf) + "\",\"time\":\"" + String(tBuf) + "\",\"ret_date\":\"" + String(rdBuf) + "\",\"ret_time\":\"" + String(rtBuf) +
       "\",\"bg\":\"" + String(gBgSetting) + "\",\"clkcol\":\"" + String(gClockHex) +
       "\",\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") +
       ",\"dispW\":" + String(tft.width()) + ",\"dispH\":" + String(tft.height()) + ",\"marine\":" + String(hasMarineData ? "true" : "false") +
