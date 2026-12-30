@@ -49,6 +49,7 @@ if errorlevel 1 (
 )
 
 echo Uploading %BIN% to %MODE% via esptool...
+"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud 460800 erase_region 0xe000 0x2000
 "%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud 460800 write_flash -z 0x10000 "%BIN%"
 if errorlevel 1 (
   echo [ERROR] USB upload failed on %MODE%.

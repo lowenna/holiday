@@ -10050,7 +10050,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.29.1955"
+#define FW_VERSION "2026.12.30.1125"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11952,7 +11952,7 @@ extra_scripts =
   pre:scripts/publish_firmware.py
   ota_push.py
 upload_protocol = custom
-custom_ota_url = http://countdown.local/update
+custom_ota_url = http://countdown-9420.local/update
 ===== FILE: port-to-waveshare AI Prompt.txt =====
 So.... this project. I've pretty much pushed the capabilities of the AZ-Mod touch 2.8" with ESP32 DEVKIT C (?). Instead, I've bought a new toy - a waveshare 4.3" Box C ESP32-S3 device.
 
@@ -12273,6 +12273,7 @@ if errorlevel 1 (
 )
 
 echo Uploading %BIN% to %MODE% via esptool...
+"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud 460800 erase_region 0xe000 0x2000
 "%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud 460800 write_flash -z 0x10000 "%BIN%"
 if errorlevel 1 (
   echo [ERROR] USB upload failed on %MODE%.
