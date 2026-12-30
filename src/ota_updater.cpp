@@ -229,10 +229,7 @@ static void performCloudOTA(const String &binUrl)
 #if !defined(BOARD_WAVESHARE_43C)
   esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
 #endif
-#if !defined(BOARD_WAVESHARE_43C)
-  esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
-#endif
-  Serial.printf("[OTA] Cloud OTA heap=%u, max8bit=%u, guard=%p\n",
+  Serial.printf("[OTA] Cloud OTA heap=%u, max8bit=%u\n",
                 ESP.getFreeHeap(),
                 heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
 
@@ -282,26 +279,29 @@ static void performCloudOTA(const String &binUrl)
     return;
   }
 
-  uint8_t *buf = (uint8_t *)malloc(512);
+  const size_t bufCap = 512;
+  uint8_t *buf = (uint8_t *)malloc(bufCap);
   if (!buf)
   {
     Update.abort();
     http.end();
+    otaInProgress = false;
+    otaServer.begin();
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("UPDATE ERROR", "Out of stream buffer RAM.", true, 3000);
     return;
   }
 
   WiFiClient *stream = http.getStreamPtr();
-  std::array<uint8_t, 512> buff;
   size_t written = 0;
   int lastPct = -1;
-  unsigned long lastDataMs = millis();
 
   stream->setTimeout(15000);
   unsigned long lastRxMs = millis();
   while (totalLen <= 0 || written < (size_t)totalLen)
   {
-    int r = stream->read(buf, sizeof(buf));
+    int r = stream->read(buf, bufCap);
     if (r > 0)
     {
       lastRxMs = millis();
@@ -351,6 +351,7 @@ static void performCloudOTA(const String &binUrl)
     }
   }
 
+  free(buf);
   http.end();
 
   if (((totalLen > 0) ? (written == (size_t)totalLen) : (written > 100000)) && Update.end(true))
@@ -364,10 +365,10 @@ static void performCloudOTA(const String &binUrl)
     Update.abort();
     otaInProgress = false;
     otaServer.begin();
-    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
-    Serial.printf("[OTA] Incomplete: written=%u / totalLen=%d, connected=%d\n", (unsigned)written, totalLen, (int)client.connected()); showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
+    Serial.printf("[OTA] Incomplete: written=%u / totalLen=%d, connected=%d\n", (unsigned)written, totalLen, (int)client.connected());
+    showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
   }
 }
 
@@ -409,34 +410,46 @@ void checkAndPromptFirmwareUpdate()
   if (remoteVer.length() == 0 || binUrl.length() == 0 || remoteVer <= String(FW_VERSION))
     return;
 
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t cardX = big ? 40 : 10, cardY = big ? 76 : 38;
+  const int16_t cardW = DISP_W - (cardX * 2), cardH = big ? 280 : 142;
+  const int16_t cx = DISP_W / 2;
+  const int16_t footY = DISP_H - (big ? 74 : 51);
+  const int16_t btnH = big ? 52 : 34;
+  const int16_t btnY = footY + (big ? 12 : 8);
+  const int16_t gap = big ? 20 : 12;
+  const int16_t btnW = (cardW - gap) / 2;
+  const int16_t skipX = cardX, instX = cardX + btnW + gap;
+
   drawModernHeader("Firmware Update");
-  tft.fillRoundRect(10, 38, 300, 142, 8, UI_CARD);
-  tft.drawRoundRect(10, 38, 300, 142, 8, UI_ACCENT_DK);
+  tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, UI_CARD);
+  tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, UI_ACCENT_DK);
 
   tft.setFreeFont(nullptr);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(UI_ACCENT, UI_CARD);
-  tft.drawString("A newer version is available!", 160, 58, 2);
-  tft.drawFastHLine(24, 76, 272, UI_BORDER);
+  tft.drawString("A newer version is available!", cx, cardY + (big ? 34 : 20), fnt);
+  tft.drawFastHLine(cardX + 16, cardY + (big ? 68 : 38), cardW - 32, UI_BORDER);
 
+  int16_t lblX = cardX + (big ? 40 : 18), valX = cardX + (big ? 190 : 108);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Installed:", 28, 90, 2);
+  tft.drawString("Installed:", lblX, cardY + (big ? 92 : 52), fnt);
   tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString("v" + String(FW_VERSION), 118, 90, 2);
+  tft.drawString("v" + String(FW_VERSION), valX, cardY + (big ? 92 : 52), fnt);
 
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Available:", 28, 118, 2);
+  tft.drawString("Available:", lblX, cardY + (big ? 144 : 80), fnt);
   tft.setTextColor(UI_SUCCESS, UI_CARD);
-  tft.drawString("v" + remoteVer, 118, 118, 2);
+  tft.drawString("v" + remoteVer, valX, cardY + (big ? 144 : 80), fnt);
 
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Install now over Wi-Fi?", 160, 154, 2);
+  tft.drawString("Install now over Wi-Fi?", cx, cardY + (big ? 220 : 116), fnt);
   tft.setTextDatum(TL_DATUM);
 
-  tft.drawFastHLine(10, 189, 300, UI_BORDER);
-  const int16_t skipX = 10, instX = 166, btnY = 197, btnW = 144, btnH = 34;
+  tft.drawFastHLine(cardX, footY, cardW, UI_BORDER);
 
   drawModernButton(skipX, btnY, btnW, btnH, "Skip (15s)", UI_CARD, UI_BORDER, UI_TEXT_MUTED);
   drawModernButton(instX, btnY, btnW, btnH, "Install Now", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);

@@ -199,6 +199,53 @@ static void handleScreenBmp()
   touchWasDown = false;
   gScreenCaptureBusy = false;
 }
+// Recursively lists all LittleFS files with size and last-write timestamp for /sysinfo
+static void appendFsDirJson(File dir, String &out, bool &first)
+{
+  if (!dir || !dir.isDirectory()) return;
+  File entry = dir.openNextFile();
+  while (entry)
+  {
+    if (entry.isDirectory())
+    {
+      appendFsDirJson(entry, out, first);
+    }
+    else
+    {
+      String name = String(entry.path());
+      if (name.length() == 0) name = "/" + String(entry.name());
+      name.replace("\"", "\\\"");
+      size_t sz = entry.size();
+      time_t lw = entry.getLastWrite();
+      char tsBuf[24] = "";
+      if (lw > 1700000000L)
+      {
+        struct tm tmW = {};
+        localtime_r(&lw, &tmW);
+        snprintf(tsBuf, sizeof(tsBuf), "%04d-%02d-%02d %02d:%02d",
+                 tmW.tm_year + 1900, tmW.tm_mon + 1, tmW.tm_mday, tmW.tm_hour, tmW.tm_min);
+      }
+      if (!first) out += ",";
+      first = false;
+      out += "{\"p\":\"" + name + "\",\"s\":" + String((uint32_t)sz) + ",\"t\":\"" + String(tsBuf) + "\"}";
+    }
+    entry.close();
+    entry = dir.openNextFile();
+  }
+}
+
+static String buildFsFilesJson()
+{
+  if (!LittleFS.begin(true)) return "[]";
+  File root = LittleFS.open("/");
+  if (!root) return "[]";
+  String out = "[";
+  bool first = true;
+  appendFsDirJson(root, out, first);
+  root.close();
+  return out + "]";
+}
+
 // Serializes all NVS entries into a JSON array string for /sysinfo
 static String buildNvsJson()
 {
@@ -277,9 +324,14 @@ static void handleSysInfo()
   String scrMode = inDimClockMode ? "Dim Clock Only" : ("Active (" + String(briPct) + "%)");
   const esp_partition_t *part = esp_ota_get_running_partition();
 
-  char dBuf[16], tBuf[16];
+  char dBuf[16], tBuf[16], rdBuf[16] = "", rtBuf[16] = "";
   snprintf(dBuf, sizeof(dBuf), "%04d-%02d-%02d", atoi(gYear), atoi(gMonth), atoi(gDay));
   snprintf(tBuf, sizeof(tBuf), "%02d:%02d", atoi(gHour), atoi(gMins));
+  if (gHasReturnDate && gRetYear >= 2020)
+  {
+    snprintf(rdBuf, sizeof(rdBuf), "%04d-%02d-%02d", gRetYear, gRetMonth, gRetDay);
+    snprintf(rtBuf, sizeof(rtBuf), "%02d:%02d", gRetHour, gRetMinute);
+  }
 
   esp_chip_info_t ci;
   esp_chip_info(&ci);
@@ -343,6 +395,7 @@ static void handleSysInfo()
       "\",\"bg\":\"" + String(gBgSetting) + "\",\"clkcol\":\"" + String(gClockHex) +
       "\",\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") +
       ",\"dispW\":" + String(tft.width()) + ",\"dispH\":" + String(tft.height()) + ",\"marine\":" + String(hasMarineData ? "true" : "false") +
+      ",\"fsFiles\":" + buildFsFilesJson() +
       ",\"nvsEntries\":" + buildNvsJson() + "}";
   otaServer.send(200, "application/json", j);
 }
@@ -350,6 +403,7 @@ static void handleSysInfo()
 // Handles POST /save from the Settings web form
 static void handleSaveSettings()
 {
+  String prevHomeWhere = String(gHomeWhere);
   String homeWhere = otaServer.arg("homewhere"); homeWhere.trim();
   if (homeWhere.length() > 0) strlcpy(gHomeWhere, homeWhere.c_str(), sizeof(gHomeWhere));
 
@@ -363,14 +417,22 @@ static void handleSaveSettings()
   gIslandPlusOne = otaServer.hasArg("isl1h");
     if (otaServer.hasArg("ret_date")) {
       String rd = otaServer.arg("ret_date"), rt = otaServer.arg("ret_time");
+      rd.trim(); rt.trim();
       if (rd.length() >= 10) {
-        gRetYear = rd.substring(0, 4).toInt();
-        gRetMonth = rd.substring(5, 7).toInt();
-        gRetDay = rd.substring(8, 10).toInt();
-        gRetHour = (rt.length() >= 2) ? rt.substring(0, 2).toInt() : 0;
-        gRetMinute = (rt.length() >= 5) ? rt.substring(3, 5).toInt() : 0;
-        gHasReturnDate = (gRetYear >= 2020);
-      } else { gHasReturnDate = false; }
+        int ry = rd.substring(0, 4).toInt();
+        int rmo = rd.substring(5, 7).toInt();
+        int rdy = rd.substring(8, 10).toInt();
+        int rhr = (rt.length() >= 2) ? rt.substring(0, 2).toInt() : 0;
+        int rmn = (rt.length() >= 5) ? rt.substring(3, 5).toInt() : 0;
+        if (isValidDateTime(rhr, rmn, rdy, rmo, ry)) {
+          gRetYear = ry; gRetMonth = rmo; gRetDay = rdy; gRetHour = rhr; gRetMinute = rmn;
+          gHasReturnDate = true;
+        } else {
+          gHasReturnDate = false;
+        }
+      } else {
+        gHasReturnDate = false;
+      }
       saveReturnDateSettings();
     }
   String bg = otaServer.arg("bg"); bg.trim();
@@ -385,12 +447,15 @@ static void handleSaveSettings()
   else if (strcmp(gBgSetting, "custom") == 0) loadCustomBgFromFlash();
   else if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
 
+  bool homeChanged = (homeWhere.length() > 0 && !homeWhere.equalsIgnoreCase(prevHomeWhere));
   writePreferences(hr, mn, dy, mo, yr, where);
   extern bool hasHomeCoords; extern void drawStaticBackgroundImage(); extern void drawWhere(bool isArrived); extern void displayCurrentTimeSprite(time_t rawLocal); extern void drawWeatherBadge();
-  hasHomeCoords = false; hasHomeUtcOffset = false; gHomeUtcOffsetSec = 0;
-  hasCachedCoords = false; hasDestUtcOffset = false;
-  prefs.begin("geocode", false); prefs.remove("home_utc_off"); prefs.remove("home_name"); prefs.remove("dest_name"); prefs.end();
-  lastWeatherFetchMs = 0;
+  if (homeChanged)
+  {
+    hasHomeCoords = false; hasHomeUtcOffset = false; gHomeUtcOffsetSec = 0;
+    prefs.begin("geocode", false); prefs.remove("home_utc_off"); prefs.remove("home_name"); prefs.end();
+    lastWeatherFetchMs = 0;
+  }
   drawStaticBackgroundImage();
   drawWhere(getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
   displayCurrentTimeSprite(time(nullptr));

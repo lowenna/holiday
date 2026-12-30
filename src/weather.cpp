@@ -496,34 +496,38 @@ void drawWeatherDetailPopup()
     constexpr uint16_t WX_DANGER     = 0xF986; // Soft coral-red
     constexpr uint16_t WX_TEXT_MUTED = 0x9CD3; // Muted cool grey labels
 
-    const int16_t popW = 292;
-    const int16_t popH = 172;
+    const bool big = (DISP_W >= 600);
+    const uint8_t fnt = big ? 4 : 2;
+    const uint8_t smFnt = big ? 2 : 1;
+    const int16_t popW = big ? 680 : 292;
+    const int16_t popH = big ? 344 : 172;
     const int16_t popX = (WX_SCREEN_W - popW) / 2;
-    const int16_t popY = 34;
+    const int16_t popY = big ? 68 : 34;
+    const int16_t hdrH = big ? 48 : 26;
 
     // 1. Elevated Dark-Slate Card Container
-    tft.fillRoundRect(popX, popY, popW, popH, 8, WX_CARD);
-    tft.drawRoundRect(popX, popY, popW, popH, 8, WX_ACCENT_DK);
+    tft.fillRoundRect(popX, popY, popW, popH, big ? 14 : 8, WX_CARD);
+    tft.drawRoundRect(popX, popY, popW, popH, big ? 14 : 8, WX_ACCENT_DK);
 
-    // 2. Unified Card Header Bar (26px tall with left cyan accent pill)
-    tft.fillRoundRect(popX + 1, popY + 1, popW - 2, 26, 7, WX_CARD_ALT);
-    tft.fillRect(popX + 1, popY + 18, popW - 2, 9, WX_CARD_ALT); // Square bottom corners of header
-    tft.drawFastHLine(popX + 1, popY + 27, popW - 2, WX_BORDER);
-    tft.fillRoundRect(popX + 8, popY + 6, 4, 15, 2, WX_ACCENT);
+    // 2. Unified Card Header Bar
+    tft.fillRoundRect(popX + 1, popY + 1, popW - 2, hdrH, big ? 13 : 7, WX_CARD_ALT);
+    tft.fillRect(popX + 1, popY + hdrH - 8, popW - 2, 9, WX_CARD_ALT);
+    tft.drawFastHLine(popX + 1, popY + hdrH + 1, popW - 2, WX_BORDER);
+    tft.fillRoundRect(popX + (big ? 14 : 8), popY + (big ? 11 : 6), big ? 6 : 4, big ? 26 : 15, 2, WX_ACCENT);
 
     tft.setFreeFont(nullptr);
-    tft.setTextFont(2);
+    tft.setTextFont(fnt);
     tft.setTextSize(1);
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_WHITE, WX_CARD_ALT);
-    tft.drawString(String((getHolidayState(time(nullptr)) == HOLIDAY_ENDED && strlen(gHomeWhere) > 0) ? gHomeWhere : gWhere) + " Weather", popX + 18, popY + 14, 2);
+    tft.drawString(String((getHolidayState(time(nullptr)) == HOLIDAY_ENDED && strlen(gHomeWhere) > 0) ? gHomeWhere : gWhere) + " Weather", popX + (big ? 30 : 18), popY + (hdrH / 2), fnt);
 
     // Page indicator dots on right of header (Page 1 / Page 2)
-    int16_t dot1X = popX + popW - 26;
-    int16_t dot2X = popX + popW - 14;
-    int16_t dotY  = popY + 14;
-    tft.fillCircle(dot1X, dotY, 3, (weatherPopupPage == 0) ? WX_ACCENT : WX_BORDER);
-    tft.fillCircle(dot2X, dotY, 3, (weatherPopupPage == 1) ? WX_ACCENT : WX_BORDER);
+    int16_t dot1X = popX + popW - (big ? 44 : 26);
+    int16_t dot2X = popX + popW - (big ? 22 : 14);
+    int16_t dotY  = popY + (hdrH / 2);
+    tft.fillCircle(dot1X, dotY, big ? 5 : 3, (weatherPopupPage == 0) ? WX_ACCENT : WX_BORDER);
+    tft.fillCircle(dot2X, dotY, big ? 5 : 3, (weatherPopupPage == 1) ? WX_ACCENT : WX_BORDER);
 
     // 3. Centered Current Temp (with crisp degree circle) & Condition Summary
     String condOnly = weatherCondStr;
@@ -532,54 +536,54 @@ void drawWeatherDetailPopup()
         condOnly = condOnly.substring(2);
     }
 
-    int tempW = tft.textWidth(weatherTempStr, 2);
+    int tempW = tft.textWidth(weatherTempStr, fnt);
     String suffixStr = "C  " + condOnly;
-    int sufW = tft.textWidth(suffixStr, 2);
-    int totalW = tempW + 6 + sufW;
+    int sufW = tft.textWidth(suffixStr, fnt);
+    int degGap = big ? 10 : 6;
+    int totalW = tempW + degGap + sufW;
     int startX = popX + ((popW - totalW) / 2);
-    int sumY = popY + 41;
+    int sumY = popY + (big ? 78 : 41);
 
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_GOLD, WX_CARD);
-    tft.drawString(weatherTempStr, startX, sumY, 2);
-    tft.drawCircle(startX + tempW + 2, sumY - 4, 2, TFT_GOLD);
-    tft.drawString(suffixStr, startX + tempW + 6, sumY, 2);
+    tft.drawString(weatherTempStr, startX, sumY, fnt);
+    tft.drawCircle(startX + tempW + (big ? 4 : 2), sumY - (big ? 8 : 4), big ? 3 : 2, TFT_GOLD);
+    tft.drawString(suffixStr, startX + tempW + degGap, sumY, fnt);
 
-    tft.drawFastHLine(popX + 12, popY + 54, popW - 24, WX_BORDER);
+    tft.drawFastHLine(popX + (big ? 24 : 12), popY + (big ? 104 : 54), popW - (big ? 48 : 24), WX_BORDER);
 
     // 4. Two-Column Metric Grid
     tft.setTextDatum(TL_DATUM);
-    const int16_t col1X = popX + 14;
-    const int16_t col2X = popX + 152;
-    int16_t rowY = popY + 62;
-    const int16_t rowStep = 26;
+    const int16_t col1X = popX + (big ? 32 : 14);
+    const int16_t col2X = popX + (popW / 2) + (big ? 24 : 6);
+    int16_t rowY = popY + (big ? 122 : 62);
+    const int16_t rowStep = big ? 52 : 26;
 
-    // Subtle vertical divider between the two columns
-    tft.drawFastVLine(popX + (popW / 2), popY + 60, 74, WX_BORDER);
+    tft.drawFastVLine(popX + (popW / 2), popY + (big ? 116 : 60), big ? 156 : 74, WX_BORDER);
 
     if (weatherPopupPage == 0)
     {
-        // PAGE 1: Feels Like, Humidity, Wind + Compass, Max UV, Sunrise & Sunset
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Feels:", col1X, rowY, 2);
+        tft.drawString("Feels:", col1X, rowY, fnt);
         tft.setTextColor(TFT_WHITE, WX_CARD);
         String feelsStr = String(weatherFeelsLikeC);
-        tft.drawString(feelsStr, col1X + 46, rowY, 2);
-        int fw = tft.textWidth(feelsStr, 2);
-        tft.drawCircle(col1X + 46 + fw + 2, rowY + 3, 2, TFT_WHITE);
-        tft.drawString("C", col1X + 46 + fw + 6, rowY, 2);
+        int16_t fOff = big ? 92 : 46;
+        tft.drawString(feelsStr, col1X + fOff, rowY, fnt);
+        int fw = tft.textWidth(feelsStr, fnt);
+        tft.drawCircle(col1X + fOff + fw + (big ? 4 : 2), rowY + (big ? 5 : 3), big ? 3 : 2, TFT_WHITE);
+        tft.drawString("C", col1X + fOff + fw + degGap, rowY, fnt);
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Humid:", col2X, rowY, 2);
+        tft.drawString("Humid:", col2X, rowY, fnt);
         tft.setTextColor(WX_ACCENT, WX_CARD);
-        tft.drawString(String(weatherHumidityPct) + "%", col2X + 48, rowY, 2);
+        tft.drawString(String(weatherHumidityPct) + "%", col2X + (big ? 96 : 48), rowY, fnt);
 
         rowY += rowStep;
         int windMph = (int)roundf(weatherWindKmh * 0.621371f);
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Wind:", col1X, rowY, 2);
+        tft.drawString("Wind:", col1X, rowY, fnt);
         tft.setTextColor(TFT_WHITE, WX_CARD);
-        tft.drawString(String(windMph) + "mph " + degToCompass(weatherWindDirDeg), col1X + 42, rowY, 2);
+        tft.drawString(String(windMph) + "mph " + degToCompass(weatherWindDirDeg), col1X + (big ? 84 : 42), rowY, fnt);
 
         uint16_t uvCol = WX_SUCCESS;
         if (weatherUvMax >= 8.0f) uvCol = WX_DANGER;
@@ -587,79 +591,77 @@ void drawWeatherDetailPopup()
         else if (weatherUvMax >= 3.0f) uvCol = TFT_YELLOW;
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Max UV:", col2X, rowY, 2);
+        tft.drawString("Max UV:", col2X, rowY, fnt);
         tft.setTextColor(uvCol, WX_CARD);
-        tft.drawString(String(weatherUvMax, 1), col2X + 54, rowY, 2);
+        tft.drawString(String(weatherUvMax, 1), col2X + (big ? 108 : 54), rowY, fnt);
 
         rowY += rowStep;
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Rise:", col1X, rowY, 2);
+        tft.drawString("Rise:", col1X, rowY, fnt);
         tft.setTextColor(TFT_GOLD, WX_CARD);
-        tft.drawString(weatherSunriseStr, col1X + 46, rowY, 2);
+        tft.drawString(weatherSunriseStr, col1X + (big ? 92 : 46), rowY, fnt);
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Set:", col2X, rowY, 2);
+        tft.drawString("Set:", col2X, rowY, fnt);
         tft.setTextColor(TFT_ORANGE, WX_CARD);
-        tft.drawString(weatherSunsetStr, col2X + 48, rowY, 2);
+        tft.drawString(weatherSunsetStr, col2X + (big ? 96 : 48), rowY, fnt);
 
-        // Footer hint bar
-        tft.drawFastHLine(popX + 12, popY + popH - 22, popW - 24, WX_BORDER);
+        tft.drawFastHLine(popX + (big ? 24 : 12), popY + popH - (big ? 40 : 22), popW - (big ? 48 : 24), WX_BORDER);
         tft.setTextDatum(MC_DATUM);
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Tap for Marine & Sky details", popX + (popW / 2), popY + popH - 11, 1);
+        tft.drawString("Tap for Marine & Sky details", popX + (popW / 2), popY + popH - (big ? 20 : 11), smFnt);
     }
     else
     {
-        // PAGE 2: Sea Temp, Wave Height, Gusts, Clouds, Pressure & Daylight Length
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Sea:", col1X, rowY, 2);
+        tft.drawString("Sea:", col1X, rowY, fnt);
         tft.setTextColor(WX_ACCENT, WX_CARD);
+        int16_t sOff = big ? 84 : 42;
         if (hasMarineData)
         {
             String seaStr = String(weatherSeaTempC, 1);
-            tft.drawString(seaStr, col1X + 42, rowY, 2);
-            int sw = tft.textWidth(seaStr, 2);
-            tft.drawCircle(col1X + 42 + sw + 2, rowY + 3, 2, WX_ACCENT);
-            tft.drawString("C", col1X + 42 + sw + 6, rowY, 2);
+            tft.drawString(seaStr, col1X + sOff, rowY, fnt);
+            int sw = tft.textWidth(seaStr, fnt);
+            tft.drawCircle(col1X + sOff + sw + (big ? 4 : 2), rowY + (big ? 5 : 3), big ? 3 : 2, WX_ACCENT);
+            tft.drawString("C", col1X + sOff + sw + degGap, rowY, fnt);
         }
         else
         {
-            tft.drawString("N/A", col1X + 42, rowY, 2);
+            tft.drawString("N/A", col1X + sOff, rowY, fnt);
         }
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Waves:", col2X, rowY, 2);
+        tft.drawString("Waves:", col2X, rowY, fnt);
         tft.setTextColor(TFT_SKYBLUE, WX_CARD);
-        tft.drawString(hasMarineData ? (String(weatherWaveHeightM, 1) + " m") : "N/A", col2X + 50, rowY, 2);
+        tft.drawString(hasMarineData ? (String(weatherWaveHeightM, 1) + " m") : "N/A", col2X + (big ? 100 : 50), rowY, fnt);
 
         rowY += rowStep;
         int gustMph = (int)roundf(weatherWindGustsKmh * 0.621371f);
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Gusts:", col1X, rowY, 2);
+        tft.drawString("Gusts:", col1X, rowY, fnt);
         tft.setTextColor(TFT_WHITE, WX_CARD);
-        tft.drawString(String(gustMph) + " mph", col1X + 46, rowY, 2);
+        tft.drawString(String(gustMph) + " mph", col1X + (big ? 92 : 46), rowY, fnt);
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Cloud:", col2X, rowY, 2);
+        tft.drawString("Cloud:", col2X, rowY, fnt);
         tft.setTextColor(TFT_WHITE, WX_CARD);
-        tft.drawString(String(weatherCloudCoverPct) + "%", col2X + 50, rowY, 2);
+        tft.drawString(String(weatherCloudCoverPct) + "%", col2X + (big ? 100 : 50), rowY, fnt);
 
         rowY += rowStep;
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Press:", col1X, rowY, 2);
+        tft.drawString("Press:", col1X, rowY, fnt);
         tft.setTextColor(WX_SUCCESS, WX_CARD);
-        tft.drawString(String(weatherPressureHpa) + "hPa", col1X + 46, rowY, 2);
+        tft.drawString(String(weatherPressureHpa) + "hPa", col1X + (big ? 92 : 46), rowY, fnt);
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Light:", col2X, rowY, 2);
+        tft.drawString("Light:", col2X, rowY, fnt);
         tft.setTextColor(TFT_GOLD, WX_CARD);
-        tft.drawString(calcDaylightDuration(weatherSunriseStr, weatherSunsetStr), col2X + 46, rowY, 2);
+        tft.drawString(calcDaylightDuration(weatherSunriseStr, weatherSunsetStr), col2X + (big ? 92 : 46), rowY, fnt);
 
-        // Footer hint bar
-        tft.drawFastHLine(popX + 12, popY + popH - 22, popW - 24, WX_BORDER);
+        tft.drawFastHLine(popX + (big ? 24 : 12), popY + popH - (big ? 40 : 22), popW - (big ? 48 : 24), WX_BORDER);
         tft.setTextDatum(MC_DATUM);
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Tap anywhere to close", popX + (popW / 2), popY + popH - 11, 1);
+        tft.drawString("Tap anywhere to close", popX + (popW / 2), popY + popH - (big ? 20 : 11), smFnt);
     }
 
     tft.setTextDatum(TL_DATUM);
@@ -825,8 +827,10 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
     }
 
     // 2. Tapping the top current weather summary opens Page 1 of the detail popup
-    //    (Stops at x = 225 so top-right taps always go to the Settings gear at x >= 230)
-    if (weatherTempStr.length() > 0 && ty <= 28 && tx >= 46 && tx <= 225)
+    const int16_t topMaxY = (DISP_W >= 600) ? 56 : 28;
+    const int16_t topMinX = (DISP_W >= 600) ? 92 : 46;
+    const int16_t topMaxX = DISP_W - ((DISP_W >= 600) ? 120 : 95);
+    if (weatherTempStr.length() > 0 && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
     {
         isWeatherPopupOpen = true;
         weatherPopupPage = 0;

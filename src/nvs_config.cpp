@@ -88,21 +88,39 @@ void readPreferences()
   String where = prefs.getString("destination", "");
   gIslandPlusOne = prefs.getBool("island_plus_one", false);
 
-  if (prefs.isKey("year")) { int v = prefs.getInt("year", 0); if (v == 0) { String s = prefs.getString("year", ""); if (s.length() > 0) v = s.toInt(); } if (v > 2000) gTargetYear = v; }
-  if (prefs.isKey("month")) { int v = prefs.getInt("month", 0); if (v == 0) { String s = prefs.getString("month", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 1 && v <= 12) gTargetMonth = v; }
-  if (prefs.isKey("day")) { int v = prefs.getInt("day", 0); if (v == 0) { String s = prefs.getString("day", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 1 && v <= 31) gTargetDay = v; }
-  if (prefs.isKey("hour")) { int v = prefs.getInt("hour", -1); if (v < 0) { String s = prefs.getString("hour", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 0 && v <= 23) gTargetHour = v; }
-  if (prefs.isKey("minute")) { int v = prefs.getInt("minute", -1); if (v < 0) { String s = prefs.getString("minute", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 0 && v <= 59) gTargetMinute = v; }
+  auto readDatePart = [&](const char *k, int defVal, int minVal, int maxVal) -> int {
+    int v = -9999;
+    if (prefs.getType(k) == PT_STR) {
+      String s = prefs.getString(k, "");
+      if (s.length() > 0) v = s.toInt();
+    } else if (prefs.isKey(k)) {
+      v = prefs.getInt(k, -9999);
+    }
+    return (v >= minVal && v <= maxVal) ? v : defVal;
+  };
+  gTargetYear   = readDatePart("year",   gTargetYear,   2024, 2100);
+  gTargetMonth  = readDatePart("month",  gTargetMonth,  1,    12);
+  gTargetDay    = readDatePart("day",    gTargetDay,    1,    31);
+  gTargetHour   = readDatePart("hour",   gTargetHour,   0,    23);
+  gTargetMinute = readDatePart("minute", gTargetMinute, 0,    59);
+  if (prefs.isKey("f1_mode")) prefs.remove("f1_mode");
+  auto readIntOrStr = [&](const char *k, int defVal) -> int {
+    if (!prefs.isKey(k)) return defVal;
+    if (prefs.getType(k) == PT_STR) {
+      String s = prefs.getString(k, "");
+      return (s.length() > 0) ? s.toInt() : defVal;
+    }
+    return prefs.getInt(k, defVal);
+  };
   gHasReturnDate = prefs.getBool("has_ret", false);
-  gRetYear = prefs.getInt("ret_year", 2026);
-  gRetMonth = prefs.getInt("ret_month", 12);
-  gRetDay = prefs.getInt("ret_day", 21);
-  gRetHour = prefs.getInt("ret_hour", 23);
-  gRetMinute = prefs.getInt("ret_minute", 0);  hour.trim(); mins.trim(); day.trim(); month.trim(); year.trim(); where.trim();
-
-  if (hour.length() == 0 || day.length() == 0 || month.length() == 0 || year.length() == 0)
+  gRetYear = readIntOrStr("ret_year", 2026);
+  gRetMonth = readIntOrStr("ret_month", 12);
+  gRetDay = readIntOrStr("ret_day", 21);
+  gRetHour = readIntOrStr("ret_hour", 23);
+  gRetMinute = readIntOrStr("ret_minute", 0);  where.trim();
+  bool hasAnyDate = prefs.isKey("year") || prefs.isKey("day") || prefs.isKey("month");
+  if (!hasAnyDate)
   {
-    hour = "10"; mins = "00"; day = "05"; month = "12"; year = "2026";
     if (where.length() == 0) where = "Horubadhoo";
     prefs.putString("destination", where);
     prefs.putInt("year", gTargetYear);
@@ -112,6 +130,7 @@ void readPreferences()
     prefs.putInt("minute", gTargetMinute);
     prefs.putBool("island_plus_one", gIslandPlusOne);
   }
+  hour = String(gTargetHour); mins = String(gTargetMinute); day = String(gTargetDay); month = String(gTargetMonth); year = String(gTargetYear);
   prefs.end();
 
   prefs.begin("location", false);
@@ -176,6 +195,16 @@ void readPreferences()
   snprintf(gYear, sizeof(gYear), "%04d", y);
   strlcpy(gWhere, where.length() > 0 ? where.c_str() : "Holiday", sizeof(gWhere));
   strlcpy(gHomeWhere, homeWhere.c_str(), sizeof(gHomeWhere));
+
+  if (prefs.begin("geocode", true))
+  {
+    if (prefs.isKey("home_utc_off"))
+    {
+      gHomeUtcOffsetSec = prefs.getLong("home_utc_off", 0L);
+      hasHomeUtcOffset = true;
+    }
+    prefs.end();
+  }
 }
 
 // Saves updated holiday date, time, and destination to NVS and updates runtime state
@@ -189,7 +218,12 @@ void writePreferences(String hour, String mins, String day, String month, String
   bool destChanged = !destClean.equalsIgnoreCase(String(gWhere));
   if (!prefs.begin("holiday", false)) return;
 
+  gTargetYear = y; gTargetMonth = mo; gTargetDay = d; gTargetHour = h; gTargetMinute = m;
   bool tzChanged = (prefs.getBool("island_plus_one", false) != gIslandPlusOne);
+  const char *legacyDateKeys[] = {"year", "month", "day", "hour", "minute"};
+  for (const char *dk : legacyDateKeys) {
+    if (prefs.getType(dk) == PT_STR) prefs.remove(dk);
+  }
   prefs.putString("destination", destClean);
   prefs.putInt("year", gTargetYear);
   prefs.putInt("month", gTargetMonth);
@@ -197,6 +231,12 @@ void writePreferences(String hour, String mins, String day, String month, String
   prefs.putInt("hour", gTargetHour);
   prefs.putInt("minute", gTargetMinute);
   prefs.putBool("island_plus_one", gIslandPlusOne);
+  prefs.putBool("has_ret", gHasReturnDate);
+  prefs.putInt("ret_year", gRetYear);
+  prefs.putInt("ret_month", gRetMonth);
+  prefs.putInt("ret_day", gRetDay);
+  prefs.putInt("ret_hour", gRetHour);
+  prefs.putInt("ret_minute", gRetMinute);
   prefs.end();
 
   snprintf(gHour, sizeof(gHour), "%02d", h);
@@ -356,6 +396,7 @@ HolidayState getHolidayState(time_t nowUtc) {
   time_t depUtc = getDepartureUtcEpoch();
   if (depUtc <= 0) return HOLIDAY_ENDED;
   if (nowUtc < depUtc) return HOLIDAY_COUNTDOWN;
+  if (!gHasReturnDate) return HOLIDAY_ACTIVE;
   time_t retUtc = getReturnUtcEpoch();
   if (retUtc > depUtc && nowUtc < retUtc) return HOLIDAY_ACTIVE;
   return HOLIDAY_ENDED;

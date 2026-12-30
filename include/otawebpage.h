@@ -783,6 +783,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('hudWhereText').textContent = destVal;
             document.getElementById('fDate').value = d.date || "";
             document.getElementById('fTime').value = d.time || "";
+            document.getElementById('ret_date').value = d.ret_date || "";
+            document.getElementById('ret_time').value = d.ret_time || "";
             document.getElementById('cIsl1h').checked = !!d.isl1h;
             applyClockPreviewColor(d.clkcol || "#06143a");
             loadBgManifest(d.bg || "builtin");
@@ -811,6 +813,20 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           const fsUse = d.fsUsed || 0;
           const fsPct = fsTot > 0 ? Math.min(100, Math.round((fsUse / fsTot) * 100)) : 0;
           const fsBarCol = fsPct > 85 ? '#ff5252' : '#ffd54f';
+          const fsList = Array.isArray(d.fsFiles) ? d.fsFiles.slice().sort(function(a, b) { return a.p.localeCompare(b.p); }) : [];
+          let fsFilesHtml = '';
+          if (fsTot > 0) {
+            fsFilesHtml = '<div class="spark-box" style="margin-bottom:10px;"><div class="spark-hdr" style="margin-bottom:6px;"><b style="color:#4dd0e1;">LittleFS Files (' + fsList.length + ')</b></div>';
+            if (fsList.length === 0) {
+              fsFilesHtml += '<div class="info-row"><span class="info-k">No files stored</span></div>';
+            } else {
+              fsList.forEach(function(f) {
+                const ts = f.t ? (' &middot; ' + f.t) : '';
+                fsFilesHtml += '<div class="info-row"><span class="info-k">' + f.p + '</span><span class="info-v">' + fmtBytes(f.s) + ts + '</span></div>';
+              });
+            }
+            fsFilesHtml += '</div>';
+          }
 
           const resetReasons = [
             'Unknown', 'Power On', 'External Pin', 'Software Reset',
@@ -845,6 +861,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + skPct + '%;background:' + skBarCol + ';"></div></div>' +
             '<div class="info-row"><span class="info-k">LittleFS (Backgrounds)</span><span class="info-v">' + (fsTot > 0 ? (fmtBytes(fsUse) + ' / ' + fmtBytes(fsTot) + ' (' + fsPct + '%)') : 'Not mounted') + '</span></div>' +
             '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + fsPct + '%;background:' + fsBarCol + ';"></div></div>' +
+            fsFilesHtml +
             '<div class="info-row"><span class="info-k">Chip &amp; Features</span><span class="info-v">' + d.chipModel + ' [' + d.features + ']</span></div>' +
             '<div class="info-row"><span class="info-k">CPU / XTAL</span><span class="info-v">' + d.cpuMhz + ' MHz / ' + d.xtalMhz + ' MHz</span></div>' +
             '<div class="info-row"><span class="info-k">Chip Temp</span><span class="info-v">' + d.chipTemp + ' &deg;C</span></div>' +

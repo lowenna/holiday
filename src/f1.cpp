@@ -1066,6 +1066,11 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
       }
       else
       {
+        const uint8_t stripFnt = big ? 4 : 2;
+        const int16_t row1Y = big ? 28 : 15;
+        const int16_t row2Y = big ? 66 : 33;
+        const int16_t row3Y = big ? 104 : 50;
+
         for (int i = 0; i < resCount; i++)
         {
           int16_t cx = marginX + i * (cardW + gap);
@@ -1075,22 +1080,28 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
 
           drawCardGlassHalf(cx, cardW, isWinner, false);
           if (half == 0)
-            countdownFgSprite.fillRoundRect(cx + 8, 3, cardW - 16, 3, 1, teamCol);
+            countdownFgSprite.fillRoundRect(cx + (big ? 14 : 8), big ? 5 : 3, cardW - (big ? 28 : 16), big ? 5 : 3, 2, teamCol);
 
           countdownFgSprite.setTextColor(isWinner ? TFT_GOLD : F1_TEXT_MUTED);
-          countdownFgSprite.drawString("P" + String(top5[i].pos), midX, 15 - yOff, 2);
+          countdownFgSprite.drawString("P" + String(top5[i].pos), midX, row1Y - yOff, stripFnt);
 
           const char *drvLbl = (strlen(top5[i].code) > 0) ? top5[i].code : top5[i].name;
           countdownFgSprite.setTextColor(TFT_WHITE);
-          countdownFgSprite.drawString(drvLbl, midX, 33 - yOff, 2);
+          countdownFgSprite.drawString(drvLbl, midX, row2Y - yOff, stripFnt);
 
           countdownFgSprite.setTextColor(isWinner ? F1_SUCCESS : TFT_SILVER);
-          countdownFgSprite.drawString("+" + String(top5[i].points) + "p", midX, 50 - yOff, 2);
+          countdownFgSprite.drawString("+" + String(top5[i].points) + "p", midX, row3Y - yOff, stripFnt);
         }
       }
     }
     else
     {
+      const uint8_t stripFnt = big ? 4 : 2;
+      const int16_t hdrY  = big ? 26 : 13;
+      const int16_t midY1 = big ? 66 : 32;
+      const int16_t midY2 = big ? 104 : 49;
+      const int16_t doneY = big ? 82 : 40;
+
       for (int i = 0; i < 5; i++)
       {
         if (!slots[i].valid)
@@ -1106,7 +1117,7 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
 
         if (isNext && i > 0 && slots[i - 1].valid)
         {
-          int16_t ax = cx - 3;
+          int16_t ax = cx - (big ? 5 : 3);
           int16_t ay = (stripH / 2) - yOff;
           if (ay >= 1 && ay < halfH - 1)
           {
@@ -1121,26 +1132,27 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
         {
           if (half == 0)
           {
-            int16_t fx = cx + 6;
-            int16_t fy = 9;
+            int16_t sq = big ? 3 : 2;
+            int16_t fx = cx + (big ? 16 : 6);
+            int16_t fy = big ? 20 : 9;
             for (int r = 0; r < 3; r++)
               for (int c = 0; c < 4; c++)
                 if ((r + c) % 2 == 0)
-                  countdownFgSprite.fillRect(fx + c * 2, fy + r * 2, 2, 2, isDone ? TFT_SILVER : TFT_WHITE);
+                  countdownFgSprite.fillRect(fx + c * sq, fy + r * sq, sq, sq, isDone ? TFT_SILVER : TFT_WHITE);
           }
           countdownFgSprite.setTextColor(titleCol);
-          countdownFgSprite.drawString("RACE", midX + 5, 13 - yOff, 2);
+          countdownFgSprite.drawString("RACE", midX + (big ? 10 : 5), hdrY - yOff, stripFnt);
         }
         else
         {
           countdownFgSprite.setTextColor(titleCol);
-          countdownFgSprite.drawString(slots[i].shortName, midX, 13 - yOff, 2);
+          countdownFgSprite.drawString(slots[i].shortName, midX, hdrY - yOff, stripFnt);
         }
 
         if (isDone)
         {
           countdownFgSprite.setTextColor(F1_TEXT_MUTED);
-          countdownFgSprite.drawString("Done", midX, 40 - yOff, 2);
+          countdownFgSprite.drawString("Done", midX, doneY - yOff, stripFnt);
         }
         else
         {
@@ -1153,9 +1165,9 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
           snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", locTm.tm_hour, locTm.tm_min);
 
           countdownFgSprite.setTextColor(isNext ? TFT_GOLD : TFT_SILVER);
-          countdownFgSprite.drawString(dayDateBuf, midX, 32 - yOff, 2);
+          countdownFgSprite.drawString(dayDateBuf, midX, midY1 - yOff, stripFnt);
           countdownFgSprite.setTextColor(isNext ? F1_SUCCESS : F1_TEXT_MUTED);
-          countdownFgSprite.drawString(timeBuf, midX, 49 - yOff, 2);
+          countdownFgSprite.drawString(timeBuf, midX, midY2 - yOff, stripFnt);
         }
       }
     }
@@ -1823,15 +1835,17 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     }
     topTimeSprite.drawFastHLine(0, topH - 1, DISP_W, tft.alphaBlend(75, TFT_SILVER, topTimeSprite.readPixel(DISP_W / 2, topH - 1)));
 
+    const int16_t barMidY = topH / 2;
     int rssi = WiFi.RSSI();
     int bars = (WiFi.status() != WL_CONNECTED) ? 0 : ((rssi > -60) ? 4 : ((rssi > -70) ? 3 : ((rssi > -80) ? 2 : 1)));
     for (int b = 0; b < 4; b++)
     {
-      int16_t bh = 3 + (b * 2);
-      int16_t bx = 5 + (b * 4);
-      int16_t by = 18 - bh;
+      int16_t bh = big ? (5 + b * 4) : (3 + b * 2);
+      int16_t bw = big ? 5 : 3;
+      int16_t bx = (big ? 10 : 5) + (b * (bw + (big ? 2 : 1)));
+      int16_t by = barMidY + (big ? 10 : 6) - bh;
       uint16_t barCol = (b < bars) ? F1_SUCCESS : tft.alphaBlend(80, TFT_SILVER, topTimeSprite.readPixel(bx, by));
-      topTimeSprite.fillRect(bx, by, 3, bh, barCol);
+      topTimeSprite.fillRect(bx, by, bw, bh, barCol);
     }
 
     struct tm activeTm = {};
@@ -1849,14 +1863,16 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     char timeOnlyStr[12];
     snprintf(timeOnlyStr, sizeof(timeOnlyStr), "%02d:%02d", activeTm.tm_hour, activeTm.tm_min);
 
+    const uint8_t topFnt = big ? 4 : 2;
+    const int16_t timeX = big ? 46 : 27;
     topTimeSprite.setFreeFont(nullptr);
-    topTimeSprite.setTextFont(2);
+    topTimeSprite.setTextFont(topFnt);
     topTimeSprite.setTextSize(1);
     topTimeSprite.setTextDatum(ML_DATUM);
     topTimeSprite.setTextColor(TFT_BLACK);
-    topTimeSprite.drawString(timeOnlyStr, 28, 13, 2);
+    topTimeSprite.drawString(timeOnlyStr, timeX + 1, barMidY + 1, topFnt);
     topTimeSprite.setTextColor(TFT_WHITE);
-    topTimeSprite.drawString(timeOnlyStr, 27, 12, 2);
+    topTimeSprite.drawString(timeOnlyStr, timeX, barMidY, topFnt);
 
     const int16_t gx = DISP_W - (big ? 22 : 13), gy = topH / 2;
     topTimeSprite.drawCircle(gx, gy, 6, TFT_WHITE);
@@ -2376,6 +2392,11 @@ static void renderF1HubPage(int activeTab, int pageOffset)
   tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, F1_CARD);
   tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, F1_BORDER);
 
+  const uint8_t hubFnt = big ? 4 : 2;
+  const int16_t rowStep = big ? 46 : 22;
+  const int16_t rowTop = cardY + (big ? 32 : 15);
+  const int16_t hlH = big ? 38 : 19;
+
   if (activeTab == 0 && isPastRace)
   {
     F1RaceResultItem *resSnap = new F1RaceResultItem[MAX_F1_RESULTS]();
@@ -2396,7 +2417,7 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       requestF1RaceResults(ssn, rnd);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading Race Results..." : "No results available", 160, cardY + 60, 2);
+      tft.drawString(f1FetchInProgress ? "Loading Race Results..." : "No results available", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
@@ -2409,31 +2430,31 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     for (int i = 0; i < 5 && (startIdx + i) < resCount; i++)
     {
       int idx = startIdx + i;
-      int16_t ry = cardY + 15 + (i * 22);
+      int16_t ry = rowTop + (i * rowStep);
       bool isWinner = (idx == 0);
 
       if (isWinner)
-        tft.fillRoundRect(cardX + 6, ry - 9, cardW - 12, 19, 4, 0x0A4F);
+        tft.fillRoundRect(cardX + 8, ry - (hlH / 2), cardW - 16, hlH, 5, 0x0A4F);
 
       uint16_t rowBg = isWinner ? 0x0A4F : F1_CARD;
-      tft.fillRect(cardX + 10, ry - 6, 3, 13, teamIdToColor(resSnap[idx].teamId));
+      tft.fillRect(cardX + (big ? 16 : 10), ry - (big ? 12 : 6), big ? 5 : 3, big ? 24 : 13, teamIdToColor(resSnap[idx].teamId));
 
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(isWinner ? TFT_GOLD : F1_TEXT_MUTED, rowBg);
-      tft.drawString(String(resSnap[idx].posText) + ".", cardX + 17, ry, 2);
+      tft.drawString(String(resSnap[idx].posText) + ".", cardX + (big ? 28 : 17), ry, hubFnt);
 
       String drvName = String(resSnap[idx].name);
-      if (drvName.length() > 11)
+      if (!big && drvName.length() > 11)
         drvName = drvName.substring(0, 11);
       tft.setTextColor(TFT_WHITE, rowBg);
-      tft.drawString(drvName, cardX + 42, ry, 2);
+      tft.drawString(drvName, cardX + (big ? 84 : 42), ry, hubFnt);
 
       tft.setTextDatum(MR_DATUM);
       tft.setTextColor(isWinner ? F1_SUCCESS : TFT_SILVER, rowBg);
-      tft.drawString(resSnap[idx].gapOrStatus, cardX + cardW - 44, ry, 2);
+      tft.drawString(resSnap[idx].gapOrStatus, cardX + cardW - (big ? 96 : 44), ry, hubFnt);
 
       tft.setTextColor(resSnap[idx].points > 0 ? TFT_GOLD : F1_TEXT_MUTED, rowBg);
-      tft.drawString(String(resSnap[idx].points) + "p", cardX + cardW - 10, ry, 2);
+      tft.drawString(String(resSnap[idx].points) + "p", cardX + cardW - (big ? 18 : 10), ry, hubFnt);
     }
 
     delete[] resSnap;
@@ -2478,7 +2499,7 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     {
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading F1 schedule..." : "No schedule loaded", 160, cardY + 60, 2);
+      tft.drawString(f1FetchInProgress ? "Loading F1 schedule..." : "No schedule loaded", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
@@ -2497,41 +2518,43 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_GOLD, F1_CARD);
     String titleLine = toTitleCaseGp(gpName) + (locName.length() > 0 ? (" (" + locName + ")") : "");
-    while (titleLine.length() > 10 && tft.textWidth(titleLine, 2) > (cardW - 20))
+    while (titleLine.length() > 10 && tft.textWidth(titleLine, hubFnt) > (cardW - 28))
     {
       titleLine.remove(titleLine.length() - 1);
     }
-    tft.drawString(titleLine, cardX + 10, cardY + 12, 2);
+    tft.drawString(titleLine, cardX + (big ? 18 : 10), cardY + (big ? 22 : 12), hubFnt);
 
+    const int16_t sessStep = big ? 42 : 19;
     for (int i = 0; i < count && i < 5; i++)
     {
-      int16_t ry = cardY + 30 + (i * 19);
+      int16_t ry = cardY + (big ? 58 : 30) + (i * sessStep);
       bool isNext = (i == nextIdx);
       bool isDone = (snap[i].epochUtc <= nowUtc && !isNext);
 
       if (isNext)
-        tft.fillRoundRect(cardX + 6, ry - 8, cardW - 12, 17, 4, 0x0A4F);
+        tft.fillRoundRect(cardX + 8, ry - (big ? 16 : 8), cardW - 16, big ? 32 : 17, 5, 0x0A4F);
 
       uint16_t bg = isNext ? 0x0A4F : F1_CARD;
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(isNext ? TFT_WHITE : (isDone ? F1_TEXT_MUTED : TFT_SILVER), bg);
-      tft.drawString(snap[i].fullName, cardX + 12, ry, 2);
+      tft.drawString(snap[i].fullName, cardX + (big ? 20 : 12), ry, hubFnt);
 
       char dtBuf[20];
       formatEpochLocal(snap[i].epochUtc, dtBuf, sizeof(dtBuf), false, true);
-      tft.drawString(dtBuf, cardX + 112, ry, 2);
+      tft.drawString(dtBuf, cardX + (big ? 260 : 112), ry, hubFnt);
 
       tft.setTextDatum(MC_DATUM);
       if (isNext)
       {
-        tft.fillRoundRect(cardX + cardW - 58, ry - 7, 48, 15, 4, F1_SUCCESS);
+        int16_t bW = big ? 96 : 48, bH = big ? 26 : 15;
+        tft.fillRoundRect(cardX + cardW - bW - (big ? 18 : 10), ry - (bH / 2), bW, bH, 5, F1_SUCCESS);
         tft.setTextColor(TFT_BLACK, F1_SUCCESS);
-        tft.drawString("NEXT", cardX + cardW - 34, ry, 2);
+        tft.drawString("NEXT", cardX + cardW - (bW / 2) - (big ? 18 : 10), ry, 2);
       }
       else if (isDone)
       {
         tft.setTextColor(F1_TEXT_MUTED, bg);
-        tft.drawString("Done", cardX + cardW - 34, ry, 2);
+        tft.drawString("Done", cardX + cardW - (big ? 66 : 34), ry, hubFnt);
       }
     }
   }
@@ -2549,32 +2572,34 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     {
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading Drivers..." : "No standings available", 160, cardY + 60, 2);
+      tft.drawString(f1FetchInProgress ? "Loading Drivers..." : "No standings available", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
     }
 
-    tft.drawFastVLine(160, cardY + 8, cardH - 16, F1_BORDER);
+    const int16_t midX = DISP_W / 2;
+    const int16_t colW = (cardW - 16) / 2;
+    tft.drawFastVLine(midX, cardY + 10, cardH - 20, F1_BORDER);
     for (int i = 0; i < count && i < 10; i++)
     {
       int col = i / 5;
       int row = i % 5;
-      int16_t rx = cardX + 8 + (col * 148);
-      int16_t ry = cardY + 15 + (row * 22);
+      int16_t rx = cardX + (big ? 16 : 8) + (col * colW);
+      int16_t ry = rowTop + (row * rowStep);
 
-      tft.fillRect(rx, ry - 6, 3, 13, teamIdToColor(snap[i].teamId));
+      tft.fillRect(rx, ry - (big ? 12 : 6), big ? 5 : 3, big ? 24 : 13, teamIdToColor(snap[i].teamId));
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(String(snap[i].pos) + ".", rx + 7, ry, 2);
+      tft.drawString(String(snap[i].pos) + ".", rx + (big ? 14 : 7), ry, hubFnt);
 
-      const char *lbl = (strlen(snap[i].code) > 0) ? snap[i].code : snap[i].name;
+      const char *lbl = (big && strlen(snap[i].name) > 0) ? snap[i].name : ((strlen(snap[i].code) > 0) ? snap[i].code : snap[i].name);
       tft.setTextColor(TFT_WHITE, F1_CARD);
-      tft.drawString(lbl, rx + 28, ry, 2);
+      tft.drawString(lbl, rx + (big ? 58 : 28), ry, hubFnt);
 
       tft.setTextDatum(MR_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
-      tft.drawString(String(snap[i].points) + "p", rx + 138, ry, 2);
+      tft.drawString(String(snap[i].points) + "p", rx + colW - (big ? 24 : 10), ry, hubFnt);
     }
   }
   else if (activeTab == 2)
@@ -2591,36 +2616,39 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     {
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading Teams..." : "No team standings", 160, cardY + 60, 2);
+      tft.drawString(f1FetchInProgress ? "Loading Teams..." : "No team standings", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
     }
 
-    tft.drawFastVLine(160, cardY + 8, cardH - 16, F1_BORDER);
+    const int16_t midX = DISP_W / 2;
+    const int16_t colW = (cardW - 16) / 2;
+    tft.drawFastVLine(midX, cardY + 10, cardH - 20, F1_BORDER);
     for (int i = 0; i < count && i < 10; i++)
     {
       int col = i / 5;
       int row = i % 5;
-      int16_t rx = cardX + 8 + (col * 148);
-      int16_t ry = cardY + 15 + (row * 22);
+      int16_t rx = cardX + (big ? 16 : 8) + (col * colW);
+      int16_t ry = rowTop + (row * rowStep);
 
-      tft.fillRect(rx, ry - 6, 3, 13, teamIdToColor(snap[i].teamId));
+      tft.fillRect(rx, ry - (big ? 12 : 6), big ? 5 : 3, big ? 24 : 13, teamIdToColor(snap[i].teamId));
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(String(snap[i].pos) + ".", rx + 7, ry, 2);
+      tft.drawString(String(snap[i].pos) + ".", rx + (big ? 14 : 7), ry, hubFnt);
 
       String tName = String(snap[i].name);
       tName.replace(" F1 Team", "");
       tName.replace("Aston Martin", "Aston");
-      if (tName.length() > 10)
-        tName = tName.substring(0, 10);
+      int maxChars = big ? 15 : 10;
+      if ((int)tName.length() > maxChars)
+        tName = tName.substring(0, maxChars);
       tft.setTextColor(TFT_WHITE, F1_CARD);
-      tft.drawString(tName, rx + 27, ry, 2);
+      tft.drawString(tName, rx + (big ? 58 : 27), ry, hubFnt);
 
       tft.setTextDatum(MR_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
-      tft.drawString(String(snap[i].points) + "p", rx + 138, ry, 2);
+      tft.drawString(String(snap[i].points) + "p", rx + colW - (big ? 24 : 10), ry, hubFnt);
     }
   }
   else
@@ -2641,9 +2669,9 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       delete[] snap;
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading Calendar..." : "Calendar Not Published Yet", 160, cardY + 50, 2);
+      tft.drawString(f1FetchInProgress ? "Loading Calendar..." : "Calendar Not Published Yet", DISP_W / 2, cardY + (cardH / 2) - (big ? 20 : 10), hubFnt);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString("Will auto-populate once schedule updates", 160, cardY + 72, 2);
+      tft.drawString("Will auto-populate once schedule updates", DISP_W / 2, cardY + (cardH / 2) + (big ? 20 : 12), 2);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
@@ -2656,17 +2684,17 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     for (int i = 0; i < 5 && (startIdx + i) < count; i++)
     {
       int idx = startIdx + i;
-      int16_t ry = cardY + 15 + (i * 22);
+      int16_t ry = rowTop + (i * rowStep);
       bool isSel = (idx == gSelectedF1Round);
 
       if (isSel)
-        tft.fillRoundRect(cardX + 6, ry - 9, cardW - 12, 19, 4, 0x0A4F);
+        tft.fillRoundRect(cardX + 8, ry - (hlH / 2), cardW - 16, hlH, 5, 0x0A4F);
 
       uint16_t rowBg = isSel ? 0x0A4F : F1_CARD;
 
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(isSel ? F1_SUCCESS : F1_TEXT_MUTED, rowBg);
-      tft.drawString("R" + String(snap[idx].round), cardX + 12, ry, 2);
+      tft.drawString("R" + String(snap[idx].round), cardX + (big ? 18 : 12), ry, hubFnt);
 
       String gpShort = String(snap[idx].raceName);
       if (gpShort.length() == 0)
@@ -2679,18 +2707,18 @@ static void renderF1HubPage(int activeTab, int pageOffset)
                              ? (gpShort + " - " + city)
                              : gpShort;
 
-      const int16_t maxLabelW = 190;
-      while (fullLabel.length() > 8 && tft.textWidth(fullLabel, 2) > maxLabelW)
+      const int16_t maxLabelW = cardW - (big ? 210 : 110);
+      while (fullLabel.length() > 8 && tft.textWidth(fullLabel, hubFnt) > maxLabelW)
       {
         fullLabel.remove(fullLabel.length() - 1);
       }
 
       tft.setTextColor(isSel ? TFT_WHITE : TFT_SILVER, rowBg);
-      tft.drawString(fullLabel, cardX + 44, ry, 2);
+      tft.drawString(fullLabel, cardX + (big ? 86 : 44), ry, hubFnt);
 
       tft.setTextDatum(MR_DATUM);
       tft.setTextColor(TFT_GOLD, rowBg);
-      tft.drawString(snap[idx].dateShort, cardX + cardW - 12, ry, 2);
+      tft.drawString(snap[idx].dateShort, cardX + cardW - (big ? 18 : 12), ry, hubFnt);
     }
 
     delete[] snap;

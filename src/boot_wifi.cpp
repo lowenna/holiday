@@ -216,11 +216,18 @@ void drawBootWelcomeScreen(const String &savedSsid)
 // Draws the SoftAP Wi-Fi setup QR code and instructions screen
 void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
 {
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t qrX = big ? 36 : 10;
+  const int16_t qrY = hdrH + (big ? 24 : 10);
+  const int16_t qrSz = big ? 240 : 104;
   drawModernHeader("WiFi Setup");
-  drawQrCodeCard(10, 38, 104, "WIFI:T:nopass;S:" + apName + ";;");
+  drawQrCodeCard(qrX, qrY, qrSz, "WIFI:T:nopass;S:" + apName + ";;");
 
-  const int16_t rx = 124, maxW = 320 - rx - 8;
-  tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextSize(1); tft.setTextDatum(TL_DATUM);
+  const int16_t rx = qrX + qrSz + (big ? 28 : 10), maxW = DISP_W - rx - (big ? 24 : 8);
+  const int16_t lineH = big ? 34 : 18;
+  tft.setFreeFont(nullptr); tft.setTextFont(fnt); tft.setTextSize(1); tft.setTextDatum(TL_DATUM);
 
   auto drawPara = [&](const String &text, const String &tok, int16_t startY) -> int16_t {
     int16_t curY = startY;
@@ -231,34 +238,37 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
       if (hl >= 0)
       {
         String pre = ln.substring(0, hl), post = ln.substring(hl + tok.length());
-        tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(pre, rx, yPos, 2);
-        int16_t pw = tft.textWidth(pre, 2);
-        tft.setTextColor(UI_ACCENT, UI_BG); tft.drawString(tok, rx + pw, yPos, 2);
-        if (post.length() > 0) { tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(post, rx + pw + tft.textWidth(tok, 2), yPos, 2); }
+        tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(pre, rx, yPos, fnt);
+        int16_t pw = tft.textWidth(pre, fnt);
+        tft.setTextColor(UI_ACCENT, UI_BG); tft.drawString(tok, rx + pw, yPos, fnt);
+        if (post.length() > 0) { tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(post, rx + pw + tft.textWidth(tok, fnt), yPos, fnt); }
       }
-      else { tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(ln, rx, yPos, 2); }
+      else { tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(ln, rx, yPos, fnt); }
     };
     while (start < (int)text.length())
     {
       int sp = text.indexOf(' ', start);
       String word = (sp < 0) ? text.substring(start) : text.substring(start, sp);
       String test = (line.length() == 0) ? word : (line + " " + word);
-      if (tft.textWidth(test, 2) <= maxW) line = test;
-      else { renderLine(line, curY); curY += 18; line = word; }
+      if (tft.textWidth(test, fnt) <= maxW) line = test;
+      else { renderLine(line, curY); curY += lineH; line = word; }
       if (sp < 0) break;
       start = sp + 1;
     }
-    if (line.length() > 0) { renderLine(line, curY); curY += 18; }
+    if (line.length() > 0) { renderLine(line, curY); curY += lineH; }
     return curY;
   };
 
-  int16_t nextY = drawPara("Scan QR, or connect to " + apName + " on your phone/PCs WiFi.", apName, 38) + 8;
+  int16_t nextY = drawPara("Scan QR, or connect to " + apName + " on your phone/PCs WiFi.", apName, qrY) + (big ? 16 : 8);
   drawPara("Wait up to 20s, or browse to http://192.168.4.1.", "192.168.4.1", nextY);
 
   if (!isFirstBoot)
   {
-    tft.drawFastHLine(10, 189, 300, UI_BORDER);
-    int16_t cx = 24, by = 223;
+    const int16_t footY = DISP_H - (big ? 74 : 51);
+    const int16_t backW = big ? 160 : 86, backH = big ? 52 : 34;
+    const int16_t backX = DISP_W - backW - (big ? 20 : 10), backY = footY + (big ? 12 : 8);
+    tft.drawFastHLine(big ? 20 : 10, footY, DISP_W - (big ? 40 : 20), UI_BORDER);
+    int16_t cx = big ? 36 : 24, by = backY + backH - (big ? 14 : 8);
     tft.fillCircle(cx, by, 2, UI_TEXT_MUTED);
     for (int r = 7; r <= 17; r += 5)
       for (int deg = -48; deg <= 48; deg += 3)
@@ -267,7 +277,7 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
         int16_t px = cx + (int16_t)roundf(sinf(rad) * r), py = by - (int16_t)roundf(cosf(rad) * r);
         tft.drawPixel(px, py, UI_TEXT_MUTED); tft.drawPixel(px, py - 1, UI_TEXT_MUTED);
       }
-    drawModernButton(224, 197, 86, 34, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
+    drawModernButton(backX, backY, backW, backH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
   }
   tft.setTextDatum(TL_DATUM);
 }
@@ -294,11 +304,15 @@ bool runNonBlockingPortal(WiFiManager &wm, unsigned long timeoutMs, bool *outCan
       return false;
     }
 
+    const bool big = (DISP_W >= 600);
+    const int16_t footY = DISP_H - (big ? 74 : 51);
+    const int16_t backW = big ? 160 : 86, backH = big ? 52 : 34;
+    const int16_t backX = DISP_W - backW - (big ? 20 : 10), backY = footY + (big ? 12 : 8);
     bool touching = getTouchPixel(tx, ty);
-    if (touching && !wasTouching && tx >= 224 && tx <= 310 && ty >= 197 && ty <= 231)
+    if (touching && !wasTouching && tx >= backX && tx <= (backX + backW) && ty >= backY && ty <= (backY + backH))
     {
       playBeep(440, 60);
-      drawModernButton(224, 197, 86, 34, "Wait...", UI_CARD_ALT, UI_BORDER, UI_TEXT_MUTED);
+      drawModernButton(backX, backY, backW, backH, "Wait...", UI_CARD_ALT, UI_BORDER, UI_TEXT_MUTED);
       wm.stopConfigPortal();
       if (outCancelled) *outCancelled = true;
       return false;

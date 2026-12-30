@@ -339,11 +339,18 @@ void drawBootWelcomeScreen(const String &savedSsid)
 // Draws the SoftAP Wi-Fi setup QR code and instructions screen
 void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
 {
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t hdrH = big ? 48 : 28;
+  const int16_t qrX = big ? 36 : 10;
+  const int16_t qrY = hdrH + (big ? 24 : 10);
+  const int16_t qrSz = big ? 240 : 104;
   drawModernHeader("WiFi Setup");
-  drawQrCodeCard(10, 38, 104, "WIFI:T:nopass;S:" + apName + ";;");
+  drawQrCodeCard(qrX, qrY, qrSz, "WIFI:T:nopass;S:" + apName + ";;");
 
-  const int16_t rx = 124, maxW = 320 - rx - 8;
-  tft.setFreeFont(nullptr); tft.setTextFont(2); tft.setTextSize(1); tft.setTextDatum(TL_DATUM);
+  const int16_t rx = qrX + qrSz + (big ? 28 : 10), maxW = DISP_W - rx - (big ? 24 : 8);
+  const int16_t lineH = big ? 34 : 18;
+  tft.setFreeFont(nullptr); tft.setTextFont(fnt); tft.setTextSize(1); tft.setTextDatum(TL_DATUM);
 
   auto drawPara = [&](const String &text, const String &tok, int16_t startY) -> int16_t {
     int16_t curY = startY;
@@ -354,34 +361,37 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
       if (hl >= 0)
       {
         String pre = ln.substring(0, hl), post = ln.substring(hl + tok.length());
-        tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(pre, rx, yPos, 2);
-        int16_t pw = tft.textWidth(pre, 2);
-        tft.setTextColor(UI_ACCENT, UI_BG); tft.drawString(tok, rx + pw, yPos, 2);
-        if (post.length() > 0) { tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(post, rx + pw + tft.textWidth(tok, 2), yPos, 2); }
+        tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(pre, rx, yPos, fnt);
+        int16_t pw = tft.textWidth(pre, fnt);
+        tft.setTextColor(UI_ACCENT, UI_BG); tft.drawString(tok, rx + pw, yPos, fnt);
+        if (post.length() > 0) { tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(post, rx + pw + tft.textWidth(tok, fnt), yPos, fnt); }
       }
-      else { tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(ln, rx, yPos, 2); }
+      else { tft.setTextColor(TFT_WHITE, UI_BG); tft.drawString(ln, rx, yPos, fnt); }
     };
     while (start < (int)text.length())
     {
       int sp = text.indexOf(' ', start);
       String word = (sp < 0) ? text.substring(start) : text.substring(start, sp);
       String test = (line.length() == 0) ? word : (line + " " + word);
-      if (tft.textWidth(test, 2) <= maxW) line = test;
-      else { renderLine(line, curY); curY += 18; line = word; }
+      if (tft.textWidth(test, fnt) <= maxW) line = test;
+      else { renderLine(line, curY); curY += lineH; line = word; }
       if (sp < 0) break;
       start = sp + 1;
     }
-    if (line.length() > 0) { renderLine(line, curY); curY += 18; }
+    if (line.length() > 0) { renderLine(line, curY); curY += lineH; }
     return curY;
   };
 
-  int16_t nextY = drawPara("Scan QR, or connect to " + apName + " on your phone/PCs WiFi.", apName, 38) + 8;
+  int16_t nextY = drawPara("Scan QR, or connect to " + apName + " on your phone/PCs WiFi.", apName, qrY) + (big ? 16 : 8);
   drawPara("Wait up to 20s, or browse to http://192.168.4.1.", "192.168.4.1", nextY);
 
   if (!isFirstBoot)
   {
-    tft.drawFastHLine(10, 189, 300, UI_BORDER);
-    int16_t cx = 24, by = 223;
+    const int16_t footY = DISP_H - (big ? 74 : 51);
+    const int16_t backW = big ? 160 : 86, backH = big ? 52 : 34;
+    const int16_t backX = DISP_W - backW - (big ? 20 : 10), backY = footY + (big ? 12 : 8);
+    tft.drawFastHLine(big ? 20 : 10, footY, DISP_W - (big ? 40 : 20), UI_BORDER);
+    int16_t cx = big ? 36 : 24, by = backY + backH - (big ? 14 : 8);
     tft.fillCircle(cx, by, 2, UI_TEXT_MUTED);
     for (int r = 7; r <= 17; r += 5)
       for (int deg = -48; deg <= 48; deg += 3)
@@ -390,7 +400,7 @@ void drawSetupPortalScreen(const String &apName, bool isFirstBoot)
         int16_t px = cx + (int16_t)roundf(sinf(rad) * r), py = by - (int16_t)roundf(cosf(rad) * r);
         tft.drawPixel(px, py, UI_TEXT_MUTED); tft.drawPixel(px, py - 1, UI_TEXT_MUTED);
       }
-    drawModernButton(224, 197, 86, 34, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
+    drawModernButton(backX, backY, backW, backH, "Back", UI_ACCENT_DK, UI_ACCENT, TFT_WHITE);
   }
   tft.setTextDatum(TL_DATUM);
 }
@@ -417,11 +427,15 @@ bool runNonBlockingPortal(WiFiManager &wm, unsigned long timeoutMs, bool *outCan
       return false;
     }
 
+    const bool big = (DISP_W >= 600);
+    const int16_t footY = DISP_H - (big ? 74 : 51);
+    const int16_t backW = big ? 160 : 86, backH = big ? 52 : 34;
+    const int16_t backX = DISP_W - backW - (big ? 20 : 10), backY = footY + (big ? 12 : 8);
     bool touching = getTouchPixel(tx, ty);
-    if (touching && !wasTouching && tx >= 224 && tx <= 310 && ty >= 197 && ty <= 231)
+    if (touching && !wasTouching && tx >= backX && tx <= (backX + backW) && ty >= backY && ty <= (backY + backH))
     {
       playBeep(440, 60);
-      drawModernButton(224, 197, 86, 34, "Wait...", UI_CARD_ALT, UI_BORDER, UI_TEXT_MUTED);
+      drawModernButton(backX, backY, backW, backH, "Wait...", UI_CARD_ALT, UI_BORDER, UI_TEXT_MUTED);
       wm.stopConfigPortal();
       if (outCancelled) *outCancelled = true;
       return false;
@@ -1687,6 +1701,11 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
       }
       else
       {
+        const uint8_t stripFnt = big ? 4 : 2;
+        const int16_t row1Y = big ? 28 : 15;
+        const int16_t row2Y = big ? 66 : 33;
+        const int16_t row3Y = big ? 104 : 50;
+
         for (int i = 0; i < resCount; i++)
         {
           int16_t cx = marginX + i * (cardW + gap);
@@ -1696,22 +1715,28 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
 
           drawCardGlassHalf(cx, cardW, isWinner, false);
           if (half == 0)
-            countdownFgSprite.fillRoundRect(cx + 8, 3, cardW - 16, 3, 1, teamCol);
+            countdownFgSprite.fillRoundRect(cx + (big ? 14 : 8), big ? 5 : 3, cardW - (big ? 28 : 16), big ? 5 : 3, 2, teamCol);
 
           countdownFgSprite.setTextColor(isWinner ? TFT_GOLD : F1_TEXT_MUTED);
-          countdownFgSprite.drawString("P" + String(top5[i].pos), midX, 15 - yOff, 2);
+          countdownFgSprite.drawString("P" + String(top5[i].pos), midX, row1Y - yOff, stripFnt);
 
           const char *drvLbl = (strlen(top5[i].code) > 0) ? top5[i].code : top5[i].name;
           countdownFgSprite.setTextColor(TFT_WHITE);
-          countdownFgSprite.drawString(drvLbl, midX, 33 - yOff, 2);
+          countdownFgSprite.drawString(drvLbl, midX, row2Y - yOff, stripFnt);
 
           countdownFgSprite.setTextColor(isWinner ? F1_SUCCESS : TFT_SILVER);
-          countdownFgSprite.drawString("+" + String(top5[i].points) + "p", midX, 50 - yOff, 2);
+          countdownFgSprite.drawString("+" + String(top5[i].points) + "p", midX, row3Y - yOff, stripFnt);
         }
       }
     }
     else
     {
+      const uint8_t stripFnt = big ? 4 : 2;
+      const int16_t hdrY  = big ? 26 : 13;
+      const int16_t midY1 = big ? 66 : 32;
+      const int16_t midY2 = big ? 104 : 49;
+      const int16_t doneY = big ? 82 : 40;
+
       for (int i = 0; i < 5; i++)
       {
         if (!slots[i].valid)
@@ -1727,7 +1752,7 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
 
         if (isNext && i > 0 && slots[i - 1].valid)
         {
-          int16_t ax = cx - 3;
+          int16_t ax = cx - (big ? 5 : 3);
           int16_t ay = (stripH / 2) - yOff;
           if (ay >= 1 && ay < halfH - 1)
           {
@@ -1742,26 +1767,27 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
         {
           if (half == 0)
           {
-            int16_t fx = cx + 6;
-            int16_t fy = 9;
+            int16_t sq = big ? 3 : 2;
+            int16_t fx = cx + (big ? 16 : 6);
+            int16_t fy = big ? 20 : 9;
             for (int r = 0; r < 3; r++)
               for (int c = 0; c < 4; c++)
                 if ((r + c) % 2 == 0)
-                  countdownFgSprite.fillRect(fx + c * 2, fy + r * 2, 2, 2, isDone ? TFT_SILVER : TFT_WHITE);
+                  countdownFgSprite.fillRect(fx + c * sq, fy + r * sq, sq, sq, isDone ? TFT_SILVER : TFT_WHITE);
           }
           countdownFgSprite.setTextColor(titleCol);
-          countdownFgSprite.drawString("RACE", midX + 5, 13 - yOff, 2);
+          countdownFgSprite.drawString("RACE", midX + (big ? 10 : 5), hdrY - yOff, stripFnt);
         }
         else
         {
           countdownFgSprite.setTextColor(titleCol);
-          countdownFgSprite.drawString(slots[i].shortName, midX, 13 - yOff, 2);
+          countdownFgSprite.drawString(slots[i].shortName, midX, hdrY - yOff, stripFnt);
         }
 
         if (isDone)
         {
           countdownFgSprite.setTextColor(F1_TEXT_MUTED);
-          countdownFgSprite.drawString("Done", midX, 40 - yOff, 2);
+          countdownFgSprite.drawString("Done", midX, doneY - yOff, stripFnt);
         }
         else
         {
@@ -1774,9 +1800,9 @@ void drawF1WeekendStrip(int16_t stripY, int16_t stripH, time_t nowUtc)
           snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", locTm.tm_hour, locTm.tm_min);
 
           countdownFgSprite.setTextColor(isNext ? TFT_GOLD : TFT_SILVER);
-          countdownFgSprite.drawString(dayDateBuf, midX, 32 - yOff, 2);
+          countdownFgSprite.drawString(dayDateBuf, midX, midY1 - yOff, stripFnt);
           countdownFgSprite.setTextColor(isNext ? F1_SUCCESS : F1_TEXT_MUTED);
-          countdownFgSprite.drawString(timeBuf, midX, 49 - yOff, 2);
+          countdownFgSprite.drawString(timeBuf, midX, midY2 - yOff, stripFnt);
         }
       }
     }
@@ -2444,15 +2470,17 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     }
     topTimeSprite.drawFastHLine(0, topH - 1, DISP_W, tft.alphaBlend(75, TFT_SILVER, topTimeSprite.readPixel(DISP_W / 2, topH - 1)));
 
+    const int16_t barMidY = topH / 2;
     int rssi = WiFi.RSSI();
     int bars = (WiFi.status() != WL_CONNECTED) ? 0 : ((rssi > -60) ? 4 : ((rssi > -70) ? 3 : ((rssi > -80) ? 2 : 1)));
     for (int b = 0; b < 4; b++)
     {
-      int16_t bh = 3 + (b * 2);
-      int16_t bx = 5 + (b * 4);
-      int16_t by = 18 - bh;
+      int16_t bh = big ? (5 + b * 4) : (3 + b * 2);
+      int16_t bw = big ? 5 : 3;
+      int16_t bx = (big ? 10 : 5) + (b * (bw + (big ? 2 : 1)));
+      int16_t by = barMidY + (big ? 10 : 6) - bh;
       uint16_t barCol = (b < bars) ? F1_SUCCESS : tft.alphaBlend(80, TFT_SILVER, topTimeSprite.readPixel(bx, by));
-      topTimeSprite.fillRect(bx, by, 3, bh, barCol);
+      topTimeSprite.fillRect(bx, by, bw, bh, barCol);
     }
 
     struct tm activeTm = {};
@@ -2470,14 +2498,16 @@ void drawF1MainCountdown(int days, int hours, int mins, int secs, bool showColon
     char timeOnlyStr[12];
     snprintf(timeOnlyStr, sizeof(timeOnlyStr), "%02d:%02d", activeTm.tm_hour, activeTm.tm_min);
 
+    const uint8_t topFnt = big ? 4 : 2;
+    const int16_t timeX = big ? 46 : 27;
     topTimeSprite.setFreeFont(nullptr);
-    topTimeSprite.setTextFont(2);
+    topTimeSprite.setTextFont(topFnt);
     topTimeSprite.setTextSize(1);
     topTimeSprite.setTextDatum(ML_DATUM);
     topTimeSprite.setTextColor(TFT_BLACK);
-    topTimeSprite.drawString(timeOnlyStr, 28, 13, 2);
+    topTimeSprite.drawString(timeOnlyStr, timeX + 1, barMidY + 1, topFnt);
     topTimeSprite.setTextColor(TFT_WHITE);
-    topTimeSprite.drawString(timeOnlyStr, 27, 12, 2);
+    topTimeSprite.drawString(timeOnlyStr, timeX, barMidY, topFnt);
 
     const int16_t gx = DISP_W - (big ? 22 : 13), gy = topH / 2;
     topTimeSprite.drawCircle(gx, gy, 6, TFT_WHITE);
@@ -2997,6 +3027,11 @@ static void renderF1HubPage(int activeTab, int pageOffset)
   tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, F1_CARD);
   tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, F1_BORDER);
 
+  const uint8_t hubFnt = big ? 4 : 2;
+  const int16_t rowStep = big ? 46 : 22;
+  const int16_t rowTop = cardY + (big ? 32 : 15);
+  const int16_t hlH = big ? 38 : 19;
+
   if (activeTab == 0 && isPastRace)
   {
     F1RaceResultItem *resSnap = new F1RaceResultItem[MAX_F1_RESULTS]();
@@ -3017,7 +3052,7 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       requestF1RaceResults(ssn, rnd);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading Race Results..." : "No results available", 160, cardY + 60, 2);
+      tft.drawString(f1FetchInProgress ? "Loading Race Results..." : "No results available", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
@@ -3030,31 +3065,31 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     for (int i = 0; i < 5 && (startIdx + i) < resCount; i++)
     {
       int idx = startIdx + i;
-      int16_t ry = cardY + 15 + (i * 22);
+      int16_t ry = rowTop + (i * rowStep);
       bool isWinner = (idx == 0);
 
       if (isWinner)
-        tft.fillRoundRect(cardX + 6, ry - 9, cardW - 12, 19, 4, 0x0A4F);
+        tft.fillRoundRect(cardX + 8, ry - (hlH / 2), cardW - 16, hlH, 5, 0x0A4F);
 
       uint16_t rowBg = isWinner ? 0x0A4F : F1_CARD;
-      tft.fillRect(cardX + 10, ry - 6, 3, 13, teamIdToColor(resSnap[idx].teamId));
+      tft.fillRect(cardX + (big ? 16 : 10), ry - (big ? 12 : 6), big ? 5 : 3, big ? 24 : 13, teamIdToColor(resSnap[idx].teamId));
 
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(isWinner ? TFT_GOLD : F1_TEXT_MUTED, rowBg);
-      tft.drawString(String(resSnap[idx].posText) + ".", cardX + 17, ry, 2);
+      tft.drawString(String(resSnap[idx].posText) + ".", cardX + (big ? 28 : 17), ry, hubFnt);
 
       String drvName = String(resSnap[idx].name);
-      if (drvName.length() > 11)
+      if (!big && drvName.length() > 11)
         drvName = drvName.substring(0, 11);
       tft.setTextColor(TFT_WHITE, rowBg);
-      tft.drawString(drvName, cardX + 42, ry, 2);
+      tft.drawString(drvName, cardX + (big ? 84 : 42), ry, hubFnt);
 
       tft.setTextDatum(MR_DATUM);
       tft.setTextColor(isWinner ? F1_SUCCESS : TFT_SILVER, rowBg);
-      tft.drawString(resSnap[idx].gapOrStatus, cardX + cardW - 44, ry, 2);
+      tft.drawString(resSnap[idx].gapOrStatus, cardX + cardW - (big ? 96 : 44), ry, hubFnt);
 
       tft.setTextColor(resSnap[idx].points > 0 ? TFT_GOLD : F1_TEXT_MUTED, rowBg);
-      tft.drawString(String(resSnap[idx].points) + "p", cardX + cardW - 10, ry, 2);
+      tft.drawString(String(resSnap[idx].points) + "p", cardX + cardW - (big ? 18 : 10), ry, hubFnt);
     }
 
     delete[] resSnap;
@@ -3099,7 +3134,7 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     {
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading F1 schedule..." : "No schedule loaded", 160, cardY + 60, 2);
+      tft.drawString(f1FetchInProgress ? "Loading F1 schedule..." : "No schedule loaded", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
@@ -3118,41 +3153,43 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_GOLD, F1_CARD);
     String titleLine = toTitleCaseGp(gpName) + (locName.length() > 0 ? (" (" + locName + ")") : "");
-    while (titleLine.length() > 10 && tft.textWidth(titleLine, 2) > (cardW - 20))
+    while (titleLine.length() > 10 && tft.textWidth(titleLine, hubFnt) > (cardW - 28))
     {
       titleLine.remove(titleLine.length() - 1);
     }
-    tft.drawString(titleLine, cardX + 10, cardY + 12, 2);
+    tft.drawString(titleLine, cardX + (big ? 18 : 10), cardY + (big ? 22 : 12), hubFnt);
 
+    const int16_t sessStep = big ? 42 : 19;
     for (int i = 0; i < count && i < 5; i++)
     {
-      int16_t ry = cardY + 30 + (i * 19);
+      int16_t ry = cardY + (big ? 58 : 30) + (i * sessStep);
       bool isNext = (i == nextIdx);
       bool isDone = (snap[i].epochUtc <= nowUtc && !isNext);
 
       if (isNext)
-        tft.fillRoundRect(cardX + 6, ry - 8, cardW - 12, 17, 4, 0x0A4F);
+        tft.fillRoundRect(cardX + 8, ry - (big ? 16 : 8), cardW - 16, big ? 32 : 17, 5, 0x0A4F);
 
       uint16_t bg = isNext ? 0x0A4F : F1_CARD;
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(isNext ? TFT_WHITE : (isDone ? F1_TEXT_MUTED : TFT_SILVER), bg);
-      tft.drawString(snap[i].fullName, cardX + 12, ry, 2);
+      tft.drawString(snap[i].fullName, cardX + (big ? 20 : 12), ry, hubFnt);
 
       char dtBuf[20];
       formatEpochLocal(snap[i].epochUtc, dtBuf, sizeof(dtBuf), false, true);
-      tft.drawString(dtBuf, cardX + 112, ry, 2);
+      tft.drawString(dtBuf, cardX + (big ? 260 : 112), ry, hubFnt);
 
       tft.setTextDatum(MC_DATUM);
       if (isNext)
       {
-        tft.fillRoundRect(cardX + cardW - 58, ry - 7, 48, 15, 4, F1_SUCCESS);
+        int16_t bW = big ? 96 : 48, bH = big ? 26 : 15;
+        tft.fillRoundRect(cardX + cardW - bW - (big ? 18 : 10), ry - (bH / 2), bW, bH, 5, F1_SUCCESS);
         tft.setTextColor(TFT_BLACK, F1_SUCCESS);
-        tft.drawString("NEXT", cardX + cardW - 34, ry, 2);
+        tft.drawString("NEXT", cardX + cardW - (bW / 2) - (big ? 18 : 10), ry, 2);
       }
       else if (isDone)
       {
         tft.setTextColor(F1_TEXT_MUTED, bg);
-        tft.drawString("Done", cardX + cardW - 34, ry, 2);
+        tft.drawString("Done", cardX + cardW - (big ? 66 : 34), ry, hubFnt);
       }
     }
   }
@@ -3170,32 +3207,34 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     {
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading Drivers..." : "No standings available", 160, cardY + 60, 2);
+      tft.drawString(f1FetchInProgress ? "Loading Drivers..." : "No standings available", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
     }
 
-    tft.drawFastVLine(160, cardY + 8, cardH - 16, F1_BORDER);
+    const int16_t midX = DISP_W / 2;
+    const int16_t colW = (cardW - 16) / 2;
+    tft.drawFastVLine(midX, cardY + 10, cardH - 20, F1_BORDER);
     for (int i = 0; i < count && i < 10; i++)
     {
       int col = i / 5;
       int row = i % 5;
-      int16_t rx = cardX + 8 + (col * 148);
-      int16_t ry = cardY + 15 + (row * 22);
+      int16_t rx = cardX + (big ? 16 : 8) + (col * colW);
+      int16_t ry = rowTop + (row * rowStep);
 
-      tft.fillRect(rx, ry - 6, 3, 13, teamIdToColor(snap[i].teamId));
+      tft.fillRect(rx, ry - (big ? 12 : 6), big ? 5 : 3, big ? 24 : 13, teamIdToColor(snap[i].teamId));
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(String(snap[i].pos) + ".", rx + 7, ry, 2);
+      tft.drawString(String(snap[i].pos) + ".", rx + (big ? 14 : 7), ry, hubFnt);
 
-      const char *lbl = (strlen(snap[i].code) > 0) ? snap[i].code : snap[i].name;
+      const char *lbl = (big && strlen(snap[i].name) > 0) ? snap[i].name : ((strlen(snap[i].code) > 0) ? snap[i].code : snap[i].name);
       tft.setTextColor(TFT_WHITE, F1_CARD);
-      tft.drawString(lbl, rx + 28, ry, 2);
+      tft.drawString(lbl, rx + (big ? 58 : 28), ry, hubFnt);
 
       tft.setTextDatum(MR_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
-      tft.drawString(String(snap[i].points) + "p", rx + 138, ry, 2);
+      tft.drawString(String(snap[i].points) + "p", rx + colW - (big ? 24 : 10), ry, hubFnt);
     }
   }
   else if (activeTab == 2)
@@ -3212,36 +3251,39 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     {
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading Teams..." : "No team standings", 160, cardY + 60, 2);
+      tft.drawString(f1FetchInProgress ? "Loading Teams..." : "No team standings", DISP_W / 2, cardY + (cardH / 2), hubFnt);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
     }
 
-    tft.drawFastVLine(160, cardY + 8, cardH - 16, F1_BORDER);
+    const int16_t midX = DISP_W / 2;
+    const int16_t colW = (cardW - 16) / 2;
+    tft.drawFastVLine(midX, cardY + 10, cardH - 20, F1_BORDER);
     for (int i = 0; i < count && i < 10; i++)
     {
       int col = i / 5;
       int row = i % 5;
-      int16_t rx = cardX + 8 + (col * 148);
-      int16_t ry = cardY + 15 + (row * 22);
+      int16_t rx = cardX + (big ? 16 : 8) + (col * colW);
+      int16_t ry = rowTop + (row * rowStep);
 
-      tft.fillRect(rx, ry - 6, 3, 13, teamIdToColor(snap[i].teamId));
+      tft.fillRect(rx, ry - (big ? 12 : 6), big ? 5 : 3, big ? 24 : 13, teamIdToColor(snap[i].teamId));
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString(String(snap[i].pos) + ".", rx + 7, ry, 2);
+      tft.drawString(String(snap[i].pos) + ".", rx + (big ? 14 : 7), ry, hubFnt);
 
       String tName = String(snap[i].name);
       tName.replace(" F1 Team", "");
       tName.replace("Aston Martin", "Aston");
-      if (tName.length() > 10)
-        tName = tName.substring(0, 10);
+      int maxChars = big ? 15 : 10;
+      if ((int)tName.length() > maxChars)
+        tName = tName.substring(0, maxChars);
       tft.setTextColor(TFT_WHITE, F1_CARD);
-      tft.drawString(tName, rx + 27, ry, 2);
+      tft.drawString(tName, rx + (big ? 58 : 27), ry, hubFnt);
 
       tft.setTextDatum(MR_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
-      tft.drawString(String(snap[i].points) + "p", rx + 138, ry, 2);
+      tft.drawString(String(snap[i].points) + "p", rx + colW - (big ? 24 : 10), ry, hubFnt);
     }
   }
   else
@@ -3262,9 +3304,9 @@ static void renderF1HubPage(int activeTab, int pageOffset)
       delete[] snap;
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(TFT_GOLD, F1_CARD);
-      tft.drawString(f1FetchInProgress ? "Loading Calendar..." : "Calendar Not Published Yet", 160, cardY + 50, 2);
+      tft.drawString(f1FetchInProgress ? "Loading Calendar..." : "Calendar Not Published Yet", DISP_W / 2, cardY + (cardH / 2) - (big ? 20 : 10), hubFnt);
       tft.setTextColor(F1_TEXT_MUTED, F1_CARD);
-      tft.drawString("Will auto-populate once schedule updates", 160, cardY + 72, 2);
+      tft.drawString("Will auto-populate once schedule updates", DISP_W / 2, cardY + (cardH / 2) + (big ? 20 : 12), 2);
       tft.setTextDatum(TL_DATUM);
       drawHubBottomBar(activeTab, pageOffset, 0);
       return;
@@ -3277,17 +3319,17 @@ static void renderF1HubPage(int activeTab, int pageOffset)
     for (int i = 0; i < 5 && (startIdx + i) < count; i++)
     {
       int idx = startIdx + i;
-      int16_t ry = cardY + 15 + (i * 22);
+      int16_t ry = rowTop + (i * rowStep);
       bool isSel = (idx == gSelectedF1Round);
 
       if (isSel)
-        tft.fillRoundRect(cardX + 6, ry - 9, cardW - 12, 19, 4, 0x0A4F);
+        tft.fillRoundRect(cardX + 8, ry - (hlH / 2), cardW - 16, hlH, 5, 0x0A4F);
 
       uint16_t rowBg = isSel ? 0x0A4F : F1_CARD;
 
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(isSel ? F1_SUCCESS : F1_TEXT_MUTED, rowBg);
-      tft.drawString("R" + String(snap[idx].round), cardX + 12, ry, 2);
+      tft.drawString("R" + String(snap[idx].round), cardX + (big ? 18 : 12), ry, hubFnt);
 
       String gpShort = String(snap[idx].raceName);
       if (gpShort.length() == 0)
@@ -3300,18 +3342,18 @@ static void renderF1HubPage(int activeTab, int pageOffset)
                              ? (gpShort + " - " + city)
                              : gpShort;
 
-      const int16_t maxLabelW = 190;
-      while (fullLabel.length() > 8 && tft.textWidth(fullLabel, 2) > maxLabelW)
+      const int16_t maxLabelW = cardW - (big ? 210 : 110);
+      while (fullLabel.length() > 8 && tft.textWidth(fullLabel, hubFnt) > maxLabelW)
       {
         fullLabel.remove(fullLabel.length() - 1);
       }
 
       tft.setTextColor(isSel ? TFT_WHITE : TFT_SILVER, rowBg);
-      tft.drawString(fullLabel, cardX + 44, ry, 2);
+      tft.drawString(fullLabel, cardX + (big ? 86 : 44), ry, hubFnt);
 
       tft.setTextDatum(MR_DATUM);
       tft.setTextColor(TFT_GOLD, rowBg);
-      tft.drawString(snap[idx].dateShort, cardX + cardW - 12, ry, 2);
+      tft.drawString(snap[idx].dateShort, cardX + cardW - (big ? 18 : 12), ry, hubFnt);
     }
 
     delete[] snap;
@@ -4215,6 +4257,11 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
       } else if (ty >= my + 88 && ty <= my + 126 && tx >= mx + 30 && tx <= mx + mw - 30) {
         int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);
         gMasterVolumePct = (pct < 8) ? 0 : (uint8_t)constrain(pct, 0, 100);
+        gSoundEnabled = (gMasterVolumePct > 0);
+        LcarsAudio::setEnabled(gSoundEnabled);
+        prefs.begin("display", false);
+        prefs.putBool("sound_enabled", gSoundEnabled);
+        prefs.end();
       } else if (ty >= my + 136 && ty <= my + 220) {
         int bw = (mw - 76) / 2, col = ((int)tx - (mx + 30)) / (bw + 16);
         gWsTopMenuOpen = false;
@@ -4230,10 +4277,19 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
   int dw = 576, dx = (DISP_W - dw) / 2, dy = DISP_H - 78;
   if (gWsDockVisible && ty >= dy && tx >= dx && tx <= dx + dw) {
     int idx = ((int)tx - (dx + 12)) / 92;
-    if (idx == 0) { gF1ModeEnabled = false; Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", false); p.end(); } }
+    if (idx == 0) { gF1ModeEnabled = false; prefs.begin("display", false); prefs.putBool("formula1_mode", false); prefs.end(); }
     else if (idx == 1) openIssTrackerScreen();
     else if (idx == 2) openPlanetsTrackerScreen();
-    else if (idx == 4) { gF1ModeEnabled = true; Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", true); p.end(); } }
+    else if (idx == 3) {
+      if (!gWeatherEnabled) { gWeatherEnabled = true; gRainAsPercent = false; }
+      else if (!gRainAsPercent) gRainAsPercent = true;
+      else gWeatherEnabled = false;
+      prefs.begin("display", false);
+      prefs.putBool("weather_enabled", gWeatherEnabled);
+      prefs.putBool("rain_as_percent", gRainAsPercent);
+      prefs.end();
+    }
+    else if (idx == 4) { extern int gSelectedF1Round; gSelectedF1Round = -1; gF1ModeEnabled = true; prefs.begin("display", false); prefs.putBool("formula1_mode", true); prefs.end(); }
     else if (idx == 5) openWebPortalScreen();
     return true;
   }
@@ -6004,21 +6060,39 @@ void readPreferences()
   String where = prefs.getString("destination", "");
   gIslandPlusOne = prefs.getBool("island_plus_one", false);
 
-  if (prefs.isKey("year")) { int v = prefs.getInt("year", 0); if (v == 0) { String s = prefs.getString("year", ""); if (s.length() > 0) v = s.toInt(); } if (v > 2000) gTargetYear = v; }
-  if (prefs.isKey("month")) { int v = prefs.getInt("month", 0); if (v == 0) { String s = prefs.getString("month", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 1 && v <= 12) gTargetMonth = v; }
-  if (prefs.isKey("day")) { int v = prefs.getInt("day", 0); if (v == 0) { String s = prefs.getString("day", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 1 && v <= 31) gTargetDay = v; }
-  if (prefs.isKey("hour")) { int v = prefs.getInt("hour", -1); if (v < 0) { String s = prefs.getString("hour", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 0 && v <= 23) gTargetHour = v; }
-  if (prefs.isKey("minute")) { int v = prefs.getInt("minute", -1); if (v < 0) { String s = prefs.getString("minute", ""); if (s.length() > 0) v = s.toInt(); } if (v >= 0 && v <= 59) gTargetMinute = v; }
+  auto readDatePart = [&](const char *k, int defVal, int minVal, int maxVal) -> int {
+    int v = -9999;
+    if (prefs.getType(k) == PT_STR) {
+      String s = prefs.getString(k, "");
+      if (s.length() > 0) v = s.toInt();
+    } else if (prefs.isKey(k)) {
+      v = prefs.getInt(k, -9999);
+    }
+    return (v >= minVal && v <= maxVal) ? v : defVal;
+  };
+  gTargetYear   = readDatePart("year",   gTargetYear,   2024, 2100);
+  gTargetMonth  = readDatePart("month",  gTargetMonth,  1,    12);
+  gTargetDay    = readDatePart("day",    gTargetDay,    1,    31);
+  gTargetHour   = readDatePart("hour",   gTargetHour,   0,    23);
+  gTargetMinute = readDatePart("minute", gTargetMinute, 0,    59);
+  if (prefs.isKey("f1_mode")) prefs.remove("f1_mode");
+  auto readIntOrStr = [&](const char *k, int defVal) -> int {
+    if (!prefs.isKey(k)) return defVal;
+    if (prefs.getType(k) == PT_STR) {
+      String s = prefs.getString(k, "");
+      return (s.length() > 0) ? s.toInt() : defVal;
+    }
+    return prefs.getInt(k, defVal);
+  };
   gHasReturnDate = prefs.getBool("has_ret", false);
-  gRetYear = prefs.getInt("ret_year", 2026);
-  gRetMonth = prefs.getInt("ret_month", 12);
-  gRetDay = prefs.getInt("ret_day", 21);
-  gRetHour = prefs.getInt("ret_hour", 23);
-  gRetMinute = prefs.getInt("ret_minute", 0);  hour.trim(); mins.trim(); day.trim(); month.trim(); year.trim(); where.trim();
-
-  if (hour.length() == 0 || day.length() == 0 || month.length() == 0 || year.length() == 0)
+  gRetYear = readIntOrStr("ret_year", 2026);
+  gRetMonth = readIntOrStr("ret_month", 12);
+  gRetDay = readIntOrStr("ret_day", 21);
+  gRetHour = readIntOrStr("ret_hour", 23);
+  gRetMinute = readIntOrStr("ret_minute", 0);  where.trim();
+  bool hasAnyDate = prefs.isKey("year") || prefs.isKey("day") || prefs.isKey("month");
+  if (!hasAnyDate)
   {
-    hour = "10"; mins = "00"; day = "05"; month = "12"; year = "2026";
     if (where.length() == 0) where = "Horubadhoo";
     prefs.putString("destination", where);
     prefs.putInt("year", gTargetYear);
@@ -6028,6 +6102,7 @@ void readPreferences()
     prefs.putInt("minute", gTargetMinute);
     prefs.putBool("island_plus_one", gIslandPlusOne);
   }
+  hour = String(gTargetHour); mins = String(gTargetMinute); day = String(gTargetDay); month = String(gTargetMonth); year = String(gTargetYear);
   prefs.end();
 
   prefs.begin("location", false);
@@ -6092,6 +6167,16 @@ void readPreferences()
   snprintf(gYear, sizeof(gYear), "%04d", y);
   strlcpy(gWhere, where.length() > 0 ? where.c_str() : "Holiday", sizeof(gWhere));
   strlcpy(gHomeWhere, homeWhere.c_str(), sizeof(gHomeWhere));
+
+  if (prefs.begin("geocode", true))
+  {
+    if (prefs.isKey("home_utc_off"))
+    {
+      gHomeUtcOffsetSec = prefs.getLong("home_utc_off", 0L);
+      hasHomeUtcOffset = true;
+    }
+    prefs.end();
+  }
 }
 
 // Saves updated holiday date, time, and destination to NVS and updates runtime state
@@ -6105,7 +6190,12 @@ void writePreferences(String hour, String mins, String day, String month, String
   bool destChanged = !destClean.equalsIgnoreCase(String(gWhere));
   if (!prefs.begin("holiday", false)) return;
 
+  gTargetYear = y; gTargetMonth = mo; gTargetDay = d; gTargetHour = h; gTargetMinute = m;
   bool tzChanged = (prefs.getBool("island_plus_one", false) != gIslandPlusOne);
+  const char *legacyDateKeys[] = {"year", "month", "day", "hour", "minute"};
+  for (const char *dk : legacyDateKeys) {
+    if (prefs.getType(dk) == PT_STR) prefs.remove(dk);
+  }
   prefs.putString("destination", destClean);
   prefs.putInt("year", gTargetYear);
   prefs.putInt("month", gTargetMonth);
@@ -6113,6 +6203,12 @@ void writePreferences(String hour, String mins, String day, String month, String
   prefs.putInt("hour", gTargetHour);
   prefs.putInt("minute", gTargetMinute);
   prefs.putBool("island_plus_one", gIslandPlusOne);
+  prefs.putBool("has_ret", gHasReturnDate);
+  prefs.putInt("ret_year", gRetYear);
+  prefs.putInt("ret_month", gRetMonth);
+  prefs.putInt("ret_day", gRetDay);
+  prefs.putInt("ret_hour", gRetHour);
+  prefs.putInt("ret_minute", gRetMinute);
   prefs.end();
 
   snprintf(gHour, sizeof(gHour), "%02d", h);
@@ -6272,6 +6368,7 @@ HolidayState getHolidayState(time_t nowUtc) {
   time_t depUtc = getDepartureUtcEpoch();
   if (depUtc <= 0) return HOLIDAY_ENDED;
   if (nowUtc < depUtc) return HOLIDAY_COUNTDOWN;
+  if (!gHasReturnDate) return HOLIDAY_ACTIVE;
   time_t retUtc = getReturnUtcEpoch();
   if (retUtc > depUtc && nowUtc < retUtc) return HOLIDAY_ACTIVE;
   return HOLIDAY_ENDED;
@@ -6538,10 +6635,7 @@ static void performCloudOTA(const String &binUrl)
 #if !defined(BOARD_WAVESHARE_43C)
   esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
 #endif
-#if !defined(BOARD_WAVESHARE_43C)
-  esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
-#endif
-  Serial.printf("[OTA] Cloud OTA heap=%u, max8bit=%u, guard=%p\n",
+  Serial.printf("[OTA] Cloud OTA heap=%u, max8bit=%u\n",
                 ESP.getFreeHeap(),
                 heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
 
@@ -6591,26 +6685,29 @@ static void performCloudOTA(const String &binUrl)
     return;
   }
 
-  uint8_t *buf = (uint8_t *)malloc(512);
+  const size_t bufCap = 512;
+  uint8_t *buf = (uint8_t *)malloc(bufCap);
   if (!buf)
   {
     Update.abort();
     http.end();
+    otaInProgress = false;
+    otaServer.begin();
+    loadCustomBgFromFlash();
+    initSprites();
     showScreenError("UPDATE ERROR", "Out of stream buffer RAM.", true, 3000);
     return;
   }
 
   WiFiClient *stream = http.getStreamPtr();
-  std::array<uint8_t, 512> buff;
   size_t written = 0;
   int lastPct = -1;
-  unsigned long lastDataMs = millis();
 
   stream->setTimeout(15000);
   unsigned long lastRxMs = millis();
   while (totalLen <= 0 || written < (size_t)totalLen)
   {
-    int r = stream->read(buf, sizeof(buf));
+    int r = stream->read(buf, bufCap);
     if (r > 0)
     {
       lastRxMs = millis();
@@ -6660,6 +6757,7 @@ static void performCloudOTA(const String &binUrl)
     }
   }
 
+  free(buf);
   http.end();
 
   if (((totalLen > 0) ? (written == (size_t)totalLen) : (written > 100000)) && Update.end(true))
@@ -6673,10 +6771,10 @@ static void performCloudOTA(const String &binUrl)
     Update.abort();
     otaInProgress = false;
     otaServer.begin();
-    otaServer.begin();
     loadCustomBgFromFlash();
     initSprites();
-    Serial.printf("[OTA] Incomplete: written=%u / totalLen=%d, connected=%d\n", (unsigned)written, totalLen, (int)client.connected()); showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
+    Serial.printf("[OTA] Incomplete: written=%u / totalLen=%d, connected=%d\n", (unsigned)written, totalLen, (int)client.connected());
+    showScreenError("OTA FAILED", "Firmware download incomplete.", true, 3000);
   }
 }
 
@@ -6718,34 +6816,46 @@ void checkAndPromptFirmwareUpdate()
   if (remoteVer.length() == 0 || binUrl.length() == 0 || remoteVer <= String(FW_VERSION))
     return;
 
+  const bool big = (DISP_W >= 600);
+  const uint8_t fnt = big ? 4 : 2;
+  const int16_t cardX = big ? 40 : 10, cardY = big ? 76 : 38;
+  const int16_t cardW = DISP_W - (cardX * 2), cardH = big ? 280 : 142;
+  const int16_t cx = DISP_W / 2;
+  const int16_t footY = DISP_H - (big ? 74 : 51);
+  const int16_t btnH = big ? 52 : 34;
+  const int16_t btnY = footY + (big ? 12 : 8);
+  const int16_t gap = big ? 20 : 12;
+  const int16_t btnW = (cardW - gap) / 2;
+  const int16_t skipX = cardX, instX = cardX + btnW + gap;
+
   drawModernHeader("Firmware Update");
-  tft.fillRoundRect(10, 38, 300, 142, 8, UI_CARD);
-  tft.drawRoundRect(10, 38, 300, 142, 8, UI_ACCENT_DK);
+  tft.fillRoundRect(cardX, cardY, cardW, cardH, 8, UI_CARD);
+  tft.drawRoundRect(cardX, cardY, cardW, cardH, 8, UI_ACCENT_DK);
 
   tft.setFreeFont(nullptr);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(UI_ACCENT, UI_CARD);
-  tft.drawString("A newer version is available!", 160, 58, 2);
-  tft.drawFastHLine(24, 76, 272, UI_BORDER);
+  tft.drawString("A newer version is available!", cx, cardY + (big ? 34 : 20), fnt);
+  tft.drawFastHLine(cardX + 16, cardY + (big ? 68 : 38), cardW - 32, UI_BORDER);
 
+  int16_t lblX = cardX + (big ? 40 : 18), valX = cardX + (big ? 190 : 108);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Installed:", 28, 90, 2);
+  tft.drawString("Installed:", lblX, cardY + (big ? 92 : 52), fnt);
   tft.setTextColor(TFT_WHITE, UI_CARD);
-  tft.drawString("v" + String(FW_VERSION), 118, 90, 2);
+  tft.drawString("v" + String(FW_VERSION), valX, cardY + (big ? 92 : 52), fnt);
 
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Available:", 28, 118, 2);
+  tft.drawString("Available:", lblX, cardY + (big ? 144 : 80), fnt);
   tft.setTextColor(UI_SUCCESS, UI_CARD);
-  tft.drawString("v" + remoteVer, 118, 118, 2);
+  tft.drawString("v" + remoteVer, valX, cardY + (big ? 144 : 80), fnt);
 
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("Install now over Wi-Fi?", 160, 154, 2);
+  tft.drawString("Install now over Wi-Fi?", cx, cardY + (big ? 220 : 116), fnt);
   tft.setTextDatum(TL_DATUM);
 
-  tft.drawFastHLine(10, 189, 300, UI_BORDER);
-  const int16_t skipX = 10, instX = 166, btnY = 197, btnW = 144, btnH = 34;
+  tft.drawFastHLine(cardX, footY, cardW, UI_BORDER);
 
   drawModernButton(skipX, btnY, btnW, btnH, "Skip (15s)", UI_CARD, UI_BORDER, UI_TEXT_MUTED);
   drawModernButton(instX, btnY, btnW, btnH, "Install Now", UI_SUCCESS_DK, UI_SUCCESS, TFT_WHITE);
@@ -8479,34 +8589,38 @@ void drawWeatherDetailPopup()
     constexpr uint16_t WX_DANGER     = 0xF986; // Soft coral-red
     constexpr uint16_t WX_TEXT_MUTED = 0x9CD3; // Muted cool grey labels
 
-    const int16_t popW = 292;
-    const int16_t popH = 172;
+    const bool big = (DISP_W >= 600);
+    const uint8_t fnt = big ? 4 : 2;
+    const uint8_t smFnt = big ? 2 : 1;
+    const int16_t popW = big ? 680 : 292;
+    const int16_t popH = big ? 344 : 172;
     const int16_t popX = (WX_SCREEN_W - popW) / 2;
-    const int16_t popY = 34;
+    const int16_t popY = big ? 68 : 34;
+    const int16_t hdrH = big ? 48 : 26;
 
     // 1. Elevated Dark-Slate Card Container
-    tft.fillRoundRect(popX, popY, popW, popH, 8, WX_CARD);
-    tft.drawRoundRect(popX, popY, popW, popH, 8, WX_ACCENT_DK);
+    tft.fillRoundRect(popX, popY, popW, popH, big ? 14 : 8, WX_CARD);
+    tft.drawRoundRect(popX, popY, popW, popH, big ? 14 : 8, WX_ACCENT_DK);
 
-    // 2. Unified Card Header Bar (26px tall with left cyan accent pill)
-    tft.fillRoundRect(popX + 1, popY + 1, popW - 2, 26, 7, WX_CARD_ALT);
-    tft.fillRect(popX + 1, popY + 18, popW - 2, 9, WX_CARD_ALT); // Square bottom corners of header
-    tft.drawFastHLine(popX + 1, popY + 27, popW - 2, WX_BORDER);
-    tft.fillRoundRect(popX + 8, popY + 6, 4, 15, 2, WX_ACCENT);
+    // 2. Unified Card Header Bar
+    tft.fillRoundRect(popX + 1, popY + 1, popW - 2, hdrH, big ? 13 : 7, WX_CARD_ALT);
+    tft.fillRect(popX + 1, popY + hdrH - 8, popW - 2, 9, WX_CARD_ALT);
+    tft.drawFastHLine(popX + 1, popY + hdrH + 1, popW - 2, WX_BORDER);
+    tft.fillRoundRect(popX + (big ? 14 : 8), popY + (big ? 11 : 6), big ? 6 : 4, big ? 26 : 15, 2, WX_ACCENT);
 
     tft.setFreeFont(nullptr);
-    tft.setTextFont(2);
+    tft.setTextFont(fnt);
     tft.setTextSize(1);
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_WHITE, WX_CARD_ALT);
-    tft.drawString(String((getHolidayState(time(nullptr)) == HOLIDAY_ENDED && strlen(gHomeWhere) > 0) ? gHomeWhere : gWhere) + " Weather", popX + 18, popY + 14, 2);
+    tft.drawString(String((getHolidayState(time(nullptr)) == HOLIDAY_ENDED && strlen(gHomeWhere) > 0) ? gHomeWhere : gWhere) + " Weather", popX + (big ? 30 : 18), popY + (hdrH / 2), fnt);
 
     // Page indicator dots on right of header (Page 1 / Page 2)
-    int16_t dot1X = popX + popW - 26;
-    int16_t dot2X = popX + popW - 14;
-    int16_t dotY  = popY + 14;
-    tft.fillCircle(dot1X, dotY, 3, (weatherPopupPage == 0) ? WX_ACCENT : WX_BORDER);
-    tft.fillCircle(dot2X, dotY, 3, (weatherPopupPage == 1) ? WX_ACCENT : WX_BORDER);
+    int16_t dot1X = popX + popW - (big ? 44 : 26);
+    int16_t dot2X = popX + popW - (big ? 22 : 14);
+    int16_t dotY  = popY + (hdrH / 2);
+    tft.fillCircle(dot1X, dotY, big ? 5 : 3, (weatherPopupPage == 0) ? WX_ACCENT : WX_BORDER);
+    tft.fillCircle(dot2X, dotY, big ? 5 : 3, (weatherPopupPage == 1) ? WX_ACCENT : WX_BORDER);
 
     // 3. Centered Current Temp (with crisp degree circle) & Condition Summary
     String condOnly = weatherCondStr;
@@ -8515,54 +8629,54 @@ void drawWeatherDetailPopup()
         condOnly = condOnly.substring(2);
     }
 
-    int tempW = tft.textWidth(weatherTempStr, 2);
+    int tempW = tft.textWidth(weatherTempStr, fnt);
     String suffixStr = "C  " + condOnly;
-    int sufW = tft.textWidth(suffixStr, 2);
-    int totalW = tempW + 6 + sufW;
+    int sufW = tft.textWidth(suffixStr, fnt);
+    int degGap = big ? 10 : 6;
+    int totalW = tempW + degGap + sufW;
     int startX = popX + ((popW - totalW) / 2);
-    int sumY = popY + 41;
+    int sumY = popY + (big ? 78 : 41);
 
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TFT_GOLD, WX_CARD);
-    tft.drawString(weatherTempStr, startX, sumY, 2);
-    tft.drawCircle(startX + tempW + 2, sumY - 4, 2, TFT_GOLD);
-    tft.drawString(suffixStr, startX + tempW + 6, sumY, 2);
+    tft.drawString(weatherTempStr, startX, sumY, fnt);
+    tft.drawCircle(startX + tempW + (big ? 4 : 2), sumY - (big ? 8 : 4), big ? 3 : 2, TFT_GOLD);
+    tft.drawString(suffixStr, startX + tempW + degGap, sumY, fnt);
 
-    tft.drawFastHLine(popX + 12, popY + 54, popW - 24, WX_BORDER);
+    tft.drawFastHLine(popX + (big ? 24 : 12), popY + (big ? 104 : 54), popW - (big ? 48 : 24), WX_BORDER);
 
     // 4. Two-Column Metric Grid
     tft.setTextDatum(TL_DATUM);
-    const int16_t col1X = popX + 14;
-    const int16_t col2X = popX + 152;
-    int16_t rowY = popY + 62;
-    const int16_t rowStep = 26;
+    const int16_t col1X = popX + (big ? 32 : 14);
+    const int16_t col2X = popX + (popW / 2) + (big ? 24 : 6);
+    int16_t rowY = popY + (big ? 122 : 62);
+    const int16_t rowStep = big ? 52 : 26;
 
-    // Subtle vertical divider between the two columns
-    tft.drawFastVLine(popX + (popW / 2), popY + 60, 74, WX_BORDER);
+    tft.drawFastVLine(popX + (popW / 2), popY + (big ? 116 : 60), big ? 156 : 74, WX_BORDER);
 
     if (weatherPopupPage == 0)
     {
-        // PAGE 1: Feels Like, Humidity, Wind + Compass, Max UV, Sunrise & Sunset
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Feels:", col1X, rowY, 2);
+        tft.drawString("Feels:", col1X, rowY, fnt);
         tft.setTextColor(TFT_WHITE, WX_CARD);
         String feelsStr = String(weatherFeelsLikeC);
-        tft.drawString(feelsStr, col1X + 46, rowY, 2);
-        int fw = tft.textWidth(feelsStr, 2);
-        tft.drawCircle(col1X + 46 + fw + 2, rowY + 3, 2, TFT_WHITE);
-        tft.drawString("C", col1X + 46 + fw + 6, rowY, 2);
+        int16_t fOff = big ? 92 : 46;
+        tft.drawString(feelsStr, col1X + fOff, rowY, fnt);
+        int fw = tft.textWidth(feelsStr, fnt);
+        tft.drawCircle(col1X + fOff + fw + (big ? 4 : 2), rowY + (big ? 5 : 3), big ? 3 : 2, TFT_WHITE);
+        tft.drawString("C", col1X + fOff + fw + degGap, rowY, fnt);
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Humid:", col2X, rowY, 2);
+        tft.drawString("Humid:", col2X, rowY, fnt);
         tft.setTextColor(WX_ACCENT, WX_CARD);
-        tft.drawString(String(weatherHumidityPct) + "%", col2X + 48, rowY, 2);
+        tft.drawString(String(weatherHumidityPct) + "%", col2X + (big ? 96 : 48), rowY, fnt);
 
         rowY += rowStep;
         int windMph = (int)roundf(weatherWindKmh * 0.621371f);
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Wind:", col1X, rowY, 2);
+        tft.drawString("Wind:", col1X, rowY, fnt);
         tft.setTextColor(TFT_WHITE, WX_CARD);
-        tft.drawString(String(windMph) + "mph " + degToCompass(weatherWindDirDeg), col1X + 42, rowY, 2);
+        tft.drawString(String(windMph) + "mph " + degToCompass(weatherWindDirDeg), col1X + (big ? 84 : 42), rowY, fnt);
 
         uint16_t uvCol = WX_SUCCESS;
         if (weatherUvMax >= 8.0f) uvCol = WX_DANGER;
@@ -8570,79 +8684,77 @@ void drawWeatherDetailPopup()
         else if (weatherUvMax >= 3.0f) uvCol = TFT_YELLOW;
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Max UV:", col2X, rowY, 2);
+        tft.drawString("Max UV:", col2X, rowY, fnt);
         tft.setTextColor(uvCol, WX_CARD);
-        tft.drawString(String(weatherUvMax, 1), col2X + 54, rowY, 2);
+        tft.drawString(String(weatherUvMax, 1), col2X + (big ? 108 : 54), rowY, fnt);
 
         rowY += rowStep;
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Rise:", col1X, rowY, 2);
+        tft.drawString("Rise:", col1X, rowY, fnt);
         tft.setTextColor(TFT_GOLD, WX_CARD);
-        tft.drawString(weatherSunriseStr, col1X + 46, rowY, 2);
+        tft.drawString(weatherSunriseStr, col1X + (big ? 92 : 46), rowY, fnt);
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Set:", col2X, rowY, 2);
+        tft.drawString("Set:", col2X, rowY, fnt);
         tft.setTextColor(TFT_ORANGE, WX_CARD);
-        tft.drawString(weatherSunsetStr, col2X + 48, rowY, 2);
+        tft.drawString(weatherSunsetStr, col2X + (big ? 96 : 48), rowY, fnt);
 
-        // Footer hint bar
-        tft.drawFastHLine(popX + 12, popY + popH - 22, popW - 24, WX_BORDER);
+        tft.drawFastHLine(popX + (big ? 24 : 12), popY + popH - (big ? 40 : 22), popW - (big ? 48 : 24), WX_BORDER);
         tft.setTextDatum(MC_DATUM);
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Tap for Marine & Sky details", popX + (popW / 2), popY + popH - 11, 1);
+        tft.drawString("Tap for Marine & Sky details", popX + (popW / 2), popY + popH - (big ? 20 : 11), smFnt);
     }
     else
     {
-        // PAGE 2: Sea Temp, Wave Height, Gusts, Clouds, Pressure & Daylight Length
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Sea:", col1X, rowY, 2);
+        tft.drawString("Sea:", col1X, rowY, fnt);
         tft.setTextColor(WX_ACCENT, WX_CARD);
+        int16_t sOff = big ? 84 : 42;
         if (hasMarineData)
         {
             String seaStr = String(weatherSeaTempC, 1);
-            tft.drawString(seaStr, col1X + 42, rowY, 2);
-            int sw = tft.textWidth(seaStr, 2);
-            tft.drawCircle(col1X + 42 + sw + 2, rowY + 3, 2, WX_ACCENT);
-            tft.drawString("C", col1X + 42 + sw + 6, rowY, 2);
+            tft.drawString(seaStr, col1X + sOff, rowY, fnt);
+            int sw = tft.textWidth(seaStr, fnt);
+            tft.drawCircle(col1X + sOff + sw + (big ? 4 : 2), rowY + (big ? 5 : 3), big ? 3 : 2, WX_ACCENT);
+            tft.drawString("C", col1X + sOff + sw + degGap, rowY, fnt);
         }
         else
         {
-            tft.drawString("N/A", col1X + 42, rowY, 2);
+            tft.drawString("N/A", col1X + sOff, rowY, fnt);
         }
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Waves:", col2X, rowY, 2);
+        tft.drawString("Waves:", col2X, rowY, fnt);
         tft.setTextColor(TFT_SKYBLUE, WX_CARD);
-        tft.drawString(hasMarineData ? (String(weatherWaveHeightM, 1) + " m") : "N/A", col2X + 50, rowY, 2);
+        tft.drawString(hasMarineData ? (String(weatherWaveHeightM, 1) + " m") : "N/A", col2X + (big ? 100 : 50), rowY, fnt);
 
         rowY += rowStep;
         int gustMph = (int)roundf(weatherWindGustsKmh * 0.621371f);
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Gusts:", col1X, rowY, 2);
+        tft.drawString("Gusts:", col1X, rowY, fnt);
         tft.setTextColor(TFT_WHITE, WX_CARD);
-        tft.drawString(String(gustMph) + " mph", col1X + 46, rowY, 2);
+        tft.drawString(String(gustMph) + " mph", col1X + (big ? 92 : 46), rowY, fnt);
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Cloud:", col2X, rowY, 2);
+        tft.drawString("Cloud:", col2X, rowY, fnt);
         tft.setTextColor(TFT_WHITE, WX_CARD);
-        tft.drawString(String(weatherCloudCoverPct) + "%", col2X + 50, rowY, 2);
+        tft.drawString(String(weatherCloudCoverPct) + "%", col2X + (big ? 100 : 50), rowY, fnt);
 
         rowY += rowStep;
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Press:", col1X, rowY, 2);
+        tft.drawString("Press:", col1X, rowY, fnt);
         tft.setTextColor(WX_SUCCESS, WX_CARD);
-        tft.drawString(String(weatherPressureHpa) + "hPa", col1X + 46, rowY, 2);
+        tft.drawString(String(weatherPressureHpa) + "hPa", col1X + (big ? 92 : 46), rowY, fnt);
 
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Light:", col2X, rowY, 2);
+        tft.drawString("Light:", col2X, rowY, fnt);
         tft.setTextColor(TFT_GOLD, WX_CARD);
-        tft.drawString(calcDaylightDuration(weatherSunriseStr, weatherSunsetStr), col2X + 46, rowY, 2);
+        tft.drawString(calcDaylightDuration(weatherSunriseStr, weatherSunsetStr), col2X + (big ? 92 : 46), rowY, fnt);
 
-        // Footer hint bar
-        tft.drawFastHLine(popX + 12, popY + popH - 22, popW - 24, WX_BORDER);
+        tft.drawFastHLine(popX + (big ? 24 : 12), popY + popH - (big ? 40 : 22), popW - (big ? 48 : 24), WX_BORDER);
         tft.setTextDatum(MC_DATUM);
         tft.setTextColor(WX_TEXT_MUTED, WX_CARD);
-        tft.drawString("Tap anywhere to close", popX + (popW / 2), popY + popH - 11, 1);
+        tft.drawString("Tap anywhere to close", popX + (popW / 2), popY + popH - (big ? 20 : 11), smFnt);
     }
 
     tft.setTextDatum(TL_DATUM);
@@ -8808,8 +8920,10 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
     }
 
     // 2. Tapping the top current weather summary opens Page 1 of the detail popup
-    //    (Stops at x = 225 so top-right taps always go to the Settings gear at x >= 230)
-    if (weatherTempStr.length() > 0 && ty <= 28 && tx >= 46 && tx <= 225)
+    const int16_t topMaxY = (DISP_W >= 600) ? 56 : 28;
+    const int16_t topMinX = (DISP_W >= 600) ? 92 : 46;
+    const int16_t topMaxX = DISP_W - ((DISP_W >= 600) ? 120 : 95);
+    if (weatherTempStr.length() > 0 && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
     {
         isWeatherPopupOpen = true;
         weatherPopupPage = 0;
@@ -9575,6 +9689,53 @@ static void handleScreenBmp()
   touchWasDown = false;
   gScreenCaptureBusy = false;
 }
+// Recursively lists all LittleFS files with size and last-write timestamp for /sysinfo
+static void appendFsDirJson(File dir, String &out, bool &first)
+{
+  if (!dir || !dir.isDirectory()) return;
+  File entry = dir.openNextFile();
+  while (entry)
+  {
+    if (entry.isDirectory())
+    {
+      appendFsDirJson(entry, out, first);
+    }
+    else
+    {
+      String name = String(entry.path());
+      if (name.length() == 0) name = "/" + String(entry.name());
+      name.replace("\"", "\\\"");
+      size_t sz = entry.size();
+      time_t lw = entry.getLastWrite();
+      char tsBuf[24] = "";
+      if (lw > 1700000000L)
+      {
+        struct tm tmW = {};
+        localtime_r(&lw, &tmW);
+        snprintf(tsBuf, sizeof(tsBuf), "%04d-%02d-%02d %02d:%02d",
+                 tmW.tm_year + 1900, tmW.tm_mon + 1, tmW.tm_mday, tmW.tm_hour, tmW.tm_min);
+      }
+      if (!first) out += ",";
+      first = false;
+      out += "{\"p\":\"" + name + "\",\"s\":" + String((uint32_t)sz) + ",\"t\":\"" + String(tsBuf) + "\"}";
+    }
+    entry.close();
+    entry = dir.openNextFile();
+  }
+}
+
+static String buildFsFilesJson()
+{
+  if (!LittleFS.begin(true)) return "[]";
+  File root = LittleFS.open("/");
+  if (!root) return "[]";
+  String out = "[";
+  bool first = true;
+  appendFsDirJson(root, out, first);
+  root.close();
+  return out + "]";
+}
+
 // Serializes all NVS entries into a JSON array string for /sysinfo
 static String buildNvsJson()
 {
@@ -9653,9 +9814,14 @@ static void handleSysInfo()
   String scrMode = inDimClockMode ? "Dim Clock Only" : ("Active (" + String(briPct) + "%)");
   const esp_partition_t *part = esp_ota_get_running_partition();
 
-  char dBuf[16], tBuf[16];
+  char dBuf[16], tBuf[16], rdBuf[16] = "", rtBuf[16] = "";
   snprintf(dBuf, sizeof(dBuf), "%04d-%02d-%02d", atoi(gYear), atoi(gMonth), atoi(gDay));
   snprintf(tBuf, sizeof(tBuf), "%02d:%02d", atoi(gHour), atoi(gMins));
+  if (gHasReturnDate && gRetYear >= 2020)
+  {
+    snprintf(rdBuf, sizeof(rdBuf), "%04d-%02d-%02d", gRetYear, gRetMonth, gRetDay);
+    snprintf(rtBuf, sizeof(rtBuf), "%02d:%02d", gRetHour, gRetMinute);
+  }
 
   esp_chip_info_t ci;
   esp_chip_info(&ci);
@@ -9719,6 +9885,7 @@ static void handleSysInfo()
       "\",\"bg\":\"" + String(gBgSetting) + "\",\"clkcol\":\"" + String(gClockHex) +
       "\",\"isl1h\":" + String(gIslandPlusOne ? "true" : "false") +
       ",\"dispW\":" + String(tft.width()) + ",\"dispH\":" + String(tft.height()) + ",\"marine\":" + String(hasMarineData ? "true" : "false") +
+      ",\"fsFiles\":" + buildFsFilesJson() +
       ",\"nvsEntries\":" + buildNvsJson() + "}";
   otaServer.send(200, "application/json", j);
 }
@@ -9726,6 +9893,7 @@ static void handleSysInfo()
 // Handles POST /save from the Settings web form
 static void handleSaveSettings()
 {
+  String prevHomeWhere = String(gHomeWhere);
   String homeWhere = otaServer.arg("homewhere"); homeWhere.trim();
   if (homeWhere.length() > 0) strlcpy(gHomeWhere, homeWhere.c_str(), sizeof(gHomeWhere));
 
@@ -9739,14 +9907,22 @@ static void handleSaveSettings()
   gIslandPlusOne = otaServer.hasArg("isl1h");
     if (otaServer.hasArg("ret_date")) {
       String rd = otaServer.arg("ret_date"), rt = otaServer.arg("ret_time");
+      rd.trim(); rt.trim();
       if (rd.length() >= 10) {
-        gRetYear = rd.substring(0, 4).toInt();
-        gRetMonth = rd.substring(5, 7).toInt();
-        gRetDay = rd.substring(8, 10).toInt();
-        gRetHour = (rt.length() >= 2) ? rt.substring(0, 2).toInt() : 0;
-        gRetMinute = (rt.length() >= 5) ? rt.substring(3, 5).toInt() : 0;
-        gHasReturnDate = (gRetYear >= 2020);
-      } else { gHasReturnDate = false; }
+        int ry = rd.substring(0, 4).toInt();
+        int rmo = rd.substring(5, 7).toInt();
+        int rdy = rd.substring(8, 10).toInt();
+        int rhr = (rt.length() >= 2) ? rt.substring(0, 2).toInt() : 0;
+        int rmn = (rt.length() >= 5) ? rt.substring(3, 5).toInt() : 0;
+        if (isValidDateTime(rhr, rmn, rdy, rmo, ry)) {
+          gRetYear = ry; gRetMonth = rmo; gRetDay = rdy; gRetHour = rhr; gRetMinute = rmn;
+          gHasReturnDate = true;
+        } else {
+          gHasReturnDate = false;
+        }
+      } else {
+        gHasReturnDate = false;
+      }
       saveReturnDateSettings();
     }
   String bg = otaServer.arg("bg"); bg.trim();
@@ -9761,12 +9937,15 @@ static void handleSaveSettings()
   else if (strcmp(gBgSetting, "custom") == 0) loadCustomBgFromFlash();
   else if (downloadPresetBgToFlash(String(gBgSetting))) loadCustomBgFromFlash();
 
+  bool homeChanged = (homeWhere.length() > 0 && !homeWhere.equalsIgnoreCase(prevHomeWhere));
   writePreferences(hr, mn, dy, mo, yr, where);
   extern bool hasHomeCoords; extern void drawStaticBackgroundImage(); extern void drawWhere(bool isArrived); extern void displayCurrentTimeSprite(time_t rawLocal); extern void drawWeatherBadge();
-  hasHomeCoords = false; hasHomeUtcOffset = false; gHomeUtcOffsetSec = 0;
-  hasCachedCoords = false; hasDestUtcOffset = false;
-  prefs.begin("geocode", false); prefs.remove("home_utc_off"); prefs.remove("home_name"); prefs.remove("dest_name"); prefs.end();
-  lastWeatherFetchMs = 0;
+  if (homeChanged)
+  {
+    hasHomeCoords = false; hasHomeUtcOffset = false; gHomeUtcOffsetSec = 0;
+    prefs.begin("geocode", false); prefs.remove("home_utc_off"); prefs.remove("home_name"); prefs.end();
+    lastWeatherFetchMs = 0;
+  }
   drawStaticBackgroundImage();
   drawWhere(getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
   displayCurrentTimeSprite(time(nullptr));
@@ -10050,7 +10229,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.1125"
+#define FW_VERSION "2026.12.30.1227"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -10936,6 +11115,8 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('hudWhereText').textContent = destVal;
             document.getElementById('fDate').value = d.date || "";
             document.getElementById('fTime').value = d.time || "";
+            document.getElementById('ret_date').value = d.ret_date || "";
+            document.getElementById('ret_time').value = d.ret_time || "";
             document.getElementById('cIsl1h').checked = !!d.isl1h;
             applyClockPreviewColor(d.clkcol || "#06143a");
             loadBgManifest(d.bg || "builtin");
@@ -10964,6 +11145,20 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
           const fsUse = d.fsUsed || 0;
           const fsPct = fsTot > 0 ? Math.min(100, Math.round((fsUse / fsTot) * 100)) : 0;
           const fsBarCol = fsPct > 85 ? '#ff5252' : '#ffd54f';
+          const fsList = Array.isArray(d.fsFiles) ? d.fsFiles.slice().sort(function(a, b) { return a.p.localeCompare(b.p); }) : [];
+          let fsFilesHtml = '';
+          if (fsTot > 0) {
+            fsFilesHtml = '<div class="spark-box" style="margin-bottom:10px;"><div class="spark-hdr" style="margin-bottom:6px;"><b style="color:#4dd0e1;">LittleFS Files (' + fsList.length + ')</b></div>';
+            if (fsList.length === 0) {
+              fsFilesHtml += '<div class="info-row"><span class="info-k">No files stored</span></div>';
+            } else {
+              fsList.forEach(function(f) {
+                const ts = f.t ? (' &middot; ' + f.t) : '';
+                fsFilesHtml += '<div class="info-row"><span class="info-k">' + f.p + '</span><span class="info-v">' + fmtBytes(f.s) + ts + '</span></div>';
+              });
+            }
+            fsFilesHtml += '</div>';
+          }
 
           const resetReasons = [
             'Unknown', 'Power On', 'External Pin', 'Software Reset',
@@ -10998,6 +11193,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
             '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + skPct + '%;background:' + skBarCol + ';"></div></div>' +
             '<div class="info-row"><span class="info-k">LittleFS (Backgrounds)</span><span class="info-v">' + (fsTot > 0 ? (fmtBytes(fsUse) + ' / ' + fmtBytes(fsTot) + ' (' + fsPct + '%)') : 'Not mounted') + '</span></div>' +
             '<div class="mem-bar-bg"><div class="mem-bar-fill" style="width:' + fsPct + '%;background:' + fsBarCol + ';"></div></div>' +
+            fsFilesHtml +
             '<div class="info-row"><span class="info-k">Chip &amp; Features</span><span class="info-v">' + d.chipModel + ' [' + d.features + ']</span></div>' +
             '<div class="info-row"><span class="info-k">CPU / XTAL</span><span class="info-v">' + d.cpuMhz + ' MHz / ' + d.xtalMhz + ' MHz</span></div>' +
             '<div class="info-row"><span class="info-k">Chip Temp</span><span class="info-v">' + d.chipTemp + ' &deg;C</span></div>' +
@@ -12241,15 +12437,19 @@ set "CHIP="
 if /I "%TARGET%"=="az" (
   set "BIN=%~dp0firmware\firmware-aztouch.bin"
   set "CHIP=esp32"
+  set "BAUD=460800"
 ) else if /I "%TARGET%"=="aztouch" (
   set "BIN=%~dp0firmware\firmware-aztouch.bin"
   set "CHIP=esp32"
+  set "BAUD=460800"
 ) else if /I "%TARGET%"=="ws" (
   set "BIN=%~dp0firmware\firmware-waveshare-43c.bin"
   set "CHIP=esp32s3"
+  set "BAUD=921600"
 ) else if /I "%TARGET%"=="waveshare" (
   set "BIN=%~dp0firmware\firmware-waveshare-43c.bin"
   set "CHIP=esp32s3"
+  set "BAUD=921600"
 ) else (
   echo [ERROR] Unknown target: %TARGET%
   goto :usage
@@ -12273,8 +12473,8 @@ if errorlevel 1 (
 )
 
 echo Uploading %BIN% to %MODE% via esptool...
-"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud 460800 erase_region 0xe000 0x2000
-"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud 460800 write_flash -z 0x10000 "%BIN%"
+"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% erase_region 0xe000 0x2000
+"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% write_flash -z 0x10000 "%BIN%"
 if errorlevel 1 (
   echo [ERROR] USB upload failed on %MODE%.
   exit /b 1

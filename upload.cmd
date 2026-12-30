@@ -17,15 +17,19 @@ set "CHIP="
 if /I "%TARGET%"=="az" (
   set "BIN=%~dp0firmware\firmware-aztouch.bin"
   set "CHIP=esp32"
+  set "BAUD=460800"
 ) else if /I "%TARGET%"=="aztouch" (
   set "BIN=%~dp0firmware\firmware-aztouch.bin"
   set "CHIP=esp32"
+  set "BAUD=460800"
 ) else if /I "%TARGET%"=="ws" (
   set "BIN=%~dp0firmware\firmware-waveshare-43c.bin"
   set "CHIP=esp32s3"
+  set "BAUD=921600"
 ) else if /I "%TARGET%"=="waveshare" (
   set "BIN=%~dp0firmware\firmware-waveshare-43c.bin"
   set "CHIP=esp32s3"
+  set "BAUD=921600"
 ) else (
   echo [ERROR] Unknown target: %TARGET%
   goto :usage
@@ -49,8 +53,8 @@ if errorlevel 1 (
 )
 
 echo Uploading %BIN% to %MODE% via esptool...
-"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud 460800 erase_region 0xe000 0x2000
-"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud 460800 write_flash -z 0x10000 "%BIN%"
+"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% erase_region 0xe000 0x2000
+"%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% write_flash -z 0x10000 "%BIN%"
 if errorlevel 1 (
   echo [ERROR] USB upload failed on %MODE%.
   exit /b 1

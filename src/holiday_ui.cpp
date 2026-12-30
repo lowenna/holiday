@@ -469,6 +469,11 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
       } else if (ty >= my + 88 && ty <= my + 126 && tx >= mx + 30 && tx <= mx + mw - 30) {
         int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);
         gMasterVolumePct = (pct < 8) ? 0 : (uint8_t)constrain(pct, 0, 100);
+        gSoundEnabled = (gMasterVolumePct > 0);
+        LcarsAudio::setEnabled(gSoundEnabled);
+        prefs.begin("display", false);
+        prefs.putBool("sound_enabled", gSoundEnabled);
+        prefs.end();
       } else if (ty >= my + 136 && ty <= my + 220) {
         int bw = (mw - 76) / 2, col = ((int)tx - (mx + 30)) / (bw + 16);
         gWsTopMenuOpen = false;
@@ -484,10 +489,19 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
   int dw = 576, dx = (DISP_W - dw) / 2, dy = DISP_H - 78;
   if (gWsDockVisible && ty >= dy && tx >= dx && tx <= dx + dw) {
     int idx = ((int)tx - (dx + 12)) / 92;
-    if (idx == 0) { gF1ModeEnabled = false; Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", false); p.end(); } }
+    if (idx == 0) { gF1ModeEnabled = false; prefs.begin("display", false); prefs.putBool("formula1_mode", false); prefs.end(); }
     else if (idx == 1) openIssTrackerScreen();
     else if (idx == 2) openPlanetsTrackerScreen();
-    else if (idx == 4) { gF1ModeEnabled = true; Preferences p; if (p.begin("holiday", false)) { p.putBool("f1_mode", true); p.end(); } }
+    else if (idx == 3) {
+      if (!gWeatherEnabled) { gWeatherEnabled = true; gRainAsPercent = false; }
+      else if (!gRainAsPercent) gRainAsPercent = true;
+      else gWeatherEnabled = false;
+      prefs.begin("display", false);
+      prefs.putBool("weather_enabled", gWeatherEnabled);
+      prefs.putBool("rain_as_percent", gRainAsPercent);
+      prefs.end();
+    }
+    else if (idx == 4) { extern int gSelectedF1Round; gSelectedF1Round = -1; gF1ModeEnabled = true; prefs.begin("display", false); prefs.putBool("formula1_mode", true); prefs.end(); }
     else if (idx == 5) openWebPortalScreen();
     return true;
   }
