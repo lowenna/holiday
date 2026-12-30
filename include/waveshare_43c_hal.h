@@ -118,6 +118,37 @@ public:
         return false;
       }
       Wire.setTimeOut(50);
+
+      // Check if CH422G I/O expander is present (real Waveshare 4.3C board vs bare DevKitC-1)
+      Wire.beginTransmission(0x24);
+      if (Wire.endTransmission() == 0) {
+        // Put CH422G EXIO0..7 into push-pull output mode
+        Wire.beginTransmission(0x24);
+        Wire.write(0x01);
+        Wire.endTransmission();
+
+        // Deterministic GT911 address selection:
+        // Hold TP_INT (GPIO 4) LOW while pulsing TP_RST (EXIO1) LOW -> HIGH to lock address 0x5D
+        pinMode(4, OUTPUT);
+        digitalWrite(4, LOW);
+
+        // Assert TP_RST LOW (bit 1 = 0), keep LCD_RST (bit 3) & SD_CS (bit 4) HIGH, USB_SEL (bit 5) LOW
+        Wire.beginTransmission(0x38);
+        Wire.write((1 << 3) | (1 << 4));
+        Wire.endTransmission();
+        delay(10);
+
+        // Release TP_RST HIGH (bit 1 = 1) + Backlight ON (bit 2 = 1) while GPIO 4 is still LOW
+        Wire.beginTransmission(0x38);
+        Wire.write((1 << 1) | (1 << 2) | (1 << 3) | (1 << 4));
+        Wire.endTransmission();
+        delay(8);
+
+        // Release TP_INT to floating input and wait 55ms per Goodix GT911 datasheet
+        pinMode(4, INPUT);
+        delay(55);
+      }
+
       Wire.beginTransmission(0x5D);
       bool ok5d = (Wire.endTransmission() == 0);
       Wire.beginTransmission(0x14);
@@ -383,8 +414,8 @@ inline void ws43cSetBacklight(bool on)
   Wire.endTransmission();
 
   Wire.beginTransmission(0x38);
-  // EXIO1 (Touch RST) = HIGH (bit 1), EXIO2 (Backlight) = bit 2, EXIO3 (LCD RST) = HIGH (bit 3)
-  uint8_t mask = (1 << 1) | (1 << 3) | (on ? (1 << 2) : 0);
+  // EXIO1 (TP_RST)=1, EXIO2 (DISP/BL)=on, EXIO3 (LCD_RST)=1, EXIO4 (SD_CS)=1, EXIO5 (USB_SEL)=0
+  uint8_t mask = (1 << 1) | (1 << 3) | (1 << 4) | (on ? (1 << 2) : 0);
   Wire.write(mask);
   Wire.endTransmission();
 }

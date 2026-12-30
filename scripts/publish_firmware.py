@@ -39,6 +39,25 @@ def after_build(source, target, env):
     dest_bin = os.path.join(fw_dir, bin_filename)
     shutil.copy2(bin_path, dest_bin)
 
+    build_dir = os.path.dirname(bin_path)
+    for part_name in ("bootloader.bin", "partitions.bin"):
+        src_part = os.path.join(build_dir, part_name)
+        if os.path.exists(src_part):
+            shutil.copy2(src_part, os.path.join(fw_dir, f"{board_key}-{part_name}"))
+
+    pio_pkg_dir = env.subst("$PROJECT_PACKAGES_DIR")
+    if pio_pkg_dir:
+        boot_app0 = os.path.join(pio_pkg_dir, "framework-arduinoespressif32", "tools", "partitions", "boot_app0.bin")
+        if os.path.exists(boot_app0):
+            shutil.copy2(boot_app0, os.path.join(fw_dir, "boot_app0.bin"))
+
+        esptool_exe = os.path.join(pio_pkg_dir, "tool-esptoolpy", "esptool.exe")
+        tools_dir = os.path.join(project_dir, "tools")
+        if os.path.exists(esptool_exe) and os.path.isdir(tools_dir):
+            dest_esp = os.path.join(tools_dir, "esptool.exe")
+            if not os.path.exists(dest_esp) or os.path.getsize(dest_esp) != os.path.getsize(esptool_exe):
+                shutil.copy2(esptool_exe, dest_esp)
+
     dest_json = os.path.join(fw_dir, "version.json")
     urls_map = {
         "aztouch": f"{REPO_RAW_BASE}/firmware-aztouch.bin",

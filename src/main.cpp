@@ -380,6 +380,35 @@ void setup()
 
   initSprites();
   renderActiveHomeScreen(false);
+  {
+    Preferences chkP;
+    bool firstTime = true;
+    if (chkP.begin("holiday", true)) {
+      firstTime = !chkP.getBool("welcomed", false);
+      chkP.end();
+    }
+    if (firstTime) {
+      if (chkP.begin("holiday", false)) {
+        chkP.putBool("welcomed", true);
+        chkP.end();
+      }
+      const bool big = (DISP_W >= 600);
+      int16_t boxW = big ? 580 : 296;
+      int16_t boxH = big ? 110 : 62;
+      int16_t boxX = (DISP_W - boxW) / 2;
+      int16_t boxY = (DISP_H - boxH) / 2;
+      tft.fillRoundRect(boxX, boxY, boxW, boxH, 12, 0x0842);
+      tft.drawRoundRect(boxX, boxY, boxW, boxH, 12, 0x07FF);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(0x07FF, 0x0842);
+      tft.drawString("Welcome! Setup Complete", DISP_W / 2, boxY + (big ? 32 : 18), big ? 4 : 2);
+      tft.setTextColor(TFT_WHITE, 0x0842);
+      tft.drawString(big ? "Swipe down or tap Settings to set your date" : "Tap gear icon (top-right) to set your date", DISP_W / 2, boxY + (big ? 74 : 42), big ? 4 : 2);
+      tft.setTextDatum(TL_DATUM);
+      delay(3500);
+      renderActiveHomeScreen(false);
+    }
+  }
   lastWeatherFetchMs = millis();
   startBackgroundWeatherFetch();
   if (gF1ModeEnabled) startBackgroundF1Fetch(true);

@@ -5569,6 +5569,35 @@ void setup()
 
   initSprites();
   renderActiveHomeScreen(false);
+  {
+    Preferences chkP;
+    bool firstTime = true;
+    if (chkP.begin("holiday", true)) {
+      firstTime = !chkP.getBool("welcomed", false);
+      chkP.end();
+    }
+    if (firstTime) {
+      if (chkP.begin("holiday", false)) {
+        chkP.putBool("welcomed", true);
+        chkP.end();
+      }
+      const bool big = (DISP_W >= 600);
+      int16_t boxW = big ? 580 : 296;
+      int16_t boxH = big ? 110 : 62;
+      int16_t boxX = (DISP_W - boxW) / 2;
+      int16_t boxY = (DISP_H - boxH) / 2;
+      tft.fillRoundRect(boxX, boxY, boxW, boxH, 12, 0x0842);
+      tft.drawRoundRect(boxX, boxY, boxW, boxH, 12, 0x07FF);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(0x07FF, 0x0842);
+      tft.drawString("Welcome! Setup Complete", DISP_W / 2, boxY + (big ? 32 : 18), big ? 4 : 2);
+      tft.setTextColor(TFT_WHITE, 0x0842);
+      tft.drawString(big ? "Swipe down or tap Settings to set your date" : "Tap gear icon (top-right) to set your date", DISP_W / 2, boxY + (big ? 74 : 42), big ? 4 : 2);
+      tft.setTextDatum(TL_DATUM);
+      delay(3500);
+      renderActiveHomeScreen(false);
+    }
+  }
   lastWeatherFetchMs = millis();
   startBackgroundWeatherFetch();
   if (gF1ModeEnabled) startBackgroundF1Fetch(true);
@@ -10265,7 +10294,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2026.12.30.2202"
+#define FW_VERSION "2026.12.30.2207"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
@@ -11611,6 +11640,37 @@ public:
         return false;
       }
       Wire.setTimeOut(50);
+
+      // Check if CH422G I/O expander is present (real Waveshare 4.3C board vs bare DevKitC-1)
+      Wire.beginTransmission(0x24);
+      if (Wire.endTransmission() == 0) {
+        // Put CH422G EXIO0..7 into push-pull output mode
+        Wire.beginTransmission(0x24);
+        Wire.write(0x01);
+        Wire.endTransmission();
+
+        // Deterministic GT911 address selection:
+        // Hold TP_INT (GPIO 4) LOW while pulsing TP_RST (EXIO1) LOW -> HIGH to lock address 0x5D
+        pinMode(4, OUTPUT);
+        digitalWrite(4, LOW);
+
+        // Assert TP_RST LOW (bit 1 = 0), keep LCD_RST (bit 3) & SD_CS (bit 4) HIGH, USB_SEL (bit 5) LOW
+        Wire.beginTransmission(0x38);
+        Wire.write((1 << 3) | (1 << 4));
+        Wire.endTransmission();
+        delay(10);
+
+        // Release TP_RST HIGH (bit 1 = 1) + Backlight ON (bit 2 = 1) while GPIO 4 is still LOW
+        Wire.beginTransmission(0x38);
+        Wire.write((1 << 1) | (1 << 2) | (1 << 3) | (1 << 4));
+        Wire.endTransmission();
+        delay(8);
+
+        // Release TP_INT to floating input and wait 55ms per Goodix GT911 datasheet
+        pinMode(4, INPUT);
+        delay(55);
+      }
+
       Wire.beginTransmission(0x5D);
       bool ok5d = (Wire.endTransmission() == 0);
       Wire.beginTransmission(0x14);
@@ -11876,8 +11936,8 @@ inline void ws43cSetBacklight(bool on)
   Wire.endTransmission();
 
   Wire.beginTransmission(0x38);
-  // EXIO1 (Touch RST) = HIGH (bit 1), EXIO2 (Backlight) = bit 2, EXIO3 (LCD RST) = HIGH (bit 3)
-  uint8_t mask = (1 << 1) | (1 << 3) | (on ? (1 << 2) : 0);
+  // EXIO1 (TP_RST)=1, EXIO2 (DISP/BL)=on, EXIO3 (LCD_RST)=1, EXIO4 (SD_CS)=1, EXIO5 (USB_SEL)=0
+  uint8_t mask = (1 << 1) | (1 << 3) | (1 << 4) | (on ? (1 << 2) : 0);
   Wire.write(mask);
   Wire.endTransmission();
 }
@@ -12678,6 +12738,25 @@ def after_build(source, target, env):
     bin_filename = f"firmware-{board_key}.bin"
     dest_bin = os.path.join(fw_dir, bin_filename)
     shutil.copy2(bin_path, dest_bin)
+
+    build_dir = os.path.dirname(bin_path)
+    for part_name in ("bootloader.bin", "partitions.bin"):
+        src_part = os.path.join(build_dir, part_name)
+        if os.path.exists(src_part):
+            shutil.copy2(src_part, os.path.join(fw_dir, f"{board_key}-{part_name}"))
+
+    pio_pkg_dir = env.subst("$PROJECT_PACKAGES_DIR")
+    if pio_pkg_dir:
+        boot_app0 = os.path.join(pio_pkg_dir, "framework-arduinoespressif32", "tools", "partitions", "boot_app0.bin")
+        if os.path.exists(boot_app0):
+            shutil.copy2(boot_app0, os.path.join(fw_dir, "boot_app0.bin"))
+
+        esptool_exe = os.path.join(pio_pkg_dir, "tool-esptoolpy", "esptool.exe")
+        tools_dir = os.path.join(project_dir, "tools")
+        if os.path.exists(esptool_exe) and os.path.isdir(tools_dir):
+            dest_esp = os.path.join(tools_dir, "esptool.exe")
+            if not os.path.exists(dest_esp) or os.path.getsize(dest_esp) != os.path.getsize(esptool_exe):
+                shutil.copy2(esptool_exe, dest_esp)
 
     dest_json = os.path.join(fw_dir, "version.json")
     urls_map = {
