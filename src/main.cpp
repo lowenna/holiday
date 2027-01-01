@@ -1,4 +1,4 @@
-extern volatile bool gAbortActiveSubScreen;
+﻿extern volatile bool gAbortActiveSubScreen;
 #include "display_config.h"
 #include <WiFiManager.h>
 #include <WiFiMulti.h>
@@ -42,6 +42,7 @@ volatile bool gSettingsUpdatedRedraw = false;
 WebServer otaServer(80);
 
 extern void drawWeatherBadge();
+extern void drawHourlyForecastBar();
 extern void startBackgroundWeatherFetch();
 extern volatile bool weatherFetchInProgress;
 extern volatile bool weatherReadyToDraw;
@@ -702,7 +703,7 @@ void loop()
     lastInteractionMillis = millis();
     lastBacklightBoostMs = millis();
     if (swipeDir == 1) { gWsTopMenuOpen = true; extern void drawWaveshareTopAndBottomChrome(); drawWaveshareTopAndBottomChrome(); lastRenderedSec = 0; }
-    else if (swipeDir == 2) { gWsTopMenuOpen = false; wakeWaveshareDock(); renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
+    else if (swipeDir == 2) { gWsTopMenuOpen = false; wakeWaveshareDock(); }
     else if (swipeDir == 3 || swipeDir == 4)
     {
       if (gF1ModeEnabled && hasF1ScheduleLoaded())
@@ -760,7 +761,19 @@ void loop()
   if (!inDimClockMode && !isWeatherPopupOpen)
   {
     extern void tickWaveshareDockAutoHide(bool isArrived);
+    extern bool gWsDockAnimating;
+    extern void drawWaveshareTopAndBottomChrome();
     tickWaveshareDockAutoHide(isArrived);
+    if (gWsDockAnimating) {
+      int totalSecsAnim = (int)ceil(diffSecs);
+      int dDaysA = totalSecsAnim / 86400, dHrsA = (totalSecsAnim % 86400) / 3600, dMinsA = (totalSecsAnim % 3600) / 60, rSecsA = totalSecsAnim % 60;
+      if (!gF1ModeEnabled) {
+        drawWhere(isArrived);
+        drawHourlyForecastBar();
+        drawCountdownLeft(dDaysA, dHrsA, dMinsA, rSecsA, blinkState, isArrived, rawlocal);
+      }
+      drawWaveshareTopAndBottomChrome();
+    }
   }
 #endif
 

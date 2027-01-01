@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // ui_waveshare.cpp - Dedicated 800x480 PSRAM-Composited UI for Waveshare 4.3B/4.3C
 // Uses an atomic 800x480 16-bit PSRAM back-buffer (768 KB) for tear-free,
 // flicker-free 60 fps transitions and true frosted glass translucency.
@@ -291,12 +291,183 @@ int16_t wsLerpY(int16_t yClosed, int16_t yOpen) {
 }
 #else
 #endif
+
+#ifdef BOARD_WAVESHARE_43C
+static void drawTakeoffAirlinerIcon(TFT_eSprite &spr, int16_t ox, int16_t oy, bool isDim)
+{
+    const float rad = -0.366519f; // ~21 deg climb angle
+    const float c = cosf(rad);
+    const float s = sinf(rad);
+    const float cx = ox + 30.0f;
+    const float cy = oy + 31.0f;
+
+    auto rotX = [&](float x, float y) -> int16_t {
+        return (int16_t)lroundf(cx + x * c - y * s);
+    };
+    auto rotY = [&](float x, float y) -> int16_t {
+        return (int16_t)lroundf(cy + x * s + y * c);
+    };
+    auto fillPoly4 = [&](float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, int16_t dx, int16_t dy, uint16_t col) {
+        int16_t px0 = rotX(x0, y0) + dx, py0 = rotY(x0, y0) + dy;
+        int16_t px1 = rotX(x1, y1) + dx, py1 = rotY(x1, y1) + dy;
+        int16_t px2 = rotX(x2, y2) + dx, py2 = rotY(x2, y2) + dy;
+        int16_t px3 = rotX(x3, y3) + dx, py3 = rotY(x3, y3) + dy;
+        spr.fillTriangle(px0, py0, px1, py1, px2, py2, col);
+        spr.fillTriangle(px0, py0, px2, py2, px3, py3, col);
+    };
+    auto fillTri = [&](float x0, float y0, float x1, float y1, float x2, float y2, int16_t dx, int16_t dy, uint16_t col) {
+        spr.fillTriangle(rotX(x0, y0) + dx, rotY(x0, y0) + dy,
+                         rotX(x1, y1) + dx, rotY(x1, y1) + dy,
+                         rotX(x2, y2) + dx, rotY(x2, y2) + dy, col);
+    };
+
+    const uint16_t shCol      = isDim ? TFT_BLACK : 0x0008;
+    const uint16_t bodyCol    = isDim ? 0x5AEB : TFT_WHITE;
+    const uint16_t wingTopCol = isDim ? 0x4208 : 0xDEFB;
+    const uint16_t crimsonCol = isDim ? 0x4000 : 0xD803; // Emirates-style crimson red
+    const uint16_t goldCol    = isDim ? 0x4200 : 0xFEA0;
+    const uint16_t winCol     = isDim ? 0x2104 : 0x18E3;
+
+    auto renderPass = [&](int16_t dx, int16_t dy, bool shadowPass) {
+        uint16_t cBody   = shadowPass ? shCol : bodyCol;
+        uint16_t cWing   = shadowPass ? shCol : wingTopCol;
+        uint16_t cTail   = shadowPass ? shCol : crimsonCol;
+        uint16_t cBelly  = shadowPass ? shCol : crimsonCol;
+        uint16_t cEngine = shadowPass ? shCol : crimsonCol;
+
+        // Far swept wing (above fuselage)
+        fillPoly4(-4.0f, -4.0f,  5.0f, -4.0f, -8.0f, -20.0f, -14.0f, -20.0f, dx, dy, cWing);
+
+        // Vertical tail stabilizer (crimson)
+        fillPoly4(-25.0f, -3.0f, -15.0f, -3.0f, -23.0f, -19.0f, -30.0f, -19.0f, dx, dy, cTail);
+        if (!shadowPass) {
+            fillTri(-27.0f, -17.0f, -23.0f, -17.0f, -25.0f, -11.0f, dx, dy, goldCol);
+        }
+
+        // Main fuselage upper white body + nose cone
+        fillPoly4(-26.0f, -4.5f, 18.0f, -4.5f, 18.0f, 1.5f, -26.0f, 1.5f, dx, dy, cBody);
+        fillTri(18.0f, -4.5f, 30.0f, 0.5f, 18.0f, 3.8f, dx, dy, cBody);
+        fillTri(-26.0f, -4.5f, -26.0f, 2.5f, -32.0f, -1.0f, dx, dy, cBody);
+
+        // Lower fuselage Emirates crimson livery stripe
+        fillPoly4(-25.0f, 1.2f, 22.0f, 1.2f, 18.0f, 4.4f, -23.0f, 4.0f, dx, dy, cBelly);
+
+        // Near swept foreground wing + winglet
+        fillPoly4(4.0f, 2.5f, -6.0f, 2.5f, -21.0f, 22.0f, -14.0f, 22.0f, dx, dy, cBody);
+        fillTri(-21.0f, 22.0f, -17.0f, 22.0f, -23.0f, 18.0f, dx, dy, cTail);
+
+        // Under-wing crimson engine nacelle
+        fillPoly4(-2.0f, 8.5f, 6.0f, 8.5f, 5.0f, 12.5f, -3.0f, 12.5f, dx, dy, cEngine);
+
+        if (!shadowPass) {
+            // Cockpit windshield
+            fillTri(19.0f, -3.2f, 25.0f, -0.8f, 19.0f, -0.8f, dx, dy, winCol);
+            // Cabin window row
+            for (int wx = -14; wx <= 12; wx += 4) {
+                spr.fillCircle(rotX((float)wx, -1.6f), rotY((float)wx, -1.6f), 1, winCol);
+            }
+        }
+    };
+
+    if (!isDim) {
+        renderPass(4, 4, true);
+        renderPass(2, 2, true);
+    }
+    renderPass(0, 0, false);
+}
+#endif
+static void drawWaveshareTakeoffPlane(TFT_eSprite &spr, int16_t x, int16_t cy, uint16_t shadowCol, bool isDim)
+{
+  const uint16_t crimson   = isDim ? 0x6000 : 0xD8A4;
+  const uint16_t fuselageW = isDim ? 0x5AEB : TFT_WHITE;
+  const uint16_t wingLight = isDim ? 0x4A69 : 0xDEFB;
+  const uint16_t wingShade = isDim ? 0x39E7 : 0x9CD3;
+  const uint16_t goldCol   = isDim ? 0x6300 : TFT_GOLD;
+  const uint16_t winCol    = isDim ? 0x2104 : 0x18E3;
+
+  auto drawPlanePass = [&](int16_t ox, int16_t oy, bool shadowPass) {
+    int16_t bx = x + ox;
+    int16_t by = cy + oy;
+
+    uint16_t cTail  = shadowPass ? shadowCol : crimson;
+    uint16_t cBody  = shadowPass ? shadowCol : fuselageW;
+    uint16_t cTrim  = shadowPass ? shadowCol : crimson;
+    uint16_t cWingT = shadowPass ? shadowCol : wingLight;
+    uint16_t cWingB = shadowPass ? shadowCol : wingShade;
+
+    // Far/upper swept wing
+    spr.fillTriangle(bx + 24, by - 2, bx + 42, by - 8, bx + 14, by - 24, cWingB);
+    spr.fillTriangle(bx + 14, by - 24, bx + 20, by - 24, bx + 42, by - 8, cWingB);
+
+    // Tail fin (Emirates crimson)
+    spr.fillTriangle(bx + 4, by + 10, bx + 16, by + 5, bx + 2, by - 14, cTail);
+    spr.fillTriangle(bx + 2, by - 14, bx + 8, by - 14, bx + 16, by + 5, cTail);
+    if (!shadowPass) {
+      spr.drawLine(bx + 5, by - 9, bx + 10, by - 1, goldCol);
+    }
+
+    // Horizontal rear stabilizer
+    spr.fillTriangle(bx + 2, by + 12, bx + 12, by + 8, bx + 1, by + 18, cWingB);
+
+    // Fuselage body angled ~24 deg upward-right
+    spr.fillTriangle(bx + 5, by + 11, bx + 8, by + 17, bx + 54, by - 8, cBody);
+    spr.fillTriangle(bx + 5, by + 11, bx + 54, by - 8, bx + 51, by - 14, cBody);
+    // Nose cone
+    spr.fillTriangle(bx + 51, by - 14, bx + 54, by - 8, bx + 63, by - 15, cBody);
+    spr.fillCircle(bx + 53, by - 11, 3, cBody);
+
+    // Lower belly crimson livery stripe
+    spr.drawLine(bx + 8, by + 16, bx + 54, by - 8, cTrim);
+    spr.drawLine(bx + 9, by + 17, bx + 53, by - 7, cTrim);
+
+    // Near/lower swept wing + under-wing engine pod
+    spr.fillTriangle(bx + 26, by + 5, bx + 43, by - 2, bx + 20, by + 25, cWingT);
+    spr.fillTriangle(bx + 20, by + 25, bx + 27, by + 25, bx + 43, by - 2, cWingT);
+    spr.fillRoundRect(bx + 30, by + 8, 11, 5, 2, cWingB);
+
+    if (!shadowPass) {
+      // Cockpit & cabin window dots
+      spr.fillTriangle(bx + 49, by - 12, bx + 55, by - 14, bx + 54, by - 11, winCol);
+      for (int i = 0; i < 6; i++) {
+        int16_t wx = bx + 16 + i * 5;
+        int16_t wy = by + 6 - (int16_t)roundf(i * 2.25f);
+        spr.fillRect(wx, wy, 2, 2, winCol);
+      }
+    }
+  };
+
+  if (!isDim) {
+    drawPlanePass(4, 4, true);
+    drawPlanePass(2, 2, true);
+  }
+  drawPlanePass(0, 0, false);
+}
 void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, bool isArrived, time_t rawLocal)
 {
   if (gF1ModeEnabled && !inDimClockMode) return;
   const bool bigCd = (DISP_W >= 600);
   const int16_t boxH = bigCd ? 104 : 52;
-  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : (bigCd ? wsLerpY(306, 256) : 164);
+#ifdef BOARD_WAVESHARE_43C
+  static int16_t sLastWsClockY = -1;
+  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : (bigCd ? wsLerpY(302, 260) : 164);
+  if (bigCd && !inDimClockMode && sLastWsClockY >= 0 && sLastWsClockY != boxY) {
+    int16_t minY = min(sLastWsClockY, boxY);
+    int16_t maxY = max((int16_t)(sLastWsClockY + boxH), (int16_t)(boxY + boxH));
+    int16_t spanH = maxY - minY;
+    if (spanH > 0 && spanH <= 180) {
+      TFT_eSprite cleanSpr(&tft);
+      cleanSpr.setColorDepth(16);
+      if (cleanSpr.createSprite(SCREEN_W, spanH) != nullptr) {
+        fillSpriteWithMaldivesSlice(cleanSpr, minY, spanH);
+        cleanSpr.pushSprite(0, minY);
+        cleanSpr.deleteSprite();
+      }
+    }
+  }
+  if (bigCd) sLastWsClockY = inDimClockMode ? -1 : boxY;
+#else
+  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : (bigCd ? 306 : 164);
+#endif
   const int16_t halfH = boxH / 2;
   HolidayState _hsNow = getHolidayState(rawLocal); int activeMode = (countdownClockMode == 0) ? ((_hsNow == HOLIDAY_ACTIVE) ? 1 : ((_hsNow == HOLIDAY_ENDED) ? 2 : 0)) : countdownClockMode;
   uint16_t mainCol = inDimClockMode ? 0x5AEB : gClockColor565;
@@ -320,26 +491,10 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
 
 #ifdef BOARD_WAVESHARE_43C
   if (bigCd) {
-    static int16_t sLastWsClockY = -1;
-    if (!inDimClockMode && sLastWsClockY >= 0 && sLastWsClockY != boxY) {
-      int16_t clearTop = min(sLastWsClockY, boxY);
-      int16_t clearBot = max((int16_t)(sLastWsClockY + boxH), (int16_t)(boxY + boxH));
-      int16_t clearH = clearBot - clearTop;
-      if (clearH > 0 && clearH <= 180) {
-        TFT_eSprite clrSpr(&tft);
-        clrSpr.setColorDepth(16);
-        if (clrSpr.createSprite(SCREEN_W, clearH) != nullptr) {
-          fillSpriteWithMaldivesSlice(clrSpr, clearTop, clearH);
-          clrSpr.pushSprite(0, clearTop);
-          clrSpr.deleteSprite();
-        }
-      }
-    }
-    sLastWsClockY = inDimClockMode ? -1 : boxY;
     if (countdownFgSprite.width() != SCREEN_W || countdownFgSprite.height() < boxH) {
       countdownFgSprite.deleteSprite();
       countdownFgSprite.setColorDepth(16);
-      countdownFgSprite.setColorDepth(16); if (countdownFgSprite.createSprite(SCREEN_W, 112) == nullptr) return;
+      if (countdownFgSprite.createSprite(SCREEN_W, 112) == nullptr) return;
     }
     countdownFgSprite.setSwapBytes(true);
     if (inDimClockMode) countdownFgSprite.fillSprite(TFT_BLACK);
@@ -351,8 +506,12 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     countdownFgSprite.setTextDatum(MC_DATUM);
     const int16_t bDigitW = compact ? 45 : 48;
     const int16_t bSepW   = compact ? 18 : 20;
+    const bool showPlaneIcon = (activeMode == 0 && !inDimClockMode);
+    const int16_t planeIconW = 68;
+    const int16_t planeGapW  = 16;
     int16_t bTotalW = 0;
     for (int i = 0; i < len; i++) bTotalW += (mainStr[i] == 58 || mainStr[i] == 46) ? bSepW : bDigitW;
+    if (showPlaneIcon) bTotalW += (planeGapW + planeIconW);
     const int16_t bStartX = (SCREEN_W - bTotalW) / 2;
     auto drawPass = [&](int16_t dx, int16_t dy, uint16_t fg) {
       int16_t cx = bStartX;
@@ -370,9 +529,12 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
     };
     if (!inDimClockMode) { drawPass(4, 4, shCol); drawPass(2, 2, shCol); }
     drawPass(0, 0, mainCol);
+    if (showPlaneIcon) {
+      int16_t planeX = bStartX + (bTotalW - planeIconW);
+      drawWaveshareTakeoffPlane(countdownFgSprite, planeX, (boxH / 2) + 2, shCol, inDimClockMode);
+    }
     countdownFgSprite.setTextSize(1);
     countdownFgSprite.unloadFont();
-    countdownFgSprite.setTextSize(1);
     countdownFgSprite.setTextDatum(TL_DATUM);
     countdownFgSprite.pushSprite(0, boxY, 0, 0, SCREEN_W, boxH);
     return;
@@ -619,20 +781,17 @@ static constexpr uint32_t WS_DOCK_ANIM_MS = 200;
 
 
 
-void wakeWaveshareDock()
-{
+void wakeWaveshareDock() {
     gWsDockVisible = true;
     gWsDockTargetOpen = true;
     gWsDockShowMs = millis();
-    startWaveshareDockAnim(true);
     gWaveshareChromeDirty = true;
+    startWaveshareDockAnim(true);
 }
 
-void closeWaveshareDock()
-{
+void closeWaveshareDock() {
     gWsDockTargetOpen = false;
     startWaveshareDockAnim(false);
-    gWaveshareChromeDirty = true;
 }
 
 void tickWaveshareDockAutoHide(bool isArrived)
@@ -816,7 +975,7 @@ void drawWaveshareTopAndBottomChrome()
     static bool sDockBgRestored = true;
 
     // A. Bottom Drag Handle & Clean Background Restoration when dock is hidden
-    if (!gWsDockVisible && gWsDockAnim <= 0.01f) {
+    if (!gWsDockVisible && !gWsTopMenuOpen && gWsDockAnim <= 0.01f) {
         if (!sDockBgRestored) {
             TFT_eSprite restoreSpr(&tft);
             restoreSpr.setColorDepth(16);
