@@ -43,6 +43,23 @@ if not exist "%BIN%" (
 
 if /I "%MODE%"=="ota" goto :do_ota
 
+set "ESPTOOL=%~dp0tools\esptool.exe"
+if exist "%ESPTOOL%" (
+  echo Uploading %BIN% to %MODE% via tools\esptool.exe...
+  if /I "%CHIP%"=="esp32s3" (
+    "%ESPTOOL%" --chip esp32s3 --port %MODE% --baud %BAUD% --before usb-reset --after watchdog-reset write-flash -z --flash-mode dio --flash-freq 80m --flash-size 16MB 0x0 "%~dp0firmware\waveshare-43c-bootloader.bin" 0x8000 "%~dp0firmware\waveshare-43c-partitions.bin" 0xe000 "%~dp0firmware\boot_app0.bin" 0x10000 "%BIN%"
+  ) else (
+    "%ESPTOOL%" --chip %CHIP% --port %MODE% --baud %BAUD% erase-region 0xe000 0x2000
+    "%ESPTOOL%" --chip %CHIP% --port %MODE% --baud %BAUD% write-flash -z 0x10000 "%BIN%"
+  )
+  if errorlevel 1 (
+    echo [ERROR] USB upload failed on %MODE%.
+    exit /b 1
+  )
+  echo [OK] USB upload complete!
+  exit /b 0
+)
+
 set "PY=%PIO_DIR%\penv\Scripts\python.exe"
 if not exist "%PY%" set "PY=python"
 
@@ -52,9 +69,9 @@ if errorlevel 1 (
   "%PY%" -m pip install -q intelhex pyserial
 )
 
-echo Uploading %BIN% to %MODE% via esptool...
+echo Uploading %BIN% to %MODE% via esptool.py...
 if /I "%CHIP%"=="esp32s3" (
-  "%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip esp32s3 --port %MODE% --baud %BAUD% --before default_reset --after hard_reset write_flash -z --flash_mode dio --flash_freq 80m --flash_size 16MB 0x0 "%~dp0firmware\waveshare-43c-bootloader.bin" 0x8000 "%~dp0firmware\waveshare-43c-partitions.bin" 0xe000 "%~dp0firmware\boot_app0.bin" 0x10000 "%BIN%"
+  "%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip esp32s3 --port %MODE% --baud %BAUD% --before usb_reset --after hard_reset write_flash -z --flash_mode dio --flash_freq 80m --flash_size 16MB 0x0 "%~dp0firmware\waveshare-43c-bootloader.bin" 0x8000 "%~dp0firmware\waveshare-43c-partitions.bin" 0xe000 "%~dp0firmware\boot_app0.bin" 0x10000 "%BIN%"
 ) else (
   "%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% erase_region 0xe000 0x2000
   "%PY%" "%PIO_DIR%\packages\tool-esptoolpy\esptool.py" --chip %CHIP% --port %MODE% --baud %BAUD% write_flash -z 0x10000 "%BIN%"
@@ -84,6 +101,6 @@ exit /b 0
 echo Usage:
 echo   upload.cmd az com3
 echo   upload.cmd az ota [ip_or_mdns]
-echo   upload.cmd ws com6
+echo   upload.cmd ws com8
 echo   upload.cmd ws ota [ip_or_mdns]
 exit /b 1

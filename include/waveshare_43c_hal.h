@@ -49,21 +49,21 @@ public:
       cfg.pin_vsync   = 3;
       cfg.pin_hsync   = 46;
       cfg.pin_pclk    = 7;
-      cfg.freq_write  = 14000000;
+      cfg.freq_write  = 12500000;
 
       cfg.hsync_polarity    = 0;
-      cfg.hsync_front_porch = 8;
-      cfg.hsync_pulse_width = 4;
-      cfg.hsync_back_porch  = 8;
+      cfg.hsync_front_porch = 16;
+      cfg.hsync_pulse_width = 8;
+      cfg.hsync_back_porch  = 16;
 
       cfg.vsync_polarity    = 0;
-      cfg.vsync_front_porch = 8;
-      cfg.vsync_pulse_width = 4;
-      cfg.vsync_back_porch  = 8;
+      cfg.vsync_front_porch = 16;
+      cfg.vsync_pulse_width = 8;
+      cfg.vsync_back_porch  = 16;
 
       cfg.pclk_active_neg   = 1;
       cfg.de_idle_high      = 0;
-      cfg.pclk_idle_high    = 0;
+      cfg.pclk_idle_high    = 1;
 
       _bus_instance.config(cfg);
       _panel_instance.setBus(&_bus_instance);
@@ -113,46 +113,62 @@ public:
         cached = 0;
         return false;
       }
-      if (!Wire.begin(8, 9)) {
-        cached = 0;
-        return false;
-      }
-      Wire.setTimeOut(50);
 
-      // Check if CH422G I/O expander is present (real Waveshare 4.3C board vs bare DevKitC-1)
-      Wire.beginTransmission(0x24);
-      if (Wire.endTransmission() == 0) {
-        // Put CH422G EXIO0..7 into push-pull output mode
-        Wire.beginTransmission(0x24);
-        Wire.write(0x01);
-        Wire.endTransmission();
+      lgfx::i2c::init(0, 8, 9);
 
-        // Deterministic GT911 address selection:
-        // Hold TP_INT (GPIO 4) LOW while pulsing TP_RST (EXIO1) LOW -> HIGH to lock address 0x5D
+      if (lgfx::i2c::beginTransaction(0, 0x24, 100000).has_value()) {
+        uint8_t outMode = 0x01;
+        lgfx::i2c::writeBytes(0, &outMode, 1); // CH422G output mode
+        lgfx::i2c::endTransaction(0);
+
+        // Hold TP_INT (GPIO 4) LOW while pulsing TP_RST (EXIO1) LOW -> HIGH to lock 0x5D
         pinMode(4, OUTPUT);
         digitalWrite(4, LOW);
 
-        // Assert TP_RST LOW (bit 1 = 0), keep LCD_RST (bit 3) & SD_CS (bit 4) HIGH, USB_SEL (bit 5) LOW
-        Wire.beginTransmission(0x38);
-        Wire.write((1 << 3) | (1 << 4));
-        Wire.endTransmission();
+        // EXIO1=0 (TP_RST LOW), EXIO2=1 (BL ON), EXIO3=1 (LCD_RST HIGH), EXIO4=1 (SD_CS HIGH)
+        if (lgfx::i2c::beginTransaction(0, 0x38, 100000).has_value()) {
+          uint8_t lowMask = (1 << 2) | (1 << 3) | (1 << 4);
+          lgfx::i2c::writeBytes(0, &lowMask, 1);
+          lgfx::i2c::endTransaction(0);
+        } else {
+          lgfx::i2c::endTransaction(0);
+        }
         delay(10);
 
-        // Release TP_RST HIGH (bit 1 = 1) + Backlight ON (bit 2 = 1) while GPIO 4 is still LOW
-        Wire.beginTransmission(0x38);
-        Wire.write((1 << 1) | (1 << 2) | (1 << 3) | (1 << 4));
-        Wire.endTransmission();
+        // Release EXIO1=1 (TP_RST HIGH) while GPIO 4 is still LOW
+        if (lgfx::i2c::beginTransaction(0, 0x38, 100000).has_value()) {
+          uint8_t highMask = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4);
+          lgfx::i2c::writeBytes(0, &highMask, 1);
+          lgfx::i2c::endTransaction(0);
+        } else {
+          lgfx::i2c::endTransaction(0);
+        }
         delay(8);
 
-        // Release TP_INT to floating input and wait 55ms per Goodix GT911 datasheet
         pinMode(4, INPUT);
         delay(55);
+      } else {
+        lgfx::i2c::endTransaction(0);
       }
 
-      Wire.beginTransmission(0x5D);
-      bool ok5d = (Wire.endTransmission() == 0);
-      Wire.beginTransmission(0x14);
-      bool ok14 = (Wire.endTransmission() == 0);
+      bool ok5d = lgfx::i2c::beginTransaction(0, 0x5D, 400000).has_value();
+      lgfx::i2c::endTransaction(0);
+
+      bool ok14 = false;
+      if (!ok5d) {
+        ok14 = lgfx::i2c::beginTransaction(0, 0x14, 400000).has_value();
+        lgfx::i2c::endTransaction(0);
+      }
+
+      if (ok14 && !ok5d) {
+        auto tcfg = _touch_instance.config();
+        tcfg.i2c_addr = 0x14;
+        _touch_instance.config(tcfg);
+      }
+      if (ok5d || ok14) {
+        _touch_instance.init();
+      }
+
       cached = (ok5d || ok14) ? 1 : 0;
     }
     return cached == 1;
@@ -396,29 +412,38 @@ inline void ws43cSetBacklight(bool on)
 {
   static int8_t hasCh422g = -1;
   if (hasCh422g == 0) return;
+
   if (hasCh422g < 0) {
     pinMode(8, INPUT_PULLUP);
     pinMode(9, INPUT_PULLUP);
     delayMicroseconds(50);
-    if (digitalRead(8) == LOW || digitalRead(9) == LOW || !Wire.begin(8, 9)) {
+    if (digitalRead(8) == LOW || digitalRead(9) == LOW) {
       hasCh422g = 0;
       return;
     }
-    Wire.setTimeOut(50);
-    Wire.beginTransmission(0x24);
-    hasCh422g = (Wire.endTransmission() == 0) ? 1 : 0;
+    lgfx::i2c::init(0, 8, 9);
+    bool found = lgfx::i2c::beginTransaction(0, 0x24, 100000).has_value();
+    lgfx::i2c::endTransaction(0);
+    hasCh422g = found ? 1 : 0;
     if (hasCh422g == 0) return;
   }
-  Wire.beginTransmission(0x24);
-  Wire.write(0x01); // CH422G output mode
-  Wire.endTransmission();
 
-  Wire.beginTransmission(0x38);
-  // EXIO1 (TP_RST)=1, EXIO2 (DISP/BL)=on, EXIO3 (LCD_RST)=1, EXIO4 (SD_CS)=1, EXIO5 (USB_SEL)=0
-  uint8_t mask = (1 << 1) | (1 << 3) | (1 << 4) | (on ? (1 << 2) : 0);
-  Wire.write(mask);
-  Wire.endTransmission();
+  if (lgfx::i2c::beginTransaction(0, 0x24, 100000).has_value()) {
+    uint8_t outMode = 0x01;
+    lgfx::i2c::writeBytes(0, &outMode, 1);
+    lgfx::i2c::endTransaction(0);
+  } else {
+    lgfx::i2c::endTransaction(0);
+  }
+
+  if (lgfx::i2c::beginTransaction(0, 0x38, 100000).has_value()) {
+    // EXIO1 (TP_RST)=1, EXIO2 (DISP/BL)=on, EXIO3 (LCD_RST)=1, EXIO4 (SD_CS)=1, EXIO5 (USB_SEL)=0
+    uint8_t mask = (1 << 1) | (1 << 3) | (1 << 4) | (on ? (1 << 2) : 0);
+    lgfx::i2c::writeBytes(0, &mask, 1);
+    lgfx::i2c::endTransaction(0);
+  } else {
+    lgfx::i2c::endTransaction(0);
+  }
 }
 
 #endif // BOARD_WAVESHARE_43C
-
