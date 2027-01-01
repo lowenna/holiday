@@ -1,3 +1,4 @@
+#include "markets.h"
 #include "web_portal.h"
 #include "display_config.h"
 #include "nvs_config.h"
@@ -566,6 +567,17 @@ otaServer.on("/sysinfo", HTTP_GET, handleSysInfo);
     if (ok) ESP.restart();
   }, handleOTAUpload);
 
+#ifdef BOARD_WAVESHARE_43C
+  otaServer.on("/marketsjson", HTTP_GET, []() {
+    otaServer.send(200, "application/json", getMarketsConfigJson());
+  });
+  otaServer.on("/savemarkets", HTTP_POST, []() {
+    String t = otaServer.hasArg("tickers") ? otaServer.arg("tickers") : "";
+    bool fx = otaServer.hasArg("show_fx") && (otaServer.arg("show_fx") == "1");
+    saveMarketsConfig(t, fx);
+    otaServer.send(200, "text/plain", "OK");
+  });
+#endif
   otaServer.begin();
   return mdnsOk;
 }

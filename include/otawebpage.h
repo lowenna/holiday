@@ -151,7 +151,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
 <body>
   <div class="tabs">
     <button type="button" class="tab-btn active" data-tab="settingsTab">Settings</button>
-    <button type="button" class="tab-btn" data-tab="screenTab">Screen</button>
+    <button type="button" class="tab-btn" id="marketsTabBtn" data-tab="marketsTab" style="display:none;">Markets</button><button type="button" class="tab-btn" data-tab="screenTab">Screen</button>
     <button type="button" class="tab-btn" data-tab="updateTab">Update</button>
     <button type="button" class="tab-btn" data-tab="infoTab">Info</button>
   </div>
@@ -262,6 +262,21 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         <div id="saveStatus" style="font-size:12px;color:#aaa;margin-top:6px;text-align:center;"></div>
       </div>
     </form>
+  </div>
+
+  <div id="marketsTab" class="tab-panel">
+    <div class="card">
+      <h2>Markets &amp; FX (Waveshare)</h2>
+      <label class="chk"><input type="checkbox" id="cShowFx" checked>Show GBP/USD Exchange Rate Badge</label>
+      <label class="field">Stock Tickers (up to 6, US or UK .L)</label>
+      <div id="tickerRows"></div>
+      <div class="url-row" style="margin-top:10px;">
+        <input type="text" id="newTickerInp" maxlength="14" placeholder="e.g. NVDA or BARC.L">
+        <button type="button" id="addTickerBtn">+ Add</button>
+      </div>
+      <button type="button" id="saveMarketsBtn" class="save-btn" style="margin-top:14px;">Save Watchlist</button>
+      <div id="marketsSaveStatus" style="font-size:12px;color:#aaa;margin-top:6px;text-align:center;"></div>
+    </div>
   </div>
 
   <div id="screenTab" class="tab-panel">
@@ -775,7 +790,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       fetch('/sysinfo')
         .then(function(r) { return r.json(); })
         .then(function(d) {
-          CURRENT_VER = d.fw || ""; if (d.board) CURRENT_BOARD = d.board; if (d.dispW && d.dispH) { DISP_W = d.dispW; DISP_H = d.dispH; const sb = document.getElementById("liveScreenBox"); if (sb) sb.style.aspectRatio = DISP_W + "/" + DISP_H; const pl = document.getElementById("previewSizeLabel"); if (pl) pl.innerHTML = "Screen Preview (" + DISP_W + "&times;" + DISP_H + " target)"; }
+          CURRENT_VER = d.fw || ""; if (d.board) { CURRENT_BOARD = d.board; const mb = document.getElementById("marketsTabBtn"); if (mb) mb.style.display = (CURRENT_BOARD === "waveshare") ? "block" : "none"; } if (d.dispW && d.dispH) { DISP_W = d.dispW; DISP_H = d.dispH; const sb = document.getElementById("liveScreenBox"); if (sb) sb.style.aspectRatio = DISP_W + "/" + DISP_H; const pl = document.getElementById("previewSizeLabel"); if (pl) pl.innerHTML = "Screen Preview (" + DISP_W + "&times;" + DISP_H + " target)"; }
           document.getElementById('devHost').textContent = d.hostname || "";
           document.getElementById('devVer').textContent = "v" + CURRENT_VER;
 
@@ -916,7 +931,7 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
         document.getElementById(target).classList.add('active');
         if (target === 'infoTab') {
           loadSysInfo(false);
-        } else if (target === 'screenTab') {
+        } else if (target === 'marketsTab') { loadMarketsTab(); } else if (target === 'screenTab') {
           loadScreenShot();
         }
         syncAutoRefresh();
@@ -1002,6 +1017,88 @@ const char OTA_PAGE_HTML[] PROGMEM = R"rawliteral(
       });
     });
 
+    let marketsTickers = ["MSFT","AMZN","AAPL","KO","LGEN.L","SSE.L"];
+    function renderTickerRows() {
+      const box = document.getElementById("tickerRows");
+      if (!box) return;
+      box.innerHTML = marketsTickers.map(function(sym, idx) {
+        return '<div style="display:flex;align-items:center;justify-content:space-between;background:#2c2c2e;padding:8px 10px;border-radius:8px;margin-top:6px;">' +
+               '<b style="color:#4dd0e1;font-family:monospace;font-size:15px;">' + sym + '</b>' +
+               '<div style="display:flex;gap:6px;">' +
+               '<button type="button" class="mini-reset" style="background:#37474f;" onclick="moveTicker(' + idx + ',-1)">&uarr;</button>' +
+               '<button type="button" class="mini-reset" style="background:#37474f;" onclick="moveTicker(' + idx + ',1)">&darr;</button>' +
+               '<button type="button" class="mini-reset" onclick="removeTicker(' + idx + ')">Remove</button>' +
+               '</div></div>';
+      }).join("");
+    }
+    window.moveTicker = function(idx, dir) {
+      const ni = idx + dir;
+      if (ni < 0 || ni >= marketsTickers.length) return;
+      const tmp = marketsTickers[idx];
+      marketsTickers[idx] = marketsTickers[ni];
+      marketsTickers[ni] = tmp;
+      renderTickerRows();
+    };
+    window.removeTicker = function(idx) {
+      marketsTickers.splice(idx, 1);
+      renderTickerRows();
+    };
+    function loadMarketsTab() {
+      fetch('/marketsjson')
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (d && d.tickers) {
+            marketsTickers = d.tickers.split(',').map(function(s) { return s.trim().toUpperCase(); }).filter(Boolean).slice(0, 6);
+          }
+          const chk = document.getElementById('cShowFx');
+          if (chk) chk.checked = (d.showFx !== false);
+          renderTickerRows();
+        })
+        .catch(function() { renderTickerRows(); });
+    }
+    const addTBtn = document.getElementById('addTickerBtn');
+    if (addTBtn) {
+      addTBtn.addEventListener('click', function() {
+        const inp = document.getElementById('newTickerInp');
+        const val = (inp.value || '').trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, '');
+        if (!val) return;
+        if (marketsTickers.length >= 6) {
+          document.getElementById('marketsSaveStatus').textContent = 'Maximum 6 tickers allowed.';
+          return;
+        }
+        if (marketsTickers.indexOf(val) === -1) {
+          marketsTickers.push(val);
+          renderTickerRows();
+        }
+        inp.value = '';
+      });
+    }
+    const saveMBtn = document.getElementById('saveMarketsBtn');
+    if (saveMBtn) {
+      saveMBtn.addEventListener('click', function() {
+        const st = document.getElementById('marketsSaveStatus');
+        const showFx = document.getElementById('cShowFx').checked ? '1' : '0';
+        const body = 'tickers=' + encodeURIComponent(marketsTickers.join(',')) + '&show_fx=' + showFx;
+        st.style.color = '#4dd0e1';
+        st.textContent = 'Saving watchlist...';
+        fetch('/savemarkets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: body
+        }).then(function(r) {
+          if (r.ok) {
+            st.style.color = '#69f0ae';
+            st.textContent = 'Saved! Tap Refresh in Markets on Waveshare.';
+          } else {
+            st.style.color = '#ff8a80';
+            st.textContent = 'Failed to save watchlist.';
+          }
+        }).catch(function() {
+          st.style.color = '#ff8a80';
+          st.textContent = 'Connection error.';
+        });
+      });
+    }
     loadSysInfo(true);
   </script>
 </body>

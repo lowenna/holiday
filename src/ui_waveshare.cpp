@@ -1,3 +1,4 @@
+#include "markets.h"
 // ============================================================================
 // ui_waveshare.cpp - Dedicated 800x480 PSRAM-Composited UI for Waveshare 4.3B/4.3C
 // Uses an atomic 800x480 16-bit PSRAM back-buffer (768 KB) for tear-free,
@@ -1013,7 +1014,7 @@ void drawWaveshareTopAndBottomChrome()
 
         drawFrostedGlassPill(dockSpr, 0, 0, dockW, dockH, 22, 0x18E3, 152, 0xDEFB, true);
 
-        const char *labels[6] = {"Holiday", "Formula 1", "ISS", "Sky", "Rain", "Settings"};
+        const char *labels[6] = {"Holiday", "Formula 1", "ISS", "Sky", "Markets", "Settings"};
         int16_t padX = 14;
         int16_t gapX = 10;
         int16_t tileW = (dockW - (padX * 2) - (gapX * 5)) / 6;
@@ -1159,7 +1160,8 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
                 gWsDockVisible = false;
                 gWsDockTargetOpen = false;
                 gWsDockAnim = 0.0f;
-                drawWeatherDetailPopup();
+                openMarketsScreen();
+                renderWaveshareHomeComposited(false);
             } else if (idx == 5) {
                 gWsDockVisible = false;
                 gWsDockTargetOpen = false;
