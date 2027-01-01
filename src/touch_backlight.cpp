@@ -260,7 +260,7 @@ void updateAutoBacklight(bool hasValidTime)
   {
     currentBacklightLevel = target;
 #ifdef BOARD_WAVESHARE_43C
-    ws43cSetBacklight(currentBacklightLevel > 10);
+    ws43cSetBacklight(inDimClockMode || currentBacklightLevel > 10);
 #else
     ledcWrite(0, currentBacklightLevel);
 #endif

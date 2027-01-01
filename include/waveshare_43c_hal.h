@@ -102,6 +102,24 @@ public:
     setPanel(&_panel_instance);
   }
 
+  bool isWaveshare43C()
+  {
+    static int8_t cached = -1;
+    if (cached < 0) {
+      if (!hasTouchHardware()) {
+        cached = 0;
+        return false;
+      }
+      lgfx::i2c::init(0, 8, 9);
+      auto id1 = lgfx::i2c::readRegister8(0, 0x18, 0xFD, 100000);
+      auto id2 = lgfx::i2c::readRegister8(0, 0x18, 0xFE, 100000);
+      bool hasEs8311 = (id1.has_value() && id1.value() == 0x83) ||
+                       (id2.has_value() && id2.value() == 0x11);
+      cached = hasEs8311 ? 1 : 0;
+    }
+    return cached == 1;
+  }
+
   bool hasTouchHardware()
   {
     static int8_t cached = -1;

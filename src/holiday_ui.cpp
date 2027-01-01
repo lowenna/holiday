@@ -587,26 +587,31 @@ void drawWaveshareTopAndBottomChrome()
 
   if (gWsTopMenuOpen)
   {
-    int mx = 150, my = 18, mw = 500, mh = 248;
+    bool is43C = tft.isWaveshare43C();
+    int mx = 150, my = 18, mw = 500, mh = is43C ? 248 : 196;
     tft.fillRoundRect(mx, my, mw, mh, 20, 0x0842);
     tft.drawRoundRect(mx, my, mw, mh, 20, 0x055B);
     tft.fillRoundRect((DISP_W - 80) / 2, my + mh - 12, 80, 5, 2, 0x9CD3);
     tft.setTextDatum(TL_DATUM); tft.setTextColor(0xCE79, 0x0842);
-    bool blOn = (currentBacklightLevel > 10);
-    tft.drawString(blOn ? "Backlight  ON" : "Backlight  OFF", mx + 30, my + 20, 2);
-    tft.fillRoundRect(mx + 30, my + 40, mw - 60, 22, 11, 0x18E3);
-    tft.fillRoundRect(mx + 30, my + 40, blOn ? (mw - 60) : 22, 22, 11, blOn ? 0x07FF : 0x52AA);
-    tft.drawString(gMasterVolumePct == 0 ? "Volume  Muted" : ("Volume  " + String(gMasterVolumePct) + "%"), mx + 30, my + 76, 2);
-    tft.fillRoundRect(mx + 30, my + 96, mw - 60, 22, 11, 0x18E3);
-    tft.fillRoundRect(mx + 30, my + 96, max(22, ((mw - 60) * (int)gMasterVolumePct) / 100), 22, 11, gMasterVolumePct == 0 ? 0x52AA : 0x07E0);
+    int yOff = 0;
+    if (is43C) {
+      bool blOn = (currentBacklightLevel > 10);
+      tft.drawString(blOn ? "Backlight  ON" : "Backlight  OFF", mx + 30, my + 20, 2);
+      tft.fillRoundRect(mx + 30, my + 40, mw - 60, 22, 11, 0x18E3);
+      tft.fillRoundRect(mx + 30, my + 40, blOn ? (mw - 60) : 22, 22, 11, blOn ? 0x07FF : 0x52AA);
+      yOff = 56;
+    }
+    tft.drawString(gMasterVolumePct == 0 ? "Volume  Muted" : ("Volume  " + String(gMasterVolumePct) + "%"), mx + 30, my + 20 + yOff, 2);
+    tft.fillRoundRect(mx + 30, my + 40 + yOff, mw - 60, 22, 11, 0x18E3);
+    tft.fillRoundRect(mx + 30, my + 40 + yOff, max(22, ((mw - 60) * (int)gMasterVolumePct) / 100), 22, 11, gMasterVolumePct == 0 ? 0x52AA : 0x07E0);
     int bw = (mw - 76) / 2;
     const char *bLabels[2] = {"Settings & QR", "Dim Screen"};
     for (int i = 0; i < 2; i++) {
       int bx = mx + 30 + i * (bw + 16);
-      tft.fillRoundRect(bx, my + 140, bw, 76, 14, 0x18E3);
-      tft.drawRoundRect(bx, my + 140, bw, 76, 14, 0x4A69);
+      tft.fillRoundRect(bx, my + 84 + yOff, bw, 76, 14, 0x18E3);
+      tft.drawRoundRect(bx, my + 84 + yOff, bw, 76, 14, 0x4A69);
       tft.setTextDatum(MC_DATUM); tft.setTextColor(TFT_WHITE, 0x18E3);
-      tft.drawString(bLabels[i], bx + bw / 2, my + 178, 4);
+      tft.drawString(bLabels[i], bx + bw / 2, my + 122 + yOff, 4);
     }
     return;
   }
@@ -638,14 +643,16 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
   gWsDockLastTouchMs = millis();
   Serial.printf("[DOCK] tap tx=%u ty=%u visible=%d topMenu=%d\n", tx, ty, (int)gWsDockVisible, (int)gWsTopMenuOpen);
   if (gWsTopMenuOpen) {
-    int mx = 150, my = 18, mw = 500, mh = 248;
+    bool is43C = tft.isWaveshare43C();
+    int mx = 150, my = 18, mw = 500, mh = is43C ? 248 : 196;
+    int yOff = is43C ? 56 : 0;
     if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh) {
-      if (ty >= my + 32 && ty <= my + 70 && tx >= mx + 30 && tx <= mx + mw - 30) {
+      if (is43C && ty >= my + 32 && ty <= my + 70 && tx >= mx + 30 && tx <= mx + mw - 30) {
         extern uint8_t gBacklightMode;
         bool turnOn = ((int)tx > (mx + mw / 2));
         gBacklightMode = turnOn ? 0 : 3;
         currentBacklightLevel = turnOn ? 255 : 0; ws43cSetBacklight(turnOn);
-      } else if (ty >= my + 88 && ty <= my + 126 && tx >= mx + 30 && tx <= mx + mw - 30) {
+      } else if (ty >= my + 32 + yOff && ty <= my + 70 + yOff && tx >= mx + 30 && tx <= mx + mw - 30) {
         int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);
         gMasterVolumePct = (pct < 8) ? 0 : (uint8_t)constrain(pct, 0, 100);
         gSoundEnabled = (gMasterVolumePct > 0);
@@ -653,7 +660,7 @@ bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
         prefs.begin("display", false);
         prefs.putBool("sound_enabled", gSoundEnabled); prefs.putUChar("master_vol", gMasterVolumePct);
         prefs.end();
-      } else if (ty >= my + 136 && ty <= my + 220) {
+      } else if (ty >= my + 80 + yOff && ty <= my + 164 + yOff) {
         int bw = (mw - 76) / 2, col = ((int)tx - (mx + 30)) / (bw + 16);
         gWsTopMenuOpen = false;
         if (col == 0) openWebPortalScreen();

@@ -505,7 +505,7 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
   lastInteractionMillis = millis();
   lastBacklightBoostMs = millis();
 
-  if (inDimClockMode)
+  if (inDimClockMode || currentBacklightLevel == 0)
   {
     isClockModePillVisible = false; isForecastPillVisible = false;
     if (gF1ModeEnabled) gSelectedF1Round = -1;
@@ -711,7 +711,7 @@ void loop()
       {
         holidayCelebrated = true;
         isClockModePillVisible = false; isForecastPillVisible = false; isWeatherPopupOpen = false;
-        if (inDimClockMode) wakeFromDimClockMode(true); else { drawWhere(true); drawWeatherBadge(); }
+        if (inDimClockMode || currentBacklightLevel == 0) wakeFromDimClockMode(true); else { drawWhere(true); drawWeatherBadge(); }
         playHolidayFanfare();
       }
     }

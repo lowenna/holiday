@@ -198,7 +198,13 @@ void drawBootWelcomeScreen(const String &savedSsid)
 
   tft.setFreeFont(nullptr); tft.setTextFont(fnt); tft.setTextSize(1);
   tft.setTextDatum(MR_DATUM); tft.setTextColor(UI_TEXT_MUTED, UI_CARD);
-  tft.drawString("v" + String(FW_VERSION), DISP_W - 14, hdrH / 2, fnt);
+  #ifdef BOARD_WAVESHARE_43C
+  const char *hwTag = !tft.hasTouchHardware() ? "S3 Headless" : (tft.isWaveshare43C() ? "4.3C" : "4.3B");
+  String verBadge = String(hwTag) + "  v" + String(FW_VERSION);
+#else
+  String verBadge = "v" + String(FW_VERSION);
+#endif
+  tft.drawString(verBadge, DISP_W - 14, hdrH / 2, fnt);
   tft.setTextDatum(TL_DATUM);
 
   if (savedSsid.length() > 0)
