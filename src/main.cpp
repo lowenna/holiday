@@ -1,3 +1,4 @@
+﻿extern volatile bool gAbortActiveSubScreen;
 #include "display_config.h"
 #include <WiFiManager.h>
 #include <WiFiMulti.h>
@@ -64,7 +65,7 @@ extern bool stepSelectedF1Round(int delta);
 extern bool hasF1CalendarLoaded();
 
 constexpr int16_t SCREEN_W = DISP_W;
-constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 322 : 169;
+constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 310 : 169;
 constexpr int16_t COUNTDOWN_H = (DISP_W >= 600) ? 104 : 48;
 const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
 
@@ -604,6 +605,21 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
 
 void loop()
 {
+#ifdef BOARD_WAVESHARE_43C
+  {
+    uint16_t escX = 0, escY = 0;
+    if (gF1ModeEnabled && getTouchPixel(escX, escY) && escX >= (DISP_W - 150) && escY <= 95) {
+      gF1ModeEnabled = false;
+      gAbortActiveSubScreen = true;
+      drawStaticBackgroundImage();
+      displaySSIDAndWhen();
+      drawWeatherBadge();
+      drawWhere(true);
+      delay(180);
+      return;
+    }
+  }
+#endif
   static time_t lastRenderedSec = 0;
   static bool blinkState = false;
   static unsigned long lastWifiCheckMs = 0, lastF1FetchMs = 0, lastF1SplashTickMs = 0;
@@ -767,16 +783,28 @@ void loop()
 #endif
   }
 
+  #ifdef BOARD_WAVESHARE_43C
+  if (!gF1ModeEnabled && !inDimClockMode) {
+    float maxWxS = 1400.0f;
+    extern void stepWaveshareWeatherMomentum();
+    stepWaveshareWeatherMomentum();
+  }
+#endif
   uint32_t elapsedMs = millis() - loopStartMs;
   if (elapsedMs > gMaxLoopMs) gMaxLoopMs = elapsedMs;
   #ifdef BOARD_WAVESHARE_43C
   extern bool tickWeatherRibbonInertia();
   extern bool isWaveshareTouchActive();
   bool wxGliding = tickWeatherRibbonInertia();
-  bool fastCadence = (wxGliding || isWaveshareTouchActive());
+  extern bool gWsDockAnimating; bool fastCadence = (wxGliding || gWsDockAnimating || isWaveshareTouchActive());
   delay(fastCadence ? 1 : 25);
 #else
+  #ifdef BOARD_WAVESHARE_43C
+  extern bool isWaveshareTouchOrInertiaActive();
+  if (isWaveshareTouchOrInertiaActive()) { delay(1); } else { delay(25); }
+#else
   delay(25);
+#endif
 #endif
 }
 

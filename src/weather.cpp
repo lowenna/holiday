@@ -1,3 +1,4 @@
+﻿extern volatile bool gAbortActiveSubScreen;
 #include "nvs_config.h"
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
@@ -31,7 +32,14 @@ int16_t WHERE_Y = 36;
 int16_t WHERE_H = 26;
 
 static constexpr int16_t WX_SCREEN_W = DISP_W;
-static constexpr int16_t HOURLY_Y = (DISP_W >= 600) ? 156 : 86;
+#ifdef BOARD_WAVESHARE_43C
+extern float gWsDockAnim;
+extern int16_t wsLerpY(int16_t yHidden, int16_t yShown);
+#define WS_HOURLY_Y wsLerpY(152, 126)
+#else
+#define WS_HOURLY_Y 160
+#endif
+static constexpr int16_t HOURLY_Y = (DISP_W >= 600) ? 144 : 86;
 static constexpr int16_t HOURLY_H = (DISP_W >= 600) ? 132 : 61;
 
 bool isForecastPillVisible = false;
@@ -391,7 +399,9 @@ void drawHourlyForecastBar()
     const int16_t boxH = bigWx ? 124 : 51;
     const int16_t bandH = bigWx ? 72 : 31;
 
-    float maxScrollPx = max(0.0f, (float)((ribbonCount - 8) * stepPx));
+    int16_t visAreaW = WX_SCREEN_W - (startX * 2);
+    int16_t totalCardsW = (ribbonCount * stepPx) - gapW;
+    float maxScrollPx = max(0.0f, (float)(totalCardsW - visAreaW));
     if (!bigWx)
     {
         int pageStart = 0;
@@ -401,7 +411,7 @@ void drawHourlyForecastBar()
         else if (forecastViewMode == 4) pageStart = min(hrCntSnap + 8, max(0, ribbonCount - 8));
         gWeatherRibbonScrollPx = (float)(pageStart * stepPx);
     }
-    gWeatherRibbonScrollPx = constrain(gWeatherRibbonScrollPx, 0.0f, maxScrollPx);
+    gWeatherRibbonScrollPx = constrain(gWeatherRibbonScrollPx, -46.0f, maxScrollPx + 46.0f);
 
 #ifdef BOARD_WAVESHARE_43C
     if (bigWx)
@@ -454,7 +464,7 @@ void drawHourlyForecastBar()
         String curBg = String(gBgSetting);
         if (sBgClearSpr->getBuffer() && sBgFrostSpr->getBuffer() && (sWeatherCacheDirty || sCachedBgName != curBg))
         {
-            fillSpriteWithMaldivesSlice(*((TFT_eSprite *)sBgClearSpr), HOURLY_Y, HOURLY_H);
+            fillSpriteWithMaldivesSlice(*((TFT_eSprite *)sBgClearSpr), WS_HOURLY_Y, HOURLY_H);
             sBgClearSpr->pushSprite(sBgFrostSpr, 0, 0);
             for (int16_t y = 0; y < boxH; y++)
             {
@@ -584,18 +594,7 @@ void drawHourlyForecastBar()
             sRibbonSpr->pushSprite(sViewSpr, startX - scrollInt, 0, TFT_BLACK);
             sViewSpr->clearClipRect();
 
-            if (maxScrollPx > 1.0f)
-            {
-                int16_t trackW = 280;
-                int16_t trackX = (WX_SCREEN_W - trackW) / 2;
-                int16_t barY = boxH + 4;
-                sViewSpr->fillRoundRect(trackX, barY, trackW, 4, 2, 0x18E3);
-                int16_t thumbW = max(36, (trackW * 8) / ribbonCount);
-                int16_t thumbX = trackX + (int16_t)roundf((gWeatherRibbonScrollPx / maxScrollPx) * (float)(trackW - thumbW));
-                bool inDays = ((firstIdx + 4) >= hrCntSnap);
-                sViewSpr->fillRoundRect(thumbX, barY, thumbW, 4, 2, inDays ? TFT_GOLD : TFT_CYAN);
-            }
-            sViewSpr->pushSprite(0, HOURLY_Y);
+            sViewSpr->pushSprite(0, WS_HOURLY_Y);
             return;
         }
     }
@@ -764,7 +763,7 @@ bool tickWeatherRibbonInertia()
         gWeatherRibbonScrollPx += sWeatherVelPxPerMs * (float)dt;
         if (gWeatherRibbonScrollPx <= 0.0f || gWeatherRibbonScrollPx >= maxScrollPx)
         {
-            gWeatherRibbonScrollPx = constrain(gWeatherRibbonScrollPx, 0.0f, maxScrollPx);
+            gWeatherRibbonScrollPx = constrain(gWeatherRibbonScrollPx, -46.0f, maxScrollPx + 46.0f);
             sWeatherVelPxPerMs = 0.0f;
         }
         else
@@ -1036,6 +1035,7 @@ void hideForecastPill()
 
 void showForecastPill()
 {
+  if (DISP_W >= 600) return;
     String label;
     uint16_t borderCol = TFT_DARKCYAN;
     uint16_t dotCol    = TFT_CYAN;
@@ -1132,7 +1132,8 @@ void showForecastPill()
     bgSpr.pushSprite(0, stripY);
     bgSpr.deleteSprite();
 
-    isForecastPillVisible = true;
+    if (DISP_W >= 600) return;
+  isForecastPillVisible = true;
     forecastPillShownMs = millis();
 }
 
@@ -1161,20 +1162,6 @@ bool handleWeatherForecastTouch(uint16_t tx, uint16_t ty)
         {
             closeWeatherDetailPopup(getHolidayState(time(nullptr)) == HOLIDAY_ACTIVE);
         }
-        return true;
-    }
-
-    // 2. Tapping the top current weather summary (or destination title on Waveshare) opens Page 1 of the detail popup
-    const int16_t topMinY = (DISP_W >= 600) ? 44 : 0;
-    const int16_t topMaxY = (DISP_W >= 600) ? 112 : 28;
-    const int16_t topMinX = (DISP_W >= 600) ? 140 : 46;
-    const int16_t topMaxX = DISP_W - ((DISP_W >= 600) ? 140 : 95);
-    if (hasTempSnap && ty >= topMinY && ty <= topMaxY && tx >= topMinX && tx <= topMaxX)
-    {
-        isWeatherPopupOpen = true;
-        weatherPopupPage = 0;
-        weatherPopupOpenedMs = millis();
-        drawWeatherDetailPopup();
         return true;
     }
 
@@ -1741,3 +1728,9 @@ void startBackgroundWeatherFetch()
 
 
 
+
+
+#ifdef BOARD_WAVESHARE_43C
+extern bool tickWaveshareWeatherMomentum(float &scrollX, float maxScroll);
+void stepWaveshareWeatherMomentum() { /* handled by tickWeatherRibbonInertia() */ }
+#endif

@@ -113,3 +113,14 @@ publish.cmd
 ```
 
 https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/ai_context.txt
+
+
+## Waveshare 4.3B / 4.3C & Dual-Target UI Progress
+
+* **Hardware & Flashing Baseline (Waveshare 4.3B / 4.3C / S3 Headless)**:
+  * Tuned ST7262 `800x480` RGB panel timings (`12.5 MHz` PCLK, `16 / 8 / 16` sync porches, `pclk_idle_high = 1`) for rock-solid display sync without PSRAM contention or BIST fallback.
+  * Updated `upload.cmd` to use `esptool v5.7.0` with `--before usb-reset --after watchdog-reset` for button-free `COM8` flashing alongside Wi-Fi OTA.
+  * Added runtime I2C hardware detection (`4.3C`, `4.3B`, and `S3 Headless`) shown on the startup screen (`4.3B  v...`), automatically hiding the PWM brightness slider on the 4.3B's digital on/off backlight.
+* **iPhone/macOS-Style Touch & Swipe UX (Waveshare `800x480`)**:
+  * **60 fps Frosted Weather Ribbon**: Combined all 24 hourly + 16 daily forecast slots into a single PSRAM-cached horizontal ribbon (`delay(0); yield();` during active drag/inertia) with smooth momentum scrolling and no pagination pills.
+  * **macOS-Style Translucent Dock & Control Center**: Added a contiguous frosted glass dock (`Holiday | Formula 1 | ISS | Sky | Rain | Settings`) with a swept red/white F1 emblem, active-mode border highlight, and explicit swipe-only triggers (swipe down from top for Control Center, swipe up from bottom for Dock) while keeping the `320x240` AZ-Touch build intact.

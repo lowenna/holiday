@@ -1,3 +1,4 @@
+extern volatile bool gAbortActiveSubScreen;
 #include "iss.h"
 #include "display_config.h"
 #include "audio.h"

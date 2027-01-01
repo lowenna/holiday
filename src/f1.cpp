@@ -1,3 +1,4 @@
+extern volatile bool gAbortActiveSubScreen;
 #include "f1.h"
 #include "nvs_config.h"
 #include "display_config.h"
@@ -2601,6 +2602,7 @@ static void renderF1HubPage(int activeTab, int pageOffset)
 }
 void openF1HubScreen()
 {
+  int16_t sF1CalScrollY = 0; (void)sF1CalScrollY;
   topTimeSprite.deleteSprite();
   countdownFgSprite.deleteSprite();
 

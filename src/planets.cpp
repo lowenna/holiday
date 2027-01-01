@@ -1,3 +1,4 @@
+extern volatile bool gAbortActiveSubScreen;
 #include "nvs_config.h"
 #include "planets.h"
 #include "display_config.h"

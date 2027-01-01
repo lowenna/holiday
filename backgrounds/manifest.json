@@ -1,5 +1,12 @@
 {
   "backgrounds": [
-    { "id": "horubadhoo_john", "name": "Horubadhoo (John)" }
+    {
+      "id": "horubadhoo_john",
+      "name": "Horubadhoo (John)"
+    },
+    {
+      "id": "hurgada_titanic",
+      "name": "Hurghada (Titanic)"
+    }
   ]
 }
