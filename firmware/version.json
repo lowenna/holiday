@@ -1,8 +1,8 @@
 {
-  "version": "2027.01.01.1344",
+  "version": "2027.01.01.1435",
   "versions": {
-    "aztouch": "2027.01.01.1344",
-    "waveshare-43c": "2027.01.01.1344"
+    "aztouch": "2027.01.01.1435",
+    "waveshare-43c": "2027.01.01.1435"
   },
   "url": "https://raw.githubusercontent.com/lowenna/holiday/refs/heads/master/firmware/firmware-aztouch.bin",
   "urls": {

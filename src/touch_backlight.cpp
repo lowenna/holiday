@@ -284,12 +284,20 @@ void wakeFromDimClockMode(bool redrawScreen)
   (void)redrawScreen;
 }
 
-
 #ifdef BOARD_WAVESHARE_43C
 static bool sWsTouchActive = false;
 static uint16_t sWsStartX = 0, sWsStartY = 0;
 static uint16_t sWsCurrX = 0, sWsCurrY = 0;
+static uint16_t sWsPrevX = 0;
+static unsigned long sWsPrevMs = 0;
+static float sWsInstVelPxPerMs = 0.0f;
+static bool sWsDraggingWeather = false;
 static int8_t sWsSwipeDir = 0; // 1=Down, 2=Up, 3=Left, 4=Right
+
+bool isWaveshareTouchActive()
+{
+  return sWsTouchActive;
+}
 
 int8_t consumeWaveshareSwipe()
 {
@@ -300,8 +308,17 @@ int8_t consumeWaveshareSwipe()
 
 void updateWaveshareGestures()
 {
+  extern bool gF1ModeEnabled;
+  extern bool inDimClockMode;
+  extern bool isWeatherPopupOpen;
+  extern void scrollWeatherRibbonByPx(float deltaPx, bool snapToSlot);
+  extern void releaseWeatherRibbonWithVelocity(float velPxPerMs);
+  extern void stopWeatherRibbonInertia();
+
   uint16_t tx = 0, ty = 0;
   bool hasTouch = (gVirtualSwipeSteps > 0) ? getTouchPixel(tx, ty) : tft.getTouch(&tx, &ty);
+  unsigned long nowMs = millis();
+
   if (hasTouch)
   {
     if (!sWsTouchActive)
@@ -309,13 +326,57 @@ void updateWaveshareGestures()
       sWsTouchActive = true;
       sWsStartX = tx;
       sWsStartY = ty;
+      sWsCurrX = tx;
+      sWsCurrY = ty;
+      sWsPrevX = tx;
+      sWsPrevMs = nowMs;
+      sWsInstVelPxPerMs = 0.0f;
+      sWsDraggingWeather = false;
+      if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen && ty >= 152 && ty <= 292)
+      {
+        stopWeatherRibbonInertia();
+      }
     }
-    sWsCurrX = tx;
-    sWsCurrY = ty;
+    else
+    {
+      int16_t stepDx = (int16_t)tx - (int16_t)sWsCurrX;
+      int16_t totalDx = (int16_t)tx - (int16_t)sWsStartX;
+      int16_t totalDy = (int16_t)ty - (int16_t)sWsStartY;
+      unsigned long dt = nowMs - sWsPrevMs;
+      if (dt > 0)
+      {
+        float v = (float)(-(int16_t)(tx - sWsPrevX)) / (float)dt;
+        sWsInstVelPxPerMs = (sWsInstVelPxPerMs * 0.45f) + (v * 0.55f);
+        sWsPrevX = tx;
+        sWsPrevMs = nowMs;
+      }
+
+      if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen && sWsStartY >= 152 && sWsStartY <= 292)
+      {
+        if (!sWsDraggingWeather && abs(totalDx) > 4 && abs(totalDx) > abs(totalDy))
+        {
+          sWsDraggingWeather = true;
+        }
+        if (sWsDraggingWeather && stepDx != 0)
+        {
+          scrollWeatherRibbonByPx((float)(-stepDx), false);
+        }
+      }
+      sWsCurrX = tx;
+      sWsCurrY = ty;
+    }
   }
   else if (sWsTouchActive)
   {
     sWsTouchActive = false;
+    if (sWsDraggingWeather)
+    {
+      sWsDraggingWeather = false;
+      float coastVel = (nowMs - sWsPrevMs <= 90UL) ? sWsInstVelPxPerMs : 0.0f;
+      releaseWeatherRibbonWithVelocity(coastVel);
+      sWsSwipeDir = 0;
+      return;
+    }
     int16_t dx = (int16_t)sWsCurrX - (int16_t)sWsStartX;
     int16_t dy = (int16_t)sWsCurrY - (int16_t)sWsStartY;
     if (abs(dy) > 55 && abs(dy) > abs(dx))

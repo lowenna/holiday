@@ -217,7 +217,7 @@ void drawWhere(bool isArrived){
   if(gF1ModeEnabled){F1SessionInfo ns={};String gp,loc;int r=0,sn=2026;if(getNextF1Session(ns,gp,loc,r,sn)){labelText=loc.length()>0?loc:gp;subPillText="Next: "+String(ns.fullName);}else{labelText="Formula 1";subPillText=f1FetchInProgress?"Syncing schedule...":"Waiting for F1 data";}}
   if(labelText.length()==0)labelText="Holiday";
   if(DISP_W>=600){
-    const int16_t boxY=TOP_BAR_H+2,boxH=72;
+    const int16_t boxY=TOP_BAR_H+16,boxH=72;
     if(countdownFgSprite.width()!=SCREEN_W||countdownFgSprite.height()<boxH){countdownFgSprite.deleteSprite();countdownFgSprite.setColorDepth(16);if(countdownFgSprite.createSprite(SCREEN_W,112)==nullptr)return;}
     fillSpriteWithMaldivesSlice(countdownFgSprite,boxY,boxH);
     countdownFgSprite.loadFont(NotoSansBold36);
@@ -249,7 +249,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   if (gF1ModeEnabled && !inDimClockMode) return;
   const bool bigCd = (DISP_W >= 600);
   const int16_t boxH = bigCd ? 104 : 52;
-  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : (bigCd ? 286 : 164);
+  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : (bigCd ? 322 : 164);
   const int16_t halfH = boxH / 2;
   HolidayState _hsNow = getHolidayState(rawLocal); int activeMode = (countdownClockMode == 0) ? ((_hsNow == HOLIDAY_ACTIVE) ? 1 : ((_hsNow == HOLIDAY_ENDED) ? 2 : 0)) : countdownClockMode;
   uint16_t mainCol = inDimClockMode ? 0x5AEB : gClockColor565;
@@ -483,225 +483,275 @@ void openInAppSetup() {
 }
 
 #ifdef BOARD_WAVESHARE_43C
-static bool gWsDockVisible = true;
-static unsigned long gWsDockLastTouchMs = 1;
 bool gWsTopMenuOpen = false;
-extern uint8_t gMasterVolumePct;
-extern void openPlanetsTrackerScreen();
+bool gWsDockVisible = false;
+static uint32_t gWsDockShowMs = 0;
+
+void drawWaveshareTopAndBottomChrome();
 
 void wakeWaveshareDock()
 {
+  bool wasHidden = !gWsDockVisible;
   gWsDockVisible = true;
-  gWsDockLastTouchMs = millis();
+  gWsDockShowMs = millis();
+  if (wasHidden) {
+    drawWaveshareTopAndBottomChrome();
+  }
 }
-void drawWaveshareTopAndBottomChrome();
 
-void tickWaveshareDockAutoHide(bool isArrived)
+void tickWaveshareDockAutoHide(bool forceHide)
 {
-  if (gWsDockVisible && (millis() - gWsDockLastTouchMs > 10000UL))
-  {
+  if (!gWsDockVisible) return;
+  if (forceHide || (gWsDockShowMs > 0 && (millis() - gWsDockShowMs) > 6500UL)) {
     gWsDockVisible = false;
-    if (gF1ModeEnabled) { extern void drawF1RoundPanel(); drawF1RoundPanel(); } else { fillSpriteWithMaldivesSlice(countdownFgSprite, DISP_H - 82, 82); countdownFgSprite.pushSprite(0, DISP_H - 82, 0, 0, SCREEN_W, 82); } drawWaveshareTopAndBottomChrome();
+    gWsDockShowMs = 0;
+    if (gF1ModeEnabled) {
+      extern void drawF1RoundPanel();
+      drawF1RoundPanel();
+    } else {
+      fillSpriteWithMaldivesSlice(countdownFgSprite, DISP_H - 108, 108);
+      countdownFgSprite.pushSprite(0, DISP_H - 108, 0, 0, SCREEN_W, 108);
+    }
+    drawWaveshareTopAndBottomChrome();
   }
 }
 
 static void drawDockIcon(int idx, int cx, int cy)
 {
-  const uint16_t dockBg = 0x0842;
   if (idx == 0) {
-    for (int a = 0; a < 360; a += 30) {
-      float rad = a * 0.0174533f;
-      int r1 = (a % 60 == 0) ? 11 : 12;
-      int r2 = (a % 60 == 0) ? 16 : 14;
-      uint16_t rayCol = (a % 60 == 0) ? 0xFFE0 : 0xFD20;
-      tft.drawLine(cx + (int)roundf(cosf(rad) * r1), cy + (int)roundf(sinf(rad) * r1),
-                   cx + (int)roundf(cosf(rad) * r2), cy + (int)roundf(sinf(rad) * r2), rayCol);
-    }
-    tft.fillCircle(cx, cy, 9, 0xFD20);
-    tft.fillCircle(cx, cy, 7, 0xFFE0);
-    tft.fillCircle(cx - 2, cy - 2, 3, 0xFFF4);
-  }
-  else if (idx == 1) {
-    tft.fillRoundRect(cx - 17, cy - 8, 9, 16, 2, 0xD480);
-    tft.drawRoundRect(cx - 17, cy - 8, 9, 16, 2, 0xFFE0);
-    tft.drawFastHLine(cx - 16, cy - 3, 7, 0x8B20);
-    tft.drawFastHLine(cx - 16, cy + 3, 7, 0x8B20);
-    tft.drawFastVLine(cx - 13, cy - 7, 14, 0x8B20);
-    tft.fillRoundRect(cx + 8, cy - 8, 9, 16, 2, 0xD480);
-    tft.drawRoundRect(cx + 8, cy - 8, 9, 16, 2, 0xFFE0);
-    tft.drawFastHLine(cx + 9, cy - 3, 7, 0x8B20);
-    tft.drawFastHLine(cx + 9, cy + 3, 7, 0x8B20);
-    tft.drawFastVLine(cx + 12, cy - 7, 14, 0x8B20);
-    tft.fillRect(cx - 8, cy - 1, 16, 3, 0xBDF7);
-    tft.fillRoundRect(cx - 4, cy - 5, 8, 10, 3, TFT_WHITE);
-    tft.drawRoundRect(cx - 4, cy - 5, 8, 10, 3, 0x9CD3);
-    tft.fillCircle(cx, cy + 5, 2, 0x07FF);
-  }
-  else if (idx == 2) {
-    tft.fillCircle(cx - 3, cy, 11, 0xFD60);
-    tft.fillCircle(cx - 4, cy - 1, 10, 0xFFE6);
-    tft.fillCircle(cx + 2, cy - 3, 9, dockBg);
-    tft.drawFastHLine(cx + 7, cy - 6, 5, TFT_WHITE);
-    tft.drawFastVLine(cx + 9, cy - 8, 5, TFT_WHITE);
-    tft.drawFastHLine(cx + 10, cy + 4, 3, 0x07FF);
-    tft.drawFastVLine(cx + 11, cy + 3, 3, 0x07FF);
-  }
-  else if (idx == 3) {
-    tft.fillCircle(cx, cy + 3, 9, 0x04BF);
-    tft.fillTriangle(cx - 9, cy + 2, cx, cy - 12, cx + 9, cy + 2, 0x04BF);
-    tft.fillCircle(cx, cy + 3, 7, 0x07FF);
-    tft.fillTriangle(cx - 7, cy + 2, cx, cy - 9, cx + 7, cy + 2, 0x07FF);
-    tft.fillCircle(cx - 3, cy + 2, 2, TFT_WHITE);
-    tft.drawLine(cx - 3, cy - 1, cx - 1, cy - 5, TFT_WHITE);
-  }
-  else if (idx == 4) {
-    int fx = cx - 9, fy = cy - 10;
-    tft.drawLine(fx - 1, fy - 1, fx - 1, fy + 22, 0xCE79);
-    tft.drawLine(fx, fy - 1, fx, fy + 22, TFT_WHITE);
-    const int cols = 5, rows = 3, cw = 4, ch = 4;
-    for (int r = 0; r < rows; r++) {
-      for (int c = 0; c < cols; c++) {
-        uint16_t sq = ((r + c) % 2 == 0) ? TFT_WHITE : 0x18E3;
-        tft.fillRect(fx + 1 + c * cw, fy + r * ch, cw, ch, sq);
-      }
-    }
-    tft.drawRect(fx + 1, fy, cols * cw, rows * ch, 0xF800);
-  }
-  else {
+    // Holiday palm / sun island
+    tft.fillCircle(cx + 6, cy - 8, 5, TFT_GOLD);
+    tft.drawLine(cx - 2, cy + 12, cx - 5, cy - 4, 0x8A22);
+    tft.drawLine(cx - 1, cy + 12, cx - 4, cy - 4, 0x8A22);
+    tft.fillTriangle(cx - 5, cy - 4, cx - 15, cy - 1, cx - 9, cy - 8, TFT_GREEN);
+    tft.fillTriangle(cx - 5, cy - 4, cx + 6, cy - 2, cx + 1, cy - 9, TFT_GREEN);
+    tft.fillTriangle(cx - 5, cy - 4, cx - 10, cy + 4, cx - 14, cy - 2, TFT_DARKGREEN);
+  } else if (idx == 1) {
+    // Swept red & white F1 emblem right next to Holiday
+    tft.fillRoundRect(cx - 18, cy - 11, 36, 22, 5, 0xE000);
+    // White swept 'F'
+    tft.fillRect(cx - 13, cy - 7, 13, 3, TFT_WHITE);
+    tft.fillRect(cx - 13, cy - 2, 10, 3, TFT_WHITE);
+    tft.fillRect(cx - 13, cy - 7, 3, 14, TFT_WHITE);
+    // White angled '1'
+    tft.fillTriangle(cx + 3, cy - 4, cx + 7, cy - 7, cx + 7, cy - 2, TFT_WHITE);
+    tft.fillRect(cx + 6, cy - 7, 3, 14, TFT_WHITE);
+    tft.fillRect(cx + 3, cy + 4, 9, 3, TFT_WHITE);
+  } else if (idx == 2) {
+    // ISS orbital station
+    tft.fillRect(cx - 16, cy - 1, 32, 3, TFT_LIGHTGREY);
+    tft.fillRect(cx - 14, cy - 8, 5, 17, TFT_CYAN);
+    tft.fillRect(cx + 9, cy - 8, 5, 17, TFT_CYAN);
+    tft.fillRoundRect(cx - 4, cy - 4, 8, 9, 2, TFT_WHITE);
+  } else if (idx == 3) {
+    // Sky / Planets
+    tft.fillCircle(cx, cy, 8, TFT_GOLD);
+    tft.drawEllipse(cx, cy, 15, 5, TFT_CYAN);
+  } else if (idx == 4) {
+    // Rain Radar
+    tft.fillCircle(cx - 5, cy - 2, 6, TFT_WHITE);
+    tft.fillCircle(cx + 3, cy - 4, 7, TFT_WHITE);
+    tft.fillCircle(cx + 9, cy - 1, 5, TFT_WHITE);
+    tft.fillRect(cx - 5, cy - 2, 15, 6, TFT_WHITE);
+    tft.drawLine(cx - 4, cy + 6, cx - 6, cy + 12, TFT_CYAN);
+    tft.drawLine(cx + 2, cy + 6, cx, cy + 12, TFT_CYAN);
+    tft.drawLine(cx + 8, cy + 6, cx + 6, cy + 12, TFT_CYAN);
+  } else {
+    // Settings gear
+    tft.drawCircle(cx, cy, 8, TFT_LIGHTGREY);
+    tft.drawCircle(cx, cy, 7, TFT_LIGHTGREY);
+    tft.fillCircle(cx, cy, 3, 0x0C63);
     for (int a = 0; a < 360; a += 45) {
       float rad = a * 0.0174533f;
-      int tx = cx + (int)roundf(cosf(rad) * 11.5f);
-      int ty = cy + (int)roundf(sinf(rad) * 11.5f);
-      tft.fillCircle(tx, ty, 3, 0xBDF7);
+      tft.fillCircle(cx + (int)roundf(cosf(rad) * 10.0f), cy + (int)roundf(sinf(rad) * 10.0f), 2, TFT_LIGHTGREY);
     }
-    tft.fillCircle(cx, cy, 10, 0x9CD3);
-    tft.fillCircle(cx, cy, 9, 0xDEDB);
-    tft.fillCircle(cx, cy, 4, dockBg);
-    tft.drawCircle(cx, cy, 4, 0x6B4D);
   }
 }
 
 void drawWaveshareTopAndBottomChrome()
 {
-  tft.fillRoundRect((DISP_W - 160) / 2, 6, 160, 5, 2, 0xDEDB);
+  // Top swipe handle pill (centered in top bar)
+  tft.fillRoundRect((SCREEN_W / 2) - 34, 8, 68, 5, 2, gWsTopMenuOpen ? TFT_CYAN : 0x6B6D);
 
-  if (gWsTopMenuOpen)
-  {
+  if (gWsDockVisible) {
+    const int16_t dockY = SCREEN_H - 102;
+    const int16_t dockH = 94;
+    const int16_t padX = 14;
+    const int16_t gapX = 8;
+    const int16_t tileW = (SCREEN_W - (padX * 2) - (gapX * 5)) / 6;
+    const char* labels[6] = { "Holiday", "Formula 1", "ISS", "Sky", "Rain", "Settings" };
+
+    tft.loadFont(NotoSansBold24Full);
+    tft.setTextDatum(TC_DATUM);
+    for (int i = 0; i < 6; i++) {
+      int16_t tx = padX + i * (tileW + gapX);
+      bool isActive = ((i == 0 && !gF1ModeEnabled) || (i == 1 && gF1ModeEnabled));
+      // Uniform dark slate fill â€” NO yellow boxes; only active mode gets a bright cyan border surround
+      tft.fillRoundRect(tx, dockY, tileW, dockH, 12, 0x0C63);
+      if (isActive) {
+        tft.drawRoundRect(tx, dockY, tileW, dockH, 12, TFT_CYAN);
+        tft.drawRoundRect(tx + 1, dockY + 1, tileW - 2, dockH - 2, 11, TFT_CYAN);
+      } else {
+        tft.drawRoundRect(tx, dockY, tileW, dockH, 12, 0x2965);
+      }
+      drawDockIcon(i, tx + (tileW / 2), dockY + 32);
+      tft.setTextColor(TFT_WHITE, 0x0C63);
+      tft.drawString(labels[i], tx + (tileW / 2), dockY + 58);
+    }
+    tft.unloadFont();
+  } else {
+    // Bottom swipe-up handle pill when dock is tucked away
+    tft.fillRoundRect((SCREEN_W / 2) - 42, SCREEN_H - 12, 84, 5, 2, 0x6B6D);
+  }
+
+  if (gWsTopMenuOpen) {
     bool is43C = tft.isWaveshare43C();
-    int mx = 150, my = 18, mw = 500, mh = is43C ? 248 : 196;
-    tft.fillRoundRect(mx, my, mw, mh, 20, 0x0842);
-    tft.drawRoundRect(mx, my, mw, mh, 20, 0x055B);
-    tft.fillRoundRect((DISP_W - 80) / 2, my + mh - 12, 80, 5, 2, 0x9CD3);
-    tft.setTextDatum(TL_DATUM); tft.setTextColor(0xCE79, 0x0842);
-    int yOff = 0;
-    if (is43C) {
-      bool blOn = (currentBacklightLevel > 10);
-      tft.drawString(blOn ? "Backlight  ON" : "Backlight  OFF", mx + 30, my + 20, 2);
-      tft.fillRoundRect(mx + 30, my + 40, mw - 60, 22, 11, 0x18E3);
-      tft.fillRoundRect(mx + 30, my + 40, blOn ? (mw - 60) : 22, 22, 11, blOn ? 0x07FF : 0x52AA);
-      yOff = 56;
-    }
-    tft.drawString(gMasterVolumePct == 0 ? "Volume  Muted" : ("Volume  " + String(gMasterVolumePct) + "%"), mx + 30, my + 20 + yOff, 2);
-    tft.fillRoundRect(mx + 30, my + 40 + yOff, mw - 60, 22, 11, 0x18E3);
-    tft.fillRoundRect(mx + 30, my + 40 + yOff, max(22, ((mw - 60) * (int)gMasterVolumePct) / 100), 22, 11, gMasterVolumePct == 0 ? 0x52AA : 0x07E0);
-    int bw = (mw - 76) / 2;
-    const char *bLabels[2] = {"Settings & QR", "Dim Screen"};
-    for (int i = 0; i < 2; i++) {
-      int bx = mx + 30 + i * (bw + 16);
-      tft.fillRoundRect(bx, my + 84 + yOff, bw, 76, 14, 0x18E3);
-      tft.drawRoundRect(bx, my + 84 + yOff, bw, 76, 14, 0x4A69);
-      tft.setTextDatum(MC_DATUM); tft.setTextColor(TFT_WHITE, 0x18E3);
-      tft.drawString(bLabels[i], bx + bw / 2, my + 122 + yOff, 4);
-    }
-    return;
-  }
-  if (gWsDockVisible && (millis() - gWsDockLastTouchMs > 10000UL)) gWsDockVisible = false;
-  if (!gWsDockVisible)
-  {
-    tft.fillRoundRect((DISP_W - 160) / 2, DISP_H - 12, 160, 5, 2, 0xDEDB);
-    return;
-  }
+    int16_t mx = 150, my = 48, mw = 500;
+    int16_t mh = is43C ? 228 : 168;
+    tft.fillRoundRect(mx, my, mw, mh, 16, 0x0842);
+    tft.drawRoundRect(mx, my, mw, mh, 16, TFT_CYAN);
+    tft.drawRoundRect(mx + 1, my + 1, mw - 2, mh - 2, 15, TFT_CYAN);
 
-  int dw = 576, dx = (DISP_W - dw) / 2, dy = DISP_H - 78, dh = 70;
-  tft.fillRoundRect(dx, dy, dw, dh, 20, 0x0842);
-  tft.drawRoundRect(dx, dy, dw, dh, 20, 0x4A69);
-  const char *dLabels[6] = {"Holiday", "ISS", "Sky", "Rain", "Formula 1", "Settings"};
-  for (int i = 0; i < 6; i++)
-  {
-    int ix = dx + 12 + i * 92;
-    bool active = (i == 0 && !gF1ModeEnabled) || (i == 4 && gF1ModeEnabled);
-    if (active) tft.fillRoundRect(ix, dy + 5, 86, 60, 14, 0x18E3);
-    drawDockIcon(i, ix + 43, dy + 26);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(active ? TFT_WHITE : 0xCE79, active ? 0x18E3 : 0x0842);
-    tft.drawString(dLabels[i], ix + 43, dy + 54, 2);
+    tft.loadFont(NotoSansBold24Full);
+    tft.setTextDatum(TC_DATUM);
+    tft.setTextColor(TFT_CYAN, 0x0842);
+    tft.drawString("Control Center", mx + (mw / 2), my + 12);
+
+    int16_t curY = my + 48;
+    if (is43C) {
+      extern uint8_t currentBacklightLevel;
+      tft.fillRoundRect(mx + 24, curY, mw - 48, 42, 10, 0x10A4);
+      tft.drawRoundRect(mx + 24, curY, mw - 48, 42, 10, TFT_DARKCYAN);
+      int16_t fillW = map(currentBacklightLevel, 0, 255, 0, mw - 52);
+      if (fillW > 4) {
+        tft.fillRoundRect(mx + 26, curY + 2, fillW, 38, 8, 0x03EF);
+      }
+      tft.setTextColor(TFT_WHITE);
+      tft.drawString("Brightness", mx + (mw / 2), curY + 9);
+      curY += 54;
+    }
+
+    // Row 1: Dim Clock | Refresh Weather
+    int16_t btnW = (mw - 60) / 2;
+    tft.fillRoundRect(mx + 24, curY, btnW, 44, 10, 0x10A4);
+    tft.drawRoundRect(mx + 24, curY, btnW, 44, 10, TFT_DARKCYAN);
+    tft.setTextColor(TFT_WHITE, 0x10A4);
+    tft.drawString("Dim Clock", mx + 24 + (btnW / 2), curY + 10);
+
+    tft.fillRoundRect(mx + 36 + btnW, curY, btnW, 44, 10, 0x10A4);
+    tft.drawRoundRect(mx + 36 + btnW, curY, btnW, 44, 10, TFT_DARKCYAN);
+    tft.drawString("Refresh", mx + 36 + btnW + (btnW / 2), curY + 10);
+    curY += 54;
+
+    // Row 2: Rain %/mm | WiFi & Portal
+    tft.fillRoundRect(mx + 24, curY, btnW, 44, 10, 0x10A4);
+    tft.drawRoundRect(mx + 24, curY, btnW, 44, 10, TFT_DARKCYAN);
+    tft.drawString(gRainAsPercent ? "Rain: %" : "Rain: mm", mx + 24 + (btnW / 2), curY + 10);
+
+    tft.fillRoundRect(mx + 36 + btnW, curY, btnW, 44, 10, 0x10A4);
+    tft.drawRoundRect(mx + 36 + btnW, curY, btnW, 44, 10, TFT_DARKCYAN);
+    tft.drawString("Setup / WiFi", mx + 36 + btnW + (btnW / 2), curY + 10);
+    tft.unloadFont();
   }
 }
 
+extern void startBackgroundWeatherFetch();
+extern void drawWeatherBadge();
+extern void drawHourlyForecastBar();
 bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
 {
-  gWsDockLastTouchMs = millis();
-  Serial.printf("[DOCK] tap tx=%u ty=%u visible=%d topMenu=%d\n", tx, ty, (int)gWsDockVisible, (int)gWsTopMenuOpen);
+  extern void renderActiveHomeScreen(bool fullClear);
+  extern void setDimClockMode(bool dim);
+  extern void drawWeatherDetailPopup();
+  extern void invalidateWeatherRibbonCache();
+
   if (gWsTopMenuOpen) {
     bool is43C = tft.isWaveshare43C();
-    int mx = 150, my = 18, mw = 500, mh = is43C ? 248 : 196;
-    int yOff = is43C ? 56 : 0;
-    if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh) {
-      if (is43C && ty >= my + 32 && ty <= my + 70 && tx >= mx + 30 && tx <= mx + mw - 30) {
-        extern uint8_t gBacklightMode;
-        bool turnOn = ((int)tx > (mx + mw / 2));
-        gBacklightMode = turnOn ? 0 : 3;
-        currentBacklightLevel = turnOn ? 255 : 0; ws43cSetBacklight(turnOn);
-      } else if (ty >= my + 32 + yOff && ty <= my + 70 + yOff && tx >= mx + 30 && tx <= mx + mw - 30) {
-        int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);
-        gMasterVolumePct = (pct < 8) ? 0 : (uint8_t)constrain(pct, 0, 100);
-        gSoundEnabled = (gMasterVolumePct > 0);
-        LcarsAudio::setEnabled(gSoundEnabled);
-        prefs.begin("display", false);
-        prefs.putBool("sound_enabled", gSoundEnabled); prefs.putUChar("master_vol", gMasterVolumePct);
-        prefs.end();
-      } else if (ty >= my + 80 + yOff && ty <= my + 164 + yOff) {
-        int bw = (mw - 76) / 2, col = ((int)tx - (mx + 30)) / (bw + 16);
-        gWsTopMenuOpen = false;
-        if (col == 0) openWebPortalScreen();
-        else if (col == 1) { inDimClockMode = true; updateAutoBacklight(true); }
-      }
+    int16_t mx = 150, my = 48, mw = 500;
+    int16_t mh = is43C ? 228 : 168;
+    if (tx < mx || tx > (mx + mw) || ty < my || ty > (my + mh)) {
+      gWsTopMenuOpen = false;
+      drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
       return true;
     }
-    gWsTopMenuOpen = false; return true;
-  }
-  if (ty <= 30 && tx >= 270 && tx <= 530) { gWsTopMenuOpen = true; return true; }
-  if (!gWsDockVisible && ty >= DISP_H - 36) { gWsDockVisible = true; return true; }
-  int dw = 576, dx = (DISP_W - dw) / 2, dy = DISP_H - 78;
-  if (gWsDockVisible && ty >= dy && tx >= dx && tx <= dx + dw) {
-    int idx = ((int)tx - (dx + 12)) / 92;
-    if (idx == 0) { gF1ModeEnabled = false; prefs.begin("display", false); prefs.putBool("formula1_mode", false); prefs.end(); }
-    else if (idx == 1) openIssTrackerScreen();
-    else if (idx == 2) openPlanetsTrackerScreen();
-    else if (idx == 3) {
-      if (!gWeatherEnabled) { gWeatherEnabled = true; gRainAsPercent = false; }
-      else if (!gRainAsPercent) gRainAsPercent = true;
-      else gWeatherEnabled = false;
-      prefs.begin("display", false);
-      prefs.putBool("weather_enabled", gWeatherEnabled);
-      prefs.putBool("rain_as_percent", gRainAsPercent);
-      prefs.end();
+
+    int16_t curY = my + 48;
+    if (is43C) {
+      if (ty >= curY && ty <= (curY + 42) && tx >= (mx + 24) && tx <= (mx + mw - 24)) {
+        extern uint8_t gBacklightMode;
+        extern uint8_t currentBacklightLevel;
+        uint8_t lvl = (uint8_t)constrain(map((int)tx, mx + 26, mx + mw - 26, 20, 255), 20, 255);
+        gBacklightMode = 0;
+        currentBacklightLevel = lvl;
+        ws43cSetBacklight(true);
+        drawWaveshareTopAndBottomChrome();
+        return true;
+      }
+      curY += 54;
     }
-    else if (idx == 4) { extern int gSelectedF1Round; gSelectedF1Round = -1; gF1ModeEnabled = true; prefs.begin("display", false); prefs.putBool("formula1_mode", true); prefs.end(); }
-    else if (idx == 5) openWebPortalScreen();
+
+    int16_t btnW = (mw - 60) / 2;
+    if (ty >= curY && ty <= (curY + 44)) {
+      if (tx >= (mx + 24) && tx <= (mx + 24 + btnW)) {
+        gWsTopMenuOpen = false;
+        inDimClockMode = true; updateAutoBacklight(true);
+        return true;
+      }
+      if (tx >= (mx + 36 + btnW) && tx <= (mx + 36 + btnW * 2)) {
+        gWsTopMenuOpen = false;
+        startBackgroundWeatherFetch();
+        drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
+        return true;
+      }
+    }
+    curY += 54;
+    if (ty >= curY && ty <= (curY + 44)) {
+      if (tx >= (mx + 24) && tx <= (mx + 24 + btnW)) {
+        gRainAsPercent = !gRainAsPercent;
+        invalidateWeatherRibbonCache();
+        gWsTopMenuOpen = false;
+        drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
+        return true;
+      }
+      if (tx >= (mx + 36 + btnW) && tx <= (mx + 36 + btnW * 2)) {
+        gWsTopMenuOpen = false;
+        openInAppSetup();
+        return true;
+      }
+    }
     return true;
   }
+
+  // Dock ONLY responds to taps when explicitly swiped open (never from a blind tap when hidden)
+  if (gWsDockVisible && ty >= (SCREEN_H - 104)) {
+    const int16_t padX = 14;
+    const int16_t gapX = 8;
+    const int16_t tileW = (SCREEN_W - (padX * 2) - (gapX * 5)) / 6;
+    for (int i = 0; i < 6; i++) {
+      int16_t x0 = padX + i * (tileW + gapX);
+      if (tx >= x0 && tx <= (x0 + tileW)) {
+        gWsDockShowMs = millis();
+        if (i == 0) {
+          gF1ModeEnabled = false;
+          drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
+        } else if (i == 1) {
+          gF1ModeEnabled = true;
+          drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
+        } else if (i == 2) {
+          openIssTrackerScreen();
+        } else if (i == 3) {
+          openPlanetsTrackerScreen();
+        } else if (i == 4) {
+          drawWeatherDetailPopup();
+        } else if (i == 5) {
+          openInAppSetup();
+        }
+        return true;
+      }
+    }
+    return true;
+  }
+
   return false;
 }
 #endif
-#ifdef BOARD_WAVESHARE_43C
-void drawWaveshareHomeButton()
-{
-  tft.fillRoundRect(16, 12, 110, 38, 10, 0x1824);
-  tft.drawRoundRect(16, 12, 110, 38, 10, TFT_CYAN);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_WHITE, 0x1824);
-  tft.drawString("< Home", 71, 31, 2);
-}
-#endif
-

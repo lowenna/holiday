@@ -64,7 +64,7 @@ extern bool stepSelectedF1Round(int delta);
 extern bool hasF1CalendarLoaded();
 
 constexpr int16_t SCREEN_W = DISP_W;
-constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 286 : 169;
+constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 322 : 169;
 constexpr int16_t COUNTDOWN_H = (DISP_W >= 600) ? 104 : 48;
 const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
 
@@ -292,11 +292,17 @@ static void renderActiveHomeScreen(bool isArrived)
   }
   else
   {
+#ifndef BOARD_WAVESHARE_43C
     tft.fillScreen(TFT_BLACK);
     displaySSIDAndWhen();
+#endif
     drawStaticBackgroundImage();
     drawWhere(isArrived);
     if (gWeatherEnabled) drawWeatherBadge();
+#ifdef BOARD_WAVESHARE_43C
+    extern void drawWaveshareTopAndBottomChrome();
+    drawWaveshareTopAndBottomChrome();
+#endif
   }
 }
 
@@ -525,7 +531,7 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     if (handleWaveshareTopAndDockTouch(tx, ty))
     {
       bool modeChanged = (wasF1 != gF1ModeEnabled) || (wasWx != gWeatherEnabled) || (wasRainPct != gRainAsPercent);
-      if ((wasMenuOpen && !gWsTopMenuOpen) || modeChanged)
+      if (wasRainPct != gRainAsPercent) { extern void invalidateWeatherRibbonCache(); invalidateWeatherRibbonCache(); } if ((wasMenuOpen && !gWsTopMenuOpen) || modeChanged)
       {
         renderActiveHomeScreen(isArrived);
       }
@@ -652,10 +658,23 @@ void loop()
     lastBacklightBoostMs = millis();
     if (swipeDir == 1) { gWsTopMenuOpen = true; renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
     else if (swipeDir == 2) { gWsTopMenuOpen = false; wakeWaveshareDock(); renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
-    else if (gF1ModeEnabled && hasF1ScheduleLoaded() && (swipeDir == 3 || swipeDir == 4))
+    else if (swipeDir == 3 || swipeDir == 4)
     {
-      int delta = (swipeDir == 3) ? 1 : -1;
-      if (stepSelectedF1Round(delta)) { drawF1RoundPanel(); lastRenderedSec = 0; }
+      if (gF1ModeEnabled && hasF1ScheduleLoaded())
+      {
+        int delta = (swipeDir == 3) ? 1 : -1;
+        if (stepSelectedF1Round(delta)) { drawF1RoundPanel(); lastRenderedSec = 0; }
+      }
+      else
+      {
+        gF1ModeEnabled = !gF1ModeEnabled;
+        if (gF1ModeEnabled) gSelectedF1Round = -1;
+        prefs.begin("display", false);
+        prefs.putBool("formula1_mode", gF1ModeEnabled);
+        prefs.end();
+        renderActiveHomeScreen(isArrived);
+        lastRenderedSec = 0;
+      }
     }
   }
 #endif
@@ -676,7 +695,7 @@ void loop()
   }
   if (pendingCloudOtaUrl.length() > 0) { String url = pendingCloudOtaUrl; pendingCloudOtaUrl = ""; triggerCloudOTAFromWeb(url); }
 
-  if (gSettingsUpdatedRedraw)
+  if (gSettingsUpdatedRedraw) { extern void invalidateWeatherRibbonCache(); invalidateWeatherRibbonCache(); } if (gSettingsUpdatedRedraw)
   {
     gSettingsUpdatedRedraw = false;
     lastInteractionMillis = millis(); lastBacklightBoostMs = millis();
@@ -732,7 +751,7 @@ void loop()
       else if (!isWeatherPopupOpen)
       {
         static int sRedrawHdr = 0;
-        if ((sRedrawHdr++ % 5) == 0) { drawWhere(isArrived); if (gWeatherEnabled) drawWeatherBadge(); }
+        if ((sRedrawHdr++ % 30) == 0) { drawWhere(isArrived); }
         drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
       }
 #ifndef BOARD_WAVESHARE_43C
@@ -750,7 +769,15 @@ void loop()
 
   uint32_t elapsedMs = millis() - loopStartMs;
   if (elapsedMs > gMaxLoopMs) gMaxLoopMs = elapsedMs;
+  #ifdef BOARD_WAVESHARE_43C
+  extern bool tickWeatherRibbonInertia();
+  extern bool isWaveshareTouchActive();
+  bool wxGliding = tickWeatherRibbonInertia();
+  bool fastCadence = (wxGliding || isWaveshareTouchActive());
+  delay(fastCadence ? 1 : 25);
+#else
   delay(25);
+#endif
 }
 
 

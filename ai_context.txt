@@ -3900,7 +3900,7 @@ void drawWhere(bool isArrived){
   if(gF1ModeEnabled){F1SessionInfo ns={};String gp,loc;int r=0,sn=2026;if(getNextF1Session(ns,gp,loc,r,sn)){labelText=loc.length()>0?loc:gp;subPillText="Next: "+String(ns.fullName);}else{labelText="Formula 1";subPillText=f1FetchInProgress?"Syncing schedule...":"Waiting for F1 data";}}
   if(labelText.length()==0)labelText="Holiday";
   if(DISP_W>=600){
-    const int16_t boxY=TOP_BAR_H+2,boxH=72;
+    const int16_t boxY=TOP_BAR_H+16,boxH=72;
     if(countdownFgSprite.width()!=SCREEN_W||countdownFgSprite.height()<boxH){countdownFgSprite.deleteSprite();countdownFgSprite.setColorDepth(16);if(countdownFgSprite.createSprite(SCREEN_W,112)==nullptr)return;}
     fillSpriteWithMaldivesSlice(countdownFgSprite,boxY,boxH);
     countdownFgSprite.loadFont(NotoSansBold36);
@@ -3932,7 +3932,7 @@ void drawCountdownLeft(int days, int hours, int mins, int secs, bool showColon, 
   if (gF1ModeEnabled && !inDimClockMode) return;
   const bool bigCd = (DISP_W >= 600);
   const int16_t boxH = bigCd ? 104 : 52;
-  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : (bigCd ? 286 : 164);
+  const int16_t boxY = inDimClockMode ? ((SCREEN_H - boxH) / 2) : (bigCd ? 322 : 164);
   const int16_t halfH = boxH / 2;
   HolidayState _hsNow = getHolidayState(rawLocal); int activeMode = (countdownClockMode == 0) ? ((_hsNow == HOLIDAY_ACTIVE) ? 1 : ((_hsNow == HOLIDAY_ENDED) ? 2 : 0)) : countdownClockMode;
   uint16_t mainCol = inDimClockMode ? 0x5AEB : gClockColor565;
@@ -4166,228 +4166,278 @@ void openInAppSetup() {
 }
 
 #ifdef BOARD_WAVESHARE_43C
-static bool gWsDockVisible = true;
-static unsigned long gWsDockLastTouchMs = 1;
 bool gWsTopMenuOpen = false;
-extern uint8_t gMasterVolumePct;
-extern void openPlanetsTrackerScreen();
+bool gWsDockVisible = false;
+static uint32_t gWsDockShowMs = 0;
+
+void drawWaveshareTopAndBottomChrome();
 
 void wakeWaveshareDock()
 {
+  bool wasHidden = !gWsDockVisible;
   gWsDockVisible = true;
-  gWsDockLastTouchMs = millis();
+  gWsDockShowMs = millis();
+  if (wasHidden) {
+    drawWaveshareTopAndBottomChrome();
+  }
 }
-void drawWaveshareTopAndBottomChrome();
 
-void tickWaveshareDockAutoHide(bool isArrived)
+void tickWaveshareDockAutoHide(bool forceHide)
 {
-  if (gWsDockVisible && (millis() - gWsDockLastTouchMs > 10000UL))
-  {
+  if (!gWsDockVisible) return;
+  if (forceHide || (gWsDockShowMs > 0 && (millis() - gWsDockShowMs) > 6500UL)) {
     gWsDockVisible = false;
-    if (gF1ModeEnabled) { extern void drawF1RoundPanel(); drawF1RoundPanel(); } else { fillSpriteWithMaldivesSlice(countdownFgSprite, DISP_H - 82, 82); countdownFgSprite.pushSprite(0, DISP_H - 82, 0, 0, SCREEN_W, 82); } drawWaveshareTopAndBottomChrome();
+    gWsDockShowMs = 0;
+    if (gF1ModeEnabled) {
+      extern void drawF1RoundPanel();
+      drawF1RoundPanel();
+    } else {
+      fillSpriteWithMaldivesSlice(countdownFgSprite, DISP_H - 108, 108);
+      countdownFgSprite.pushSprite(0, DISP_H - 108, 0, 0, SCREEN_W, 108);
+    }
+    drawWaveshareTopAndBottomChrome();
   }
 }
 
 static void drawDockIcon(int idx, int cx, int cy)
 {
-  const uint16_t dockBg = 0x0842;
   if (idx == 0) {
-    for (int a = 0; a < 360; a += 30) {
-      float rad = a * 0.0174533f;
-      int r1 = (a % 60 == 0) ? 11 : 12;
-      int r2 = (a % 60 == 0) ? 16 : 14;
-      uint16_t rayCol = (a % 60 == 0) ? 0xFFE0 : 0xFD20;
-      tft.drawLine(cx + (int)roundf(cosf(rad) * r1), cy + (int)roundf(sinf(rad) * r1),
-                   cx + (int)roundf(cosf(rad) * r2), cy + (int)roundf(sinf(rad) * r2), rayCol);
-    }
-    tft.fillCircle(cx, cy, 9, 0xFD20);
-    tft.fillCircle(cx, cy, 7, 0xFFE0);
-    tft.fillCircle(cx - 2, cy - 2, 3, 0xFFF4);
-  }
-  else if (idx == 1) {
-    tft.fillRoundRect(cx - 17, cy - 8, 9, 16, 2, 0xD480);
-    tft.drawRoundRect(cx - 17, cy - 8, 9, 16, 2, 0xFFE0);
-    tft.drawFastHLine(cx - 16, cy - 3, 7, 0x8B20);
-    tft.drawFastHLine(cx - 16, cy + 3, 7, 0x8B20);
-    tft.drawFastVLine(cx - 13, cy - 7, 14, 0x8B20);
-    tft.fillRoundRect(cx + 8, cy - 8, 9, 16, 2, 0xD480);
-    tft.drawRoundRect(cx + 8, cy - 8, 9, 16, 2, 0xFFE0);
-    tft.drawFastHLine(cx + 9, cy - 3, 7, 0x8B20);
-    tft.drawFastHLine(cx + 9, cy + 3, 7, 0x8B20);
-    tft.drawFastVLine(cx + 12, cy - 7, 14, 0x8B20);
-    tft.fillRect(cx - 8, cy - 1, 16, 3, 0xBDF7);
-    tft.fillRoundRect(cx - 4, cy - 5, 8, 10, 3, TFT_WHITE);
-    tft.drawRoundRect(cx - 4, cy - 5, 8, 10, 3, 0x9CD3);
-    tft.fillCircle(cx, cy + 5, 2, 0x07FF);
-  }
-  else if (idx == 2) {
-    tft.fillCircle(cx - 3, cy, 11, 0xFD60);
-    tft.fillCircle(cx - 4, cy - 1, 10, 0xFFE6);
-    tft.fillCircle(cx + 2, cy - 3, 9, dockBg);
-    tft.drawFastHLine(cx + 7, cy - 6, 5, TFT_WHITE);
-    tft.drawFastVLine(cx + 9, cy - 8, 5, TFT_WHITE);
-    tft.drawFastHLine(cx + 10, cy + 4, 3, 0x07FF);
-    tft.drawFastVLine(cx + 11, cy + 3, 3, 0x07FF);
-  }
-  else if (idx == 3) {
-    tft.fillCircle(cx, cy + 3, 9, 0x04BF);
-    tft.fillTriangle(cx - 9, cy + 2, cx, cy - 12, cx + 9, cy + 2, 0x04BF);
-    tft.fillCircle(cx, cy + 3, 7, 0x07FF);
-    tft.fillTriangle(cx - 7, cy + 2, cx, cy - 9, cx + 7, cy + 2, 0x07FF);
-    tft.fillCircle(cx - 3, cy + 2, 2, TFT_WHITE);
-    tft.drawLine(cx - 3, cy - 1, cx - 1, cy - 5, TFT_WHITE);
-  }
-  else if (idx == 4) {
-    int fx = cx - 9, fy = cy - 10;
-    tft.drawLine(fx - 1, fy - 1, fx - 1, fy + 22, 0xCE79);
-    tft.drawLine(fx, fy - 1, fx, fy + 22, TFT_WHITE);
-    const int cols = 5, rows = 3, cw = 4, ch = 4;
-    for (int r = 0; r < rows; r++) {
-      for (int c = 0; c < cols; c++) {
-        uint16_t sq = ((r + c) % 2 == 0) ? TFT_WHITE : 0x18E3;
-        tft.fillRect(fx + 1 + c * cw, fy + r * ch, cw, ch, sq);
-      }
-    }
-    tft.drawRect(fx + 1, fy, cols * cw, rows * ch, 0xF800);
-  }
-  else {
+    // Holiday palm / sun island
+    tft.fillCircle(cx + 6, cy - 8, 5, TFT_GOLD);
+    tft.drawLine(cx - 2, cy + 12, cx - 5, cy - 4, 0x8A22);
+    tft.drawLine(cx - 1, cy + 12, cx - 4, cy - 4, 0x8A22);
+    tft.fillTriangle(cx - 5, cy - 4, cx - 15, cy - 1, cx - 9, cy - 8, TFT_GREEN);
+    tft.fillTriangle(cx - 5, cy - 4, cx + 6, cy - 2, cx + 1, cy - 9, TFT_GREEN);
+    tft.fillTriangle(cx - 5, cy - 4, cx - 10, cy + 4, cx - 14, cy - 2, TFT_DARKGREEN);
+  } else if (idx == 1) {
+    // Swept red & white F1 emblem right next to Holiday
+    tft.fillRoundRect(cx - 18, cy - 11, 36, 22, 5, 0xE000);
+    // White swept 'F'
+    tft.fillRect(cx - 13, cy - 7, 13, 3, TFT_WHITE);
+    tft.fillRect(cx - 13, cy - 2, 10, 3, TFT_WHITE);
+    tft.fillRect(cx - 13, cy - 7, 3, 14, TFT_WHITE);
+    // White angled '1'
+    tft.fillTriangle(cx + 3, cy - 4, cx + 7, cy - 7, cx + 7, cy - 2, TFT_WHITE);
+    tft.fillRect(cx + 6, cy - 7, 3, 14, TFT_WHITE);
+    tft.fillRect(cx + 3, cy + 4, 9, 3, TFT_WHITE);
+  } else if (idx == 2) {
+    // ISS orbital station
+    tft.fillRect(cx - 16, cy - 1, 32, 3, TFT_LIGHTGREY);
+    tft.fillRect(cx - 14, cy - 8, 5, 17, TFT_CYAN);
+    tft.fillRect(cx + 9, cy - 8, 5, 17, TFT_CYAN);
+    tft.fillRoundRect(cx - 4, cy - 4, 8, 9, 2, TFT_WHITE);
+  } else if (idx == 3) {
+    // Sky / Planets
+    tft.fillCircle(cx, cy, 8, TFT_GOLD);
+    tft.drawEllipse(cx, cy, 15, 5, TFT_CYAN);
+  } else if (idx == 4) {
+    // Rain Radar
+    tft.fillCircle(cx - 5, cy - 2, 6, TFT_WHITE);
+    tft.fillCircle(cx + 3, cy - 4, 7, TFT_WHITE);
+    tft.fillCircle(cx + 9, cy - 1, 5, TFT_WHITE);
+    tft.fillRect(cx - 5, cy - 2, 15, 6, TFT_WHITE);
+    tft.drawLine(cx - 4, cy + 6, cx - 6, cy + 12, TFT_CYAN);
+    tft.drawLine(cx + 2, cy + 6, cx, cy + 12, TFT_CYAN);
+    tft.drawLine(cx + 8, cy + 6, cx + 6, cy + 12, TFT_CYAN);
+  } else {
+    // Settings gear
+    tft.drawCircle(cx, cy, 8, TFT_LIGHTGREY);
+    tft.drawCircle(cx, cy, 7, TFT_LIGHTGREY);
+    tft.fillCircle(cx, cy, 3, 0x0C63);
     for (int a = 0; a < 360; a += 45) {
       float rad = a * 0.0174533f;
-      int tx = cx + (int)roundf(cosf(rad) * 11.5f);
-      int ty = cy + (int)roundf(sinf(rad) * 11.5f);
-      tft.fillCircle(tx, ty, 3, 0xBDF7);
+      tft.fillCircle(cx + (int)roundf(cosf(rad) * 10.0f), cy + (int)roundf(sinf(rad) * 10.0f), 2, TFT_LIGHTGREY);
     }
-    tft.fillCircle(cx, cy, 10, 0x9CD3);
-    tft.fillCircle(cx, cy, 9, 0xDEDB);
-    tft.fillCircle(cx, cy, 4, dockBg);
-    tft.drawCircle(cx, cy, 4, 0x6B4D);
   }
 }
 
 void drawWaveshareTopAndBottomChrome()
 {
-  tft.fillRoundRect((DISP_W - 160) / 2, 6, 160, 5, 2, 0xDEDB);
+  // Top swipe handle pill (centered in top bar)
+  tft.fillRoundRect((SCREEN_W / 2) - 34, 8, 68, 5, 2, gWsTopMenuOpen ? TFT_CYAN : 0x6B6D);
 
-  if (gWsTopMenuOpen)
-  {
+  if (gWsDockVisible) {
+    const int16_t dockY = SCREEN_H - 102;
+    const int16_t dockH = 94;
+    const int16_t padX = 14;
+    const int16_t gapX = 8;
+    const int16_t tileW = (SCREEN_W - (padX * 2) - (gapX * 5)) / 6;
+    const char* labels[6] = { "Holiday", "Formula 1", "ISS", "Sky", "Rain", "Settings" };
+
+    tft.loadFont(NotoSansBold24Full);
+    tft.setTextDatum(TC_DATUM);
+    for (int i = 0; i < 6; i++) {
+      int16_t tx = padX + i * (tileW + gapX);
+      bool isActive = ((i == 0 && !gF1ModeEnabled) || (i == 1 && gF1ModeEnabled));
+      // Uniform dark slate fill Ã¢â‚¬â€ NO yellow boxes; only active mode gets a bright cyan border surround
+      tft.fillRoundRect(tx, dockY, tileW, dockH, 12, 0x0C63);
+      if (isActive) {
+        tft.drawRoundRect(tx, dockY, tileW, dockH, 12, TFT_CYAN);
+        tft.drawRoundRect(tx + 1, dockY + 1, tileW - 2, dockH - 2, 11, TFT_CYAN);
+      } else {
+        tft.drawRoundRect(tx, dockY, tileW, dockH, 12, 0x2965);
+      }
+      drawDockIcon(i, tx + (tileW / 2), dockY + 32);
+      tft.setTextColor(TFT_WHITE, 0x0C63);
+      tft.drawString(labels[i], tx + (tileW / 2), dockY + 58);
+    }
+    tft.unloadFont();
+  } else {
+    // Bottom swipe-up handle pill when dock is tucked away
+    tft.fillRoundRect((SCREEN_W / 2) - 42, SCREEN_H - 12, 84, 5, 2, 0x6B6D);
+  }
+
+  if (gWsTopMenuOpen) {
     bool is43C = tft.isWaveshare43C();
-    int mx = 150, my = 18, mw = 500, mh = is43C ? 248 : 196;
-    tft.fillRoundRect(mx, my, mw, mh, 20, 0x0842);
-    tft.drawRoundRect(mx, my, mw, mh, 20, 0x055B);
-    tft.fillRoundRect((DISP_W - 80) / 2, my + mh - 12, 80, 5, 2, 0x9CD3);
-    tft.setTextDatum(TL_DATUM); tft.setTextColor(0xCE79, 0x0842);
-    int yOff = 0;
-    if (is43C) {
-      bool blOn = (currentBacklightLevel > 10);
-      tft.drawString(blOn ? "Backlight  ON" : "Backlight  OFF", mx + 30, my + 20, 2);
-      tft.fillRoundRect(mx + 30, my + 40, mw - 60, 22, 11, 0x18E3);
-      tft.fillRoundRect(mx + 30, my + 40, blOn ? (mw - 60) : 22, 22, 11, blOn ? 0x07FF : 0x52AA);
-      yOff = 56;
-    }
-    tft.drawString(gMasterVolumePct == 0 ? "Volume  Muted" : ("Volume  " + String(gMasterVolumePct) + "%"), mx + 30, my + 20 + yOff, 2);
-    tft.fillRoundRect(mx + 30, my + 40 + yOff, mw - 60, 22, 11, 0x18E3);
-    tft.fillRoundRect(mx + 30, my + 40 + yOff, max(22, ((mw - 60) * (int)gMasterVolumePct) / 100), 22, 11, gMasterVolumePct == 0 ? 0x52AA : 0x07E0);
-    int bw = (mw - 76) / 2;
-    const char *bLabels[2] = {"Settings & QR", "Dim Screen"};
-    for (int i = 0; i < 2; i++) {
-      int bx = mx + 30 + i * (bw + 16);
-      tft.fillRoundRect(bx, my + 84 + yOff, bw, 76, 14, 0x18E3);
-      tft.drawRoundRect(bx, my + 84 + yOff, bw, 76, 14, 0x4A69);
-      tft.setTextDatum(MC_DATUM); tft.setTextColor(TFT_WHITE, 0x18E3);
-      tft.drawString(bLabels[i], bx + bw / 2, my + 122 + yOff, 4);
-    }
-    return;
-  }
-  if (gWsDockVisible && (millis() - gWsDockLastTouchMs > 10000UL)) gWsDockVisible = false;
-  if (!gWsDockVisible)
-  {
-    tft.fillRoundRect((DISP_W - 160) / 2, DISP_H - 12, 160, 5, 2, 0xDEDB);
-    return;
-  }
+    int16_t mx = 150, my = 48, mw = 500;
+    int16_t mh = is43C ? 228 : 168;
+    tft.fillRoundRect(mx, my, mw, mh, 16, 0x0842);
+    tft.drawRoundRect(mx, my, mw, mh, 16, TFT_CYAN);
+    tft.drawRoundRect(mx + 1, my + 1, mw - 2, mh - 2, 15, TFT_CYAN);
 
-  int dw = 576, dx = (DISP_W - dw) / 2, dy = DISP_H - 78, dh = 70;
-  tft.fillRoundRect(dx, dy, dw, dh, 20, 0x0842);
-  tft.drawRoundRect(dx, dy, dw, dh, 20, 0x4A69);
-  const char *dLabels[6] = {"Holiday", "ISS", "Sky", "Rain", "Formula 1", "Settings"};
-  for (int i = 0; i < 6; i++)
-  {
-    int ix = dx + 12 + i * 92;
-    bool active = (i == 0 && !gF1ModeEnabled) || (i == 4 && gF1ModeEnabled);
-    if (active) tft.fillRoundRect(ix, dy + 5, 86, 60, 14, 0x18E3);
-    drawDockIcon(i, ix + 43, dy + 26);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(active ? TFT_WHITE : 0xCE79, active ? 0x18E3 : 0x0842);
-    tft.drawString(dLabels[i], ix + 43, dy + 54, 2);
+    tft.loadFont(NotoSansBold24Full);
+    tft.setTextDatum(TC_DATUM);
+    tft.setTextColor(TFT_CYAN, 0x0842);
+    tft.drawString("Control Center", mx + (mw / 2), my + 12);
+
+    int16_t curY = my + 48;
+    if (is43C) {
+      extern uint8_t currentBacklightLevel;
+      tft.fillRoundRect(mx + 24, curY, mw - 48, 42, 10, 0x10A4);
+      tft.drawRoundRect(mx + 24, curY, mw - 48, 42, 10, TFT_DARKCYAN);
+      int16_t fillW = map(currentBacklightLevel, 0, 255, 0, mw - 52);
+      if (fillW > 4) {
+        tft.fillRoundRect(mx + 26, curY + 2, fillW, 38, 8, 0x03EF);
+      }
+      tft.setTextColor(TFT_WHITE);
+      tft.drawString("Brightness", mx + (mw / 2), curY + 9);
+      curY += 54;
+    }
+
+    // Row 1: Dim Clock | Refresh Weather
+    int16_t btnW = (mw - 60) / 2;
+    tft.fillRoundRect(mx + 24, curY, btnW, 44, 10, 0x10A4);
+    tft.drawRoundRect(mx + 24, curY, btnW, 44, 10, TFT_DARKCYAN);
+    tft.setTextColor(TFT_WHITE, 0x10A4);
+    tft.drawString("Dim Clock", mx + 24 + (btnW / 2), curY + 10);
+
+    tft.fillRoundRect(mx + 36 + btnW, curY, btnW, 44, 10, 0x10A4);
+    tft.drawRoundRect(mx + 36 + btnW, curY, btnW, 44, 10, TFT_DARKCYAN);
+    tft.drawString("Refresh", mx + 36 + btnW + (btnW / 2), curY + 10);
+    curY += 54;
+
+    // Row 2: Rain %/mm | WiFi & Portal
+    tft.fillRoundRect(mx + 24, curY, btnW, 44, 10, 0x10A4);
+    tft.drawRoundRect(mx + 24, curY, btnW, 44, 10, TFT_DARKCYAN);
+    tft.drawString(gRainAsPercent ? "Rain: %" : "Rain: mm", mx + 24 + (btnW / 2), curY + 10);
+
+    tft.fillRoundRect(mx + 36 + btnW, curY, btnW, 44, 10, 0x10A4);
+    tft.drawRoundRect(mx + 36 + btnW, curY, btnW, 44, 10, TFT_DARKCYAN);
+    tft.drawString("Setup / WiFi", mx + 36 + btnW + (btnW / 2), curY + 10);
+    tft.unloadFont();
   }
 }
 
+extern void startBackgroundWeatherFetch();
+extern void drawWeatherBadge();
+extern void drawHourlyForecastBar();
 bool handleWaveshareTopAndDockTouch(uint16_t tx, uint16_t ty)
 {
-  gWsDockLastTouchMs = millis();
-  Serial.printf("[DOCK] tap tx=%u ty=%u visible=%d topMenu=%d\n", tx, ty, (int)gWsDockVisible, (int)gWsTopMenuOpen);
+  extern void renderActiveHomeScreen(bool fullClear);
+  extern void setDimClockMode(bool dim);
+  extern void drawWeatherDetailPopup();
+  extern void invalidateWeatherRibbonCache();
+
   if (gWsTopMenuOpen) {
     bool is43C = tft.isWaveshare43C();
-    int mx = 150, my = 18, mw = 500, mh = is43C ? 248 : 196;
-    int yOff = is43C ? 56 : 0;
-    if (tx >= mx && tx <= mx + mw && ty >= my && ty <= my + mh) {
-      if (is43C && ty >= my + 32 && ty <= my + 70 && tx >= mx + 30 && tx <= mx + mw - 30) {
-        extern uint8_t gBacklightMode;
-        bool turnOn = ((int)tx > (mx + mw / 2));
-        gBacklightMode = turnOn ? 0 : 3;
-        currentBacklightLevel = turnOn ? 255 : 0; ws43cSetBacklight(turnOn);
-      } else if (ty >= my + 32 + yOff && ty <= my + 70 + yOff && tx >= mx + 30 && tx <= mx + mw - 30) {
-        int pct = ((int)tx - (mx + 30)) * 100 / (mw - 60);
-        gMasterVolumePct = (pct < 8) ? 0 : (uint8_t)constrain(pct, 0, 100);
-        gSoundEnabled = (gMasterVolumePct > 0);
-        LcarsAudio::setEnabled(gSoundEnabled);
-        prefs.begin("display", false);
-        prefs.putBool("sound_enabled", gSoundEnabled); prefs.putUChar("master_vol", gMasterVolumePct);
-        prefs.end();
-      } else if (ty >= my + 80 + yOff && ty <= my + 164 + yOff) {
-        int bw = (mw - 76) / 2, col = ((int)tx - (mx + 30)) / (bw + 16);
-        gWsTopMenuOpen = false;
-        if (col == 0) openWebPortalScreen();
-        else if (col == 1) { inDimClockMode = true; updateAutoBacklight(true); }
-      }
+    int16_t mx = 150, my = 48, mw = 500;
+    int16_t mh = is43C ? 228 : 168;
+    if (tx < mx || tx > (mx + mw) || ty < my || ty > (my + mh)) {
+      gWsTopMenuOpen = false;
+      drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
       return true;
     }
-    gWsTopMenuOpen = false; return true;
-  }
-  if (ty <= 30 && tx >= 270 && tx <= 530) { gWsTopMenuOpen = true; return true; }
-  if (!gWsDockVisible && ty >= DISP_H - 36) { gWsDockVisible = true; return true; }
-  int dw = 576, dx = (DISP_W - dw) / 2, dy = DISP_H - 78;
-  if (gWsDockVisible && ty >= dy && tx >= dx && tx <= dx + dw) {
-    int idx = ((int)tx - (dx + 12)) / 92;
-    if (idx == 0) { gF1ModeEnabled = false; prefs.begin("display", false); prefs.putBool("formula1_mode", false); prefs.end(); }
-    else if (idx == 1) openIssTrackerScreen();
-    else if (idx == 2) openPlanetsTrackerScreen();
-    else if (idx == 3) {
-      if (!gWeatherEnabled) { gWeatherEnabled = true; gRainAsPercent = false; }
-      else if (!gRainAsPercent) gRainAsPercent = true;
-      else gWeatherEnabled = false;
-      prefs.begin("display", false);
-      prefs.putBool("weather_enabled", gWeatherEnabled);
-      prefs.putBool("rain_as_percent", gRainAsPercent);
-      prefs.end();
+
+    int16_t curY = my + 48;
+    if (is43C) {
+      if (ty >= curY && ty <= (curY + 42) && tx >= (mx + 24) && tx <= (mx + mw - 24)) {
+        extern uint8_t gBacklightMode;
+        extern uint8_t currentBacklightLevel;
+        uint8_t lvl = (uint8_t)constrain(map((int)tx, mx + 26, mx + mw - 26, 20, 255), 20, 255);
+        gBacklightMode = 0;
+        currentBacklightLevel = lvl;
+        ws43cSetBacklight(true);
+        drawWaveshareTopAndBottomChrome();
+        return true;
+      }
+      curY += 54;
     }
-    else if (idx == 4) { extern int gSelectedF1Round; gSelectedF1Round = -1; gF1ModeEnabled = true; prefs.begin("display", false); prefs.putBool("formula1_mode", true); prefs.end(); }
-    else if (idx == 5) openWebPortalScreen();
+
+    int16_t btnW = (mw - 60) / 2;
+    if (ty >= curY && ty <= (curY + 44)) {
+      if (tx >= (mx + 24) && tx <= (mx + 24 + btnW)) {
+        gWsTopMenuOpen = false;
+        inDimClockMode = true; updateAutoBacklight(true);
+        return true;
+      }
+      if (tx >= (mx + 36 + btnW) && tx <= (mx + 36 + btnW * 2)) {
+        gWsTopMenuOpen = false;
+        startBackgroundWeatherFetch();
+        drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
+        return true;
+      }
+    }
+    curY += 54;
+    if (ty >= curY && ty <= (curY + 44)) {
+      if (tx >= (mx + 24) && tx <= (mx + 24 + btnW)) {
+        gRainAsPercent = !gRainAsPercent;
+        invalidateWeatherRibbonCache();
+        gWsTopMenuOpen = false;
+        drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
+        return true;
+      }
+      if (tx >= (mx + 36 + btnW) && tx <= (mx + 36 + btnW * 2)) {
+        gWsTopMenuOpen = false;
+        openInAppSetup();
+        return true;
+      }
+    }
     return true;
   }
+
+  // Dock ONLY responds to taps when explicitly swiped open (never from a blind tap when hidden)
+  if (gWsDockVisible && ty >= (SCREEN_H - 104)) {
+    const int16_t padX = 14;
+    const int16_t gapX = 8;
+    const int16_t tileW = (SCREEN_W - (padX * 2) - (gapX * 5)) / 6;
+    for (int i = 0; i < 6; i++) {
+      int16_t x0 = padX + i * (tileW + gapX);
+      if (tx >= x0 && tx <= (x0 + tileW)) {
+        gWsDockShowMs = millis();
+        if (i == 0) {
+          gF1ModeEnabled = false;
+          drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
+        } else if (i == 1) {
+          gF1ModeEnabled = true;
+          drawStaticBackgroundImage(); displaySSIDAndWhen(); drawWhere(true); drawWeatherBadge(); drawHourlyForecastBar(); drawWaveshareTopAndBottomChrome();
+        } else if (i == 2) {
+          openIssTrackerScreen();
+        } else if (i == 3) {
+          openPlanetsTrackerScreen();
+        } else if (i == 4) {
+          drawWeatherDetailPopup();
+        } else if (i == 5) {
+          openInAppSetup();
+        }
+        return true;
+      }
+    }
+    return true;
+  }
+
   return false;
 }
 #endif
-#ifdef BOARD_WAVESHARE_43C
-void drawWaveshareHomeButton()
-{
-  tft.fillRoundRect(16, 12, 110, 38, 10, 0x1824);
-  tft.drawRoundRect(16, 12, 110, 38, 10, TFT_CYAN);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_WHITE, 0x1824);
-  tft.drawString("< Home", 71, 31, 2);
-}
-#endif
-
 ===== FILE: src\iss.cpp =====
 #include "iss.h"
 #include "display_config.h"
@@ -5899,7 +5949,7 @@ extern bool stepSelectedF1Round(int delta);
 extern bool hasF1CalendarLoaded();
 
 constexpr int16_t SCREEN_W = DISP_W;
-constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 286 : 169;
+constexpr int16_t COUNTDOWN_Y = (DISP_W >= 600) ? 322 : 169;
 constexpr int16_t COUNTDOWN_H = (DISP_W >= 600) ? 104 : 48;
 const char *MY_TZ = "GMT0BST,M3.5.0/1,M10.5.0";
 
@@ -6127,11 +6177,17 @@ static void renderActiveHomeScreen(bool isArrived)
   }
   else
   {
+#ifndef BOARD_WAVESHARE_43C
     tft.fillScreen(TFT_BLACK);
     displaySSIDAndWhen();
+#endif
     drawStaticBackgroundImage();
     drawWhere(isArrived);
     if (gWeatherEnabled) drawWeatherBadge();
+#ifdef BOARD_WAVESHARE_43C
+    extern void drawWaveshareTopAndBottomChrome();
+    drawWaveshareTopAndBottomChrome();
+#endif
   }
 }
 
@@ -6360,7 +6416,7 @@ static void handleMainScreenTouch(uint16_t tx, uint16_t ty, bool freshTap, bool 
     if (handleWaveshareTopAndDockTouch(tx, ty))
     {
       bool modeChanged = (wasF1 != gF1ModeEnabled) || (wasWx != gWeatherEnabled) || (wasRainPct != gRainAsPercent);
-      if ((wasMenuOpen && !gWsTopMenuOpen) || modeChanged)
+      if (wasRainPct != gRainAsPercent) { extern void invalidateWeatherRibbonCache(); invalidateWeatherRibbonCache(); } if ((wasMenuOpen && !gWsTopMenuOpen) || modeChanged)
       {
         renderActiveHomeScreen(isArrived);
       }
@@ -6487,10 +6543,23 @@ void loop()
     lastBacklightBoostMs = millis();
     if (swipeDir == 1) { gWsTopMenuOpen = true; renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
     else if (swipeDir == 2) { gWsTopMenuOpen = false; wakeWaveshareDock(); renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
-    else if (gF1ModeEnabled && hasF1ScheduleLoaded() && (swipeDir == 3 || swipeDir == 4))
+    else if (swipeDir == 3 || swipeDir == 4)
     {
-      int delta = (swipeDir == 3) ? 1 : -1;
-      if (stepSelectedF1Round(delta)) { drawF1RoundPanel(); lastRenderedSec = 0; }
+      if (gF1ModeEnabled && hasF1ScheduleLoaded())
+      {
+        int delta = (swipeDir == 3) ? 1 : -1;
+        if (stepSelectedF1Round(delta)) { drawF1RoundPanel(); lastRenderedSec = 0; }
+      }
+      else
+      {
+        gF1ModeEnabled = !gF1ModeEnabled;
+        if (gF1ModeEnabled) gSelectedF1Round = -1;
+        prefs.begin("display", false);
+        prefs.putBool("formula1_mode", gF1ModeEnabled);
+        prefs.end();
+        renderActiveHomeScreen(isArrived);
+        lastRenderedSec = 0;
+      }
     }
   }
 #endif
@@ -6511,7 +6580,7 @@ void loop()
   }
   if (pendingCloudOtaUrl.length() > 0) { String url = pendingCloudOtaUrl; pendingCloudOtaUrl = ""; triggerCloudOTAFromWeb(url); }
 
-  if (gSettingsUpdatedRedraw)
+  if (gSettingsUpdatedRedraw) { extern void invalidateWeatherRibbonCache(); invalidateWeatherRibbonCache(); } if (gSettingsUpdatedRedraw)
   {
     gSettingsUpdatedRedraw = false;
     lastInteractionMillis = millis(); lastBacklightBoostMs = millis();
@@ -6567,7 +6636,7 @@ void loop()
       else if (!isWeatherPopupOpen)
       {
         static int sRedrawHdr = 0;
-        if ((sRedrawHdr++ % 5) == 0) { drawWhere(isArrived); if (gWeatherEnabled) drawWeatherBadge(); }
+        if ((sRedrawHdr++ % 30) == 0) { drawWhere(isArrived); }
         drawCountdownLeft(dDays, dHrs, dMins, rSecs, blinkState, isArrived, rawlocal);
       }
 #ifndef BOARD_WAVESHARE_43C
@@ -6585,7 +6654,15 @@ void loop()
 
   uint32_t elapsedMs = millis() - loopStartMs;
   if (elapsedMs > gMaxLoopMs) gMaxLoopMs = elapsedMs;
+  #ifdef BOARD_WAVESHARE_43C
+  extern bool tickWeatherRibbonInertia();
+  extern bool isWaveshareTouchActive();
+  bool wxGliding = tickWeatherRibbonInertia();
+  bool fastCadence = (wxGliding || isWaveshareTouchActive());
+  delay(fastCadence ? 1 : 25);
+#else
   delay(25);
+#endif
 }
 
 
@@ -8473,12 +8550,20 @@ void wakeFromDimClockMode(bool redrawScreen)
   (void)redrawScreen;
 }
 
-
 #ifdef BOARD_WAVESHARE_43C
 static bool sWsTouchActive = false;
 static uint16_t sWsStartX = 0, sWsStartY = 0;
 static uint16_t sWsCurrX = 0, sWsCurrY = 0;
+static uint16_t sWsPrevX = 0;
+static unsigned long sWsPrevMs = 0;
+static float sWsInstVelPxPerMs = 0.0f;
+static bool sWsDraggingWeather = false;
 static int8_t sWsSwipeDir = 0; // 1=Down, 2=Up, 3=Left, 4=Right
+
+bool isWaveshareTouchActive()
+{
+  return sWsTouchActive;
+}
 
 int8_t consumeWaveshareSwipe()
 {
@@ -8489,8 +8574,17 @@ int8_t consumeWaveshareSwipe()
 
 void updateWaveshareGestures()
 {
+  extern bool gF1ModeEnabled;
+  extern bool inDimClockMode;
+  extern bool isWeatherPopupOpen;
+  extern void scrollWeatherRibbonByPx(float deltaPx, bool snapToSlot);
+  extern void releaseWeatherRibbonWithVelocity(float velPxPerMs);
+  extern void stopWeatherRibbonInertia();
+
   uint16_t tx = 0, ty = 0;
   bool hasTouch = (gVirtualSwipeSteps > 0) ? getTouchPixel(tx, ty) : tft.getTouch(&tx, &ty);
+  unsigned long nowMs = millis();
+
   if (hasTouch)
   {
     if (!sWsTouchActive)
@@ -8498,13 +8592,57 @@ void updateWaveshareGestures()
       sWsTouchActive = true;
       sWsStartX = tx;
       sWsStartY = ty;
+      sWsCurrX = tx;
+      sWsCurrY = ty;
+      sWsPrevX = tx;
+      sWsPrevMs = nowMs;
+      sWsInstVelPxPerMs = 0.0f;
+      sWsDraggingWeather = false;
+      if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen && ty >= 152 && ty <= 292)
+      {
+        stopWeatherRibbonInertia();
+      }
     }
-    sWsCurrX = tx;
-    sWsCurrY = ty;
+    else
+    {
+      int16_t stepDx = (int16_t)tx - (int16_t)sWsCurrX;
+      int16_t totalDx = (int16_t)tx - (int16_t)sWsStartX;
+      int16_t totalDy = (int16_t)ty - (int16_t)sWsStartY;
+      unsigned long dt = nowMs - sWsPrevMs;
+      if (dt > 0)
+      {
+        float v = (float)(-(int16_t)(tx - sWsPrevX)) / (float)dt;
+        sWsInstVelPxPerMs = (sWsInstVelPxPerMs * 0.45f) + (v * 0.55f);
+        sWsPrevX = tx;
+        sWsPrevMs = nowMs;
+      }
+
+      if (!gF1ModeEnabled && !inDimClockMode && !isWeatherPopupOpen && sWsStartY >= 152 && sWsStartY <= 292)
+      {
+        if (!sWsDraggingWeather && abs(totalDx) > 4 && abs(totalDx) > abs(totalDy))
+        {
+          sWsDraggingWeather = true;
+        }
+        if (sWsDraggingWeather && stepDx != 0)
+        {
+          scrollWeatherRibbonByPx((float)(-stepDx), false);
+        }
+      }
+      sWsCurrX = tx;
+      sWsCurrY = ty;
+    }
   }
   else if (sWsTouchActive)
   {
     sWsTouchActive = false;
+    if (sWsDraggingWeather)
+    {
+      sWsDraggingWeather = false;
+      float coastVel = (nowMs - sWsPrevMs <= 90UL) ? sWsInstVelPxPerMs : 0.0f;
+      releaseWeatherRibbonWithVelocity(coastVel);
+      sWsSwipeDir = 0;
+      return;
+    }
     int16_t dx = (int16_t)sWsCurrX - (int16_t)sWsStartX;
     int16_t dy = (int16_t)sWsCurrY - (int16_t)sWsStartY;
     if (abs(dy) > 55 && abs(dy) > abs(dx))
@@ -8819,7 +8957,7 @@ int16_t WHERE_Y = 36;
 int16_t WHERE_H = 26;
 
 static constexpr int16_t WX_SCREEN_W = DISP_W;
-static constexpr int16_t HOURLY_Y = (DISP_W >= 600) ? 128 : 86;
+static constexpr int16_t HOURLY_Y = (DISP_W >= 600) ? 156 : 86;
 static constexpr int16_t HOURLY_H = (DISP_W >= 600) ? 132 : 61;
 
 bool isForecastPillVisible = false;
@@ -9121,44 +9259,276 @@ void drawMiniWeatherIcon(TFT_eSprite &spr, int cx, int cy, int code, bool isDay)
 
 portMUX_TYPE gWeatherMux = portMUX_INITIALIZER_UNLOCKED;
 
+float gWeatherRibbonScrollPx = 0.0f;
+static float sWeatherVelPxPerMs = 0.0f;
+static float sWeatherSnapTargetPx = -1.0f;
+static unsigned long sWeatherLastTickMs = 0;
+static bool sWeatherCacheDirty = true;
+
+void invalidateWeatherRibbonCache()
+{
+    sWeatherCacheDirty = true;
+}
+
+void stopWeatherRibbonInertia()
+{
+    sWeatherVelPxPerMs = 0.0f;
+    sWeatherSnapTargetPx = -1.0f;
+    sWeatherLastTickMs = 0;
+}
+
+void releaseWeatherRibbonWithVelocity(float velPxPerMs)
+{
+    sWeatherVelPxPerMs = constrain(velPxPerMs, -3.2f, 3.2f);
+    sWeatherSnapTargetPx = -1.0f;
+    sWeatherLastTickMs = millis();
+}
+
 void drawHourlyForecastBar()
 {
     if (!gWeatherEnabled)
         return;
 
     int hrCntSnap = 0, dyCntSnap = 0;
-    std::array<ForecastSlot, 8> visibleSlots;
-    bool isDaily = false;
-    int startIndex = 0;
+    std::array<ForecastSlot, 40> ribbon;
+    int ribbonCount = 0;
 
     taskENTER_CRITICAL(&gWeatherMux);
     hrCntSnap = hourlyForecastCount;
     dyCntSnap = dailyForecastCount;
-    isDaily = (forecastViewMode == 3 || forecastViewMode == 4) && (dyCntSnap > 0);
-    if (forecastViewMode == 1 || forecastViewMode == 4) startIndex = 8;
-    else if (forecastViewMode == 2) startIndex = 16;
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < hrCntSnap && i < 24 && ribbonCount < 40; i++)
     {
-        int idx = startIndex + i;
-        if (isDaily && idx < 16) visibleSlots[i] = dailyForecast.at(idx);
-        else if (!isDaily && idx < 24) visibleSlots[i] = hourlyForecast.at(idx);
-        else visibleSlots[i].valid = false;
+        if (hourlyForecast.at(i).valid) ribbon[ribbonCount++] = hourlyForecast.at(i);
+    }
+    for (int i = 0; i < dyCntSnap && i < 16 && ribbonCount < 40; i++)
+    {
+        if (dailyForecast.at(i).valid) ribbon[ribbonCount++] = dailyForecast.at(i);
     }
     taskEXIT_CRITICAL(&gWeatherMux);
 
-    if (!isDaily && hrCntSnap == 0)
+    if (ribbonCount == 0)
         return;
-
-    const uint8_t cardBgAlpha = 145;
-    const uint8_t detailAlpha = 225;
 
     const bool bigWx = (DISP_W >= 600);
     const int16_t gapW = bigWx ? 8 : 0;
     const int16_t startX = bigWx ? 16 : 8;
     const int16_t slotW = bigWx ? ((WX_SCREEN_W - (startX * 2) - (gapW * 7)) / 8) : 38;
+    const int16_t stepPx = slotW + gapW;
     const int16_t boxH = bigWx ? 124 : 51;
     const int16_t bandH = bigWx ? 72 : 31;
 
+    float maxScrollPx = max(0.0f, (float)((ribbonCount - 8) * stepPx));
+    if (!bigWx)
+    {
+        int pageStart = 0;
+        if (forecastViewMode == 1) pageStart = 8;
+        else if (forecastViewMode == 2) pageStart = 16;
+        else if (forecastViewMode == 3) pageStart = min(hrCntSnap, 24);
+        else if (forecastViewMode == 4) pageStart = min(hrCntSnap + 8, max(0, ribbonCount - 8));
+        gWeatherRibbonScrollPx = (float)(pageStart * stepPx);
+    }
+    gWeatherRibbonScrollPx = constrain(gWeatherRibbonScrollPx, 0.0f, maxScrollPx);
+
+#ifdef BOARD_WAVESHARE_43C
+    if (bigWx)
+    {
+        static lgfx::LGFX_Sprite *sRibbonSpr = nullptr;
+        static lgfx::LGFX_Sprite *sBgClearSpr = nullptr;
+        static lgfx::LGFX_Sprite *sBgFrostSpr = nullptr;
+        static lgfx::LGFX_Sprite *sViewSpr = nullptr;
+        static int sCachedCount = -1;
+        static bool sCachedRainPct = false;
+        static String sCachedBgName = "";
+        int totalStripW = ribbonCount * stepPx;
+
+        if (!sRibbonSpr)
+        {
+            sRibbonSpr = new lgfx::LGFX_Sprite(&tft);
+            sRibbonSpr->setPsram(true);
+            sRibbonSpr->setColorDepth(16);
+        }
+        if (sRibbonSpr->width() != totalStripW || sRibbonSpr->height() != boxH)
+        {
+            sRibbonSpr->deleteSprite();
+            sRibbonSpr->createSprite(totalStripW, boxH);
+            sWeatherCacheDirty = true;
+        }
+
+        if (!sBgClearSpr)
+        {
+            sBgClearSpr = new lgfx::LGFX_Sprite(&tft);
+            sBgClearSpr->setPsram(true);
+            sBgClearSpr->setColorDepth(16);
+            sBgClearSpr->createSprite(WX_SCREEN_W, HOURLY_H);
+        }
+        if (!sBgFrostSpr)
+        {
+            sBgFrostSpr = new lgfx::LGFX_Sprite(&tft);
+            sBgFrostSpr->setPsram(true);
+            sBgFrostSpr->setColorDepth(16);
+            sBgFrostSpr->createSprite(WX_SCREEN_W, HOURLY_H);
+        }
+        if (!sViewSpr)
+        {
+            sViewSpr = new lgfx::LGFX_Sprite(&tft);
+            sViewSpr->setPsram(true);
+            sViewSpr->setColorDepth(16);
+            sViewSpr->createSprite(WX_SCREEN_W, HOURLY_H);
+        }
+
+        extern char gBgSetting[48];
+        String curBg = String(gBgSetting);
+        if (sBgClearSpr->getBuffer() && sBgFrostSpr->getBuffer() && (sWeatherCacheDirty || sCachedBgName != curBg))
+        {
+            fillSpriteWithMaldivesSlice(*((TFT_eSprite *)sBgClearSpr), HOURLY_Y, HOURLY_H);
+            sBgClearSpr->pushSprite(sBgFrostSpr, 0, 0);
+            for (int16_t y = 0; y < boxH; y++)
+            {
+                for (int16_t x = 0; x < WX_SCREEN_W; x++)
+                {
+                    uint16_t p = sBgFrostSpr->readPixel(x, y);
+                    sBgFrostSpr->drawPixel(x, y, tft.alphaBlend(135, 0x0008, p));
+                }
+            }
+            sCachedBgName = curBg;
+        }
+
+        if (sRibbonSpr->getBuffer() && (sWeatherCacheDirty || sCachedCount != ribbonCount || sCachedRainPct != gRainAsPercent))
+        {
+            sRibbonSpr->fillSprite(TFT_BLACK);
+            sRibbonSpr->loadFont(NotoSansBold24Full);
+            for (int idx = 0; idx < ribbonCount; idx++)
+            {
+                const ForecastSlot &slot = ribbon.at(idx);
+                if (!slot.valid) continue;
+                bool isDailySlot = (idx >= hrCntSnap);
+                uint16_t borderCol = isDailySlot ? TFT_GOLD : TFT_DARKCYAN;
+                uint16_t labelCol = isDailySlot ? TFT_YELLOW : TFT_CYAN;
+                int16_t sx = idx * stepPx;
+                int16_t cx = sx + (slotW / 2);
+
+                sRibbonSpr->drawRoundRect(sx + 1, 0, slotW - 2, boxH, 10, borderCol);
+                sRibbonSpr->drawRoundRect(sx + 2, 1, slotW - 4, boxH - 2, 9, borderCol);
+
+                sRibbonSpr->setTextDatum(TC_DATUM);
+                sRibbonSpr->setTextColor(labelCol);
+                sRibbonSpr->drawString(slot.label, cx, 6);
+
+                int icx = cx, icy = 46;
+                if (slot.wmoCode == 0 || slot.wmoCode == 1)
+                {
+                    if (slot.isDay)
+                    {
+                        sRibbonSpr->fillCircle(icx, icy, 8, TFT_YELLOW);
+                        for (int a = 0; a < 360; a += 45)
+                        {
+                            float rad = a * 0.0174533f;
+                            sRibbonSpr->drawLine(icx + (int)roundf(cosf(rad) * 11.0f), icy + (int)roundf(sinf(rad) * 11.0f),
+                                                 icx + (int)roundf(cosf(rad) * 15.0f), icy + (int)roundf(sinf(rad) * 15.0f), TFT_GOLD);
+                        }
+                    }
+                    else
+                    {
+                        sRibbonSpr->fillCircle(icx, icy, 8, TFT_YELLOW);
+                        sRibbonSpr->fillCircle(icx + 4, icy - 2, 6, 0x0842);
+                    }
+                }
+                else
+                {
+                    if (slot.wmoCode == 2) sRibbonSpr->fillCircle(icx - 6, icy - 4, 6, slot.isDay ? TFT_YELLOW : TFT_LIGHTGREY);
+                    uint16_t cc = (slot.wmoCode >= 51) ? TFT_LIGHTGREY : TFT_WHITE;
+                    sRibbonSpr->fillCircle(icx - 6, icy + 2, 6, cc);
+                    sRibbonSpr->fillCircle(icx + 2, icy - 2, 8, cc);
+                    sRibbonSpr->fillCircle(icx + 8, icy + 2, 6, cc);
+                    sRibbonSpr->fillRect(icx - 6, icy + 2, 15, 8, cc);
+                    if ((slot.wmoCode >= 51 && slot.wmoCode <= 67) || (slot.wmoCode >= 80 && slot.wmoCode <= 82))
+                    {
+                        sRibbonSpr->drawLine(icx - 4, icy + 12, icx - 6, icy + 17, TFT_CYAN);
+                        sRibbonSpr->drawLine(icx + 2, icy + 12, icx, icy + 17, TFT_CYAN);
+                        sRibbonSpr->drawLine(icx + 8, icy + 12, icx + 6, icy + 17, TFT_CYAN);
+                    }
+                }
+
+                String tStr = String(slot.tempC);
+                int tw = sRibbonSpr->textWidth(tStr);
+                int tx = cx - ((tw + 7) / 2);
+                int ty = 61;
+                sRibbonSpr->setTextDatum(TL_DATUM);
+                sRibbonSpr->setTextColor(TFT_WHITE);
+                sRibbonSpr->drawString(tStr, tx, ty);
+                sRibbonSpr->drawCircle(tx + tw + 5, ty + 5, 2, TFT_WHITE);
+
+                sRibbonSpr->setTextDatum(TC_DATUM);
+                int py = 87;
+                if (gRainAsPercent && slot.precipProb >= 10)
+                {
+                    sRibbonSpr->setTextColor(TFT_CYAN);
+                    sRibbonSpr->drawString(String(slot.precipProb) + "%", cx, py);
+                }
+                else if (!gRainAsPercent && slot.precipMm > 0.1f)
+                {
+                    int roundedMm = (int)roundf(slot.precipMm);
+                    String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
+                    sRibbonSpr->setTextColor(TFT_CYAN);
+                    sRibbonSpr->drawString(pStr, cx, py);
+                }
+            }
+            sRibbonSpr->unloadFont();
+            sCachedCount = ribbonCount;
+            sCachedRainPct = gRainAsPercent;
+            sWeatherCacheDirty = false;
+        }
+
+        uint16_t *dstBuf = (uint16_t *)sViewSpr->getBuffer();
+        uint16_t *clearBuf = (uint16_t *)sBgClearSpr->getBuffer();
+        uint16_t *frostBuf = (uint16_t *)sBgFrostSpr->getBuffer();
+        if (dstBuf && clearBuf && frostBuf && sRibbonSpr->getBuffer())
+        {
+            memcpy(dstBuf, clearBuf, (size_t)WX_SCREEN_W * (size_t)HOURLY_H * sizeof(uint16_t));
+            int scrollInt = (int)roundf(gWeatherRibbonScrollPx);
+            int firstIdx = max(0, (int)floorf(gWeatherRibbonScrollPx / (float)stepPx));
+            int lastIdx = min(ribbonCount - 1, firstIdx + 9);
+            int visW = WX_SCREEN_W - (startX * 2);
+
+            for (int idx = firstIdx; idx <= lastIdx; idx++)
+            {
+                int16_t sx = startX + (idx * stepPx) - scrollInt;
+                int16_t cx0 = max((int16_t)startX, (int16_t)(sx + 2));
+                int16_t cx1 = min((int16_t)(WX_SCREEN_W - startX), (int16_t)(sx + slotW - 2));
+                int16_t copyW = cx1 - cx0;
+                if (copyW > 0)
+                {
+                    for (int16_t y = 2; y < boxH - 2; y++)
+                    {
+                        size_t off = (size_t)y * (size_t)WX_SCREEN_W + (size_t)cx0;
+                        memcpy(dstBuf + off, frostBuf + off, (size_t)copyW * sizeof(uint16_t));
+                    }
+                }
+            }
+
+            sViewSpr->setClipRect(startX, 0, visW, boxH);
+            sRibbonSpr->pushSprite(sViewSpr, startX - scrollInt, 0, TFT_BLACK);
+            sViewSpr->clearClipRect();
+
+            if (maxScrollPx > 1.0f)
+            {
+                int16_t trackW = 280;
+                int16_t trackX = (WX_SCREEN_W - trackW) / 2;
+                int16_t barY = boxH + 4;
+                sViewSpr->fillRoundRect(trackX, barY, trackW, 4, 2, 0x18E3);
+                int16_t thumbW = max(36, (trackW * 8) / ribbonCount);
+                int16_t thumbX = trackX + (int16_t)roundf((gWeatherRibbonScrollPx / maxScrollPx) * (float)(trackW - thumbW));
+                bool inDays = ((firstIdx + 4) >= hrCntSnap);
+                sViewSpr->fillRoundRect(thumbX, barY, thumbW, 4, 2, inDays ? TFT_GOLD : TFT_CYAN);
+            }
+            sViewSpr->pushSprite(0, HOURLY_Y);
+            return;
+        }
+    }
+#endif
+
+    const uint8_t cardBgAlpha = 145;
+    const uint8_t detailAlpha = 225;
     if (countdownFgSprite.width() != WX_SCREEN_W || countdownFgSprite.height() < bandH)
     {
         countdownFgSprite.deleteSprite();
@@ -9172,138 +9542,61 @@ void drawHourlyForecastBar()
     if (cardMask.createSprite(slotW, boxH) == nullptr)
         return;
 
-    uint16_t borderCol = TFT_DARKCYAN;
-    uint16_t labelCol = TFT_CYAN;
-    uint16_t activeDotCol = TFT_CYAN;
-
-    if (forecastViewMode == 1) { borderCol = TFT_BLUE; labelCol = TFT_SKYBLUE; activeDotCol = TFT_SKYBLUE; }
-    else if (forecastViewMode == 2) { borderCol = TFT_PURPLE; labelCol = TFT_MAGENTA; activeDotCol = TFT_MAGENTA; }
-    else if (forecastViewMode == 3) { borderCol = TFT_GOLD; labelCol = TFT_YELLOW; activeDotCol = TFT_GOLD; }
-    else if (forecastViewMode == 4) { borderCol = TFT_DARKGREEN; labelCol = TFT_GREEN; activeDotCol = TFT_GREEN; }
-
-    int hourlyPages = (hrCntSnap > 16) ? 3 : ((hrCntSnap > 8) ? 2 : ((hrCntSnap > 0) ? 1 : 0));
-    int dailyPages = (dyCntSnap > 8) ? 2 : ((dyCntSnap > 0) ? 1 : 0);
-    int totalPages = hourlyPages + dailyPages;
+    int firstIdx = max(0, (int)floorf(gWeatherRibbonScrollPx / (float)stepPx));
+    int lastIdx = min(ribbonCount - 1, firstIdx + 9);
+    int scrollInt = (int)roundf(gWeatherRibbonScrollPx);
 
     for (int16_t yOff = 0; yOff < HOURLY_H; yOff += bandH)
     {
         int16_t curH = min((int16_t)bandH, (int16_t)(HOURLY_H - yOff));
         fillSpriteWithMaldivesSlice(countdownFgSprite, HOURLY_Y + yOff, curH);
 
-        for (int i = 0; i < 8; i++)
+        for (int idx = firstIdx; idx <= lastIdx; idx++)
         {
-            const ForecastSlot &slot = visibleSlots.at(i);
+            const ForecastSlot &slot = ribbon.at(idx);
             if (!slot.valid) continue;
+
+            bool isDailySlot = (idx >= hrCntSnap);
+            uint16_t borderCol = isDailySlot ? TFT_GOLD : TFT_DARKCYAN;
+            uint16_t labelCol = isDailySlot ? TFT_YELLOW : TFT_CYAN;
 
             cardMask.fillSprite(TFT_BLACK);
             cardMask.setTextDatum(TC_DATUM);
-            const uint8_t wxFnt = bigWx ? 2 : 1;
-            cardMask.setTextFont(wxFnt);
+            cardMask.setTextFont(1);
             cardMask.setTextSize(1);
 
             int cx = slotW / 2;
-            cardMask.fillRoundRect(1, 0, slotW - 2, boxH, bigWx ? 10 : 5, TFT_NAVY);
-            cardMask.drawRoundRect(1, 0, slotW - 2, boxH, bigWx ? 10 : 5, borderCol);
-
+            cardMask.fillRoundRect(1, 0, slotW - 2, boxH, 5, TFT_NAVY);
+            cardMask.drawRoundRect(1, 0, slotW - 2, boxH, 5, borderCol);
             cardMask.setTextColor(labelCol, TFT_NAVY);
-#ifdef BOARD_WAVESHARE_43C
-            if (bigWx) {
-              cardMask.loadFont(NotoSansBold24Full);
-              cardMask.drawString(slot.label, cx, 6);
-              cardMask.unloadFont();
-            } else {
-              cardMask.drawString(slot.label, cx, 2, wxFnt);
-            }
-#else
-            cardMask.drawString(slot.label, cx, bigWx ? 7 : 2, wxFnt);
-#endif
-
-            if (bigWx) {
-              int icx = cx, icy = 46;
-              if (slot.wmoCode == 0 || slot.wmoCode == 1) {
-                if (slot.isDay) {
-                  cardMask.fillCircle(icx, icy, 8, TFT_YELLOW);
-                  for (int a = 0; a < 360; a += 45) {
-                    float rad = a * 0.0174533f;
-                    cardMask.drawLine(icx + (int)roundf(cosf(rad) * 11.0f), icy + (int)roundf(sinf(rad) * 11.0f),
-                                      icx + (int)roundf(cosf(rad) * 15.0f), icy + (int)roundf(sinf(rad) * 15.0f), TFT_GOLD);
-                  }
-                } else {
-                  cardMask.fillCircle(icx, icy, 8, TFT_YELLOW);
-                  cardMask.fillCircle(icx + 4, icy - 2, 6, TFT_NAVY);
-                }
-              } else {
-                if (slot.wmoCode == 2) cardMask.fillCircle(icx - 6, icy - 4, 6, slot.isDay ? TFT_YELLOW : TFT_LIGHTGREY);
-                uint16_t cc = (slot.wmoCode >= 51) ? TFT_LIGHTGREY : TFT_WHITE;
-                cardMask.fillCircle(icx - 6, icy + 2, 6, cc);
-                cardMask.fillCircle(icx + 2, icy - 2, 8, cc);
-                cardMask.fillCircle(icx + 8, icy + 2, 6, cc);
-                cardMask.fillRect(icx - 6, icy + 2, 15, 8, cc);
-                if ((slot.wmoCode >= 51 && slot.wmoCode <= 67) || (slot.wmoCode >= 80 && slot.wmoCode <= 82)) {
-                  cardMask.drawLine(icx - 4, icy + 12, icx - 6, icy + 17, TFT_CYAN);
-                  cardMask.drawLine(icx + 2, icy + 12, icx, icy + 17, TFT_CYAN);
-                  cardMask.drawLine(icx + 8, icy + 12, icx + 6, icy + 17, TFT_CYAN);
-                }
-              }
-            } else {
-              drawMiniWeatherIcon(cardMask, cx, 17, slot.wmoCode, slot.isDay);
-            }
+            cardMask.drawString(slot.label, cx, 2, 1);
+            drawMiniWeatherIcon(cardMask, cx, 17, slot.wmoCode, slot.isDay);
 
             String tStr = String(slot.tempC);
-#ifdef BOARD_WAVESHARE_43C
-            if (bigWx) {
-              cardMask.loadFont(NotoSansBold24Full);
-              int tw = cardMask.textWidth(tStr);
-              int tx = cx - ((tw + 7) / 2);
-              int ty = 61;
-              cardMask.setTextDatum(TL_DATUM);
-              cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
-              cardMask.drawString(tStr, tx, ty);
-              cardMask.drawCircle(tx + tw + 5, ty + 5, 2, TFT_WHITE);
-              cardMask.setTextDatum(TC_DATUM);
-              int py = 87;
-              if (gRainAsPercent && slot.precipProb >= 10) {
+            int tw = cardMask.textWidth(tStr, 1);
+            int tx = cx - ((tw + 3) / 2);
+            int ty = 28;
+            cardMask.setTextDatum(TL_DATUM);
+            cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
+            cardMask.drawString(tStr, tx, ty, 1);
+            cardMask.drawCircle(tx + tw + 1, ty + 1, 1, TFT_WHITE);
+            cardMask.setTextDatum(TC_DATUM);
+
+            int py = 39;
+            if (gRainAsPercent && slot.precipProb >= 10)
+            {
                 cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                cardMask.drawString(String(slot.precipProb) + "%", cx, py);
-              } else if (!gRainAsPercent && slot.precipMm > 0.1f) {
+                cardMask.drawString(String(slot.precipProb) + "%", cx, py, 1);
+            }
+            else if (!gRainAsPercent && slot.precipMm > 0.1f)
+            {
                 int roundedMm = (int)roundf(slot.precipMm);
                 String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
                 cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                cardMask.drawString(pStr, cx, py);
-              }
-              cardMask.unloadFont();
-            } else
-#endif
-            {
-              const uint8_t tmpFnt = bigWx ? 4 : 1;
-              int tw = cardMask.textWidth(tStr, tmpFnt);
-              int tx = cx - ((tw + (bigWx ? 6 : 3)) / 2);
-              int ty = bigWx ? 62 : 28;
-              cardMask.setTextDatum(TL_DATUM);
-              cardMask.setTextColor(TFT_WHITE, TFT_NAVY);
-              cardMask.drawString(tStr, tx, ty, tmpFnt);
-              cardMask.drawCircle(tx + tw + (bigWx ? 3 : 1), ty + (bigWx ? 4 : 1), bigWx ? 2 : 1, TFT_WHITE);
-              cardMask.setTextDatum(TC_DATUM);
-
-              int py = bigWx ? 87 : 39;
-              if (gRainAsPercent)
-              {
-                  if (slot.precipProb >= 10)
-                  {
-                      cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                      cardMask.drawString(String(slot.precipProb) + "%", cx, py, wxFnt);
-                  }
-              }
-              else if (slot.precipMm > 0.1f)
-              {
-                  int roundedMm = (int)roundf(slot.precipMm);
-                  String pStr = (roundedMm >= 1) ? (String(roundedMm) + "mm") : "<1mm";
-                  cardMask.setTextColor(TFT_CYAN, TFT_NAVY);
-                  cardMask.drawString(pStr, cx, py, wxFnt);
-              }
+                cardMask.drawString(pStr, cx, py, 1);
             }
 
-            int sx = startX + (i * (slotW + gapW));
+            int sx = startX + (idx * stepPx) - scrollInt;
             int16_t maxRow = min((int16_t)curH, (int16_t)(boxH - yOff));
             for (int16_t y = 0; y < maxRow; y++)
             {
@@ -9321,31 +9614,116 @@ void drawHourlyForecastBar()
                 }
             }
         }
-        if (((DISP_W >= 600) || yOff > 0) && totalPages > 1)
+        if (yOff > 0)
         {
-            const int dotSpacing = 12;
-            int startDotX = (WX_SCREEN_W / 2) - (((totalPages - 1) * dotSpacing) / 2);
-            int16_t localDotY = (boxH + (bigWx ? 11 : 5)) - yOff;
-
-            for (int p = 0; p < totalPages; p++)
+            int totalPages = ((hrCntSnap + 7) / 8) + ((dyCntSnap + 7) / 8);
+            if (totalPages > 1)
             {
-                int dx = startDotX + (p * dotSpacing);
-                if (p == forecastViewMode)
+                const int dotSpacing = 12;
+                int startDotX = (WX_SCREEN_W / 2) - (((totalPages - 1) * dotSpacing) / 2);
+                int16_t localDotY = (boxH + 5) - yOff;
+                for (int p = 0; p < totalPages; p++)
                 {
-                    countdownFgSprite.fillCircle(dx, localDotY, 3, activeDotCol);
-                }
-                else
-                {
-                    countdownFgSprite.fillCircle(dx, localDotY, 3, 0x0008);
-                    countdownFgSprite.drawCircle(dx, localDotY, 3, TFT_LIGHTGREY);
+                    int dx = startDotX + (p * dotSpacing);
+                    if (p == forecastViewMode) countdownFgSprite.fillCircle(dx, localDotY, 3, TFT_CYAN);
+                    else { countdownFgSprite.fillCircle(dx, localDotY, 3, 0x0008); countdownFgSprite.drawCircle(dx, localDotY, 3, TFT_LIGHTGREY); }
                 }
             }
         }
-
         countdownFgSprite.pushSprite(0, HOURLY_Y + yOff, 0, 0, WX_SCREEN_W, curH);
     }
-
     cardMask.deleteSprite();
+}
+
+void scrollWeatherRibbonByPx(float deltaPx, bool snapToSlot)
+{
+    int totalSlots = 0;
+    taskENTER_CRITICAL(&gWeatherMux);
+    totalSlots = min(24, hourlyForecastCount) + min(16, dailyForecastCount);
+    taskEXIT_CRITICAL(&gWeatherMux);
+    if (totalSlots <= 8) return;
+
+    const int16_t gapW = 8;
+    const int16_t startX = 16;
+    const int16_t slotW = (WX_SCREEN_W - (startX * 2) - (gapW * 7)) / 8;
+    const int16_t stepPx = slotW + gapW;
+    float maxScrollPx = (float)((totalSlots - 8) * stepPx);
+
+    gWeatherRibbonScrollPx = constrain(gWeatherRibbonScrollPx + deltaPx, 0.0f, maxScrollPx);
+    if (snapToSlot)
+    {
+        int nearest = (int)roundf(gWeatherRibbonScrollPx / (float)stepPx);
+        sWeatherSnapTargetPx = constrain((float)(nearest * stepPx), 0.0f, maxScrollPx);
+        sWeatherLastTickMs = millis();
+    }
+    drawHourlyForecastBar();
+}
+
+bool tickWeatherRibbonInertia()
+{
+    if (fabsf(sWeatherVelPxPerMs) < 0.005f && sWeatherSnapTargetPx < 0.0f)
+        return false;
+
+    int totalSlots = 0;
+    taskENTER_CRITICAL(&gWeatherMux);
+    totalSlots = min(24, hourlyForecastCount) + min(16, dailyForecastCount);
+    taskEXIT_CRITICAL(&gWeatherMux);
+    if (totalSlots <= 8)
+    {
+        stopWeatherRibbonInertia();
+        return false;
+    }
+
+    unsigned long now = millis();
+    if (sWeatherLastTickMs == 0) sWeatherLastTickMs = now;
+    unsigned long dt = constrain(now - sWeatherLastTickMs, 1UL, 40UL);
+    sWeatherLastTickMs = now;
+
+    const int16_t gapW = 8;
+    const int16_t startX = 16;
+    const int16_t slotW = (WX_SCREEN_W - (startX * 2) - (gapW * 7)) / 8;
+    const int16_t stepPx = slotW + gapW;
+    float maxScrollPx = (float)((totalSlots - 8) * stepPx);
+
+    if (fabsf(sWeatherVelPxPerMs) >= 0.005f)
+    {
+        gWeatherRibbonScrollPx += sWeatherVelPxPerMs * (float)dt;
+        if (gWeatherRibbonScrollPx <= 0.0f || gWeatherRibbonScrollPx >= maxScrollPx)
+        {
+            gWeatherRibbonScrollPx = constrain(gWeatherRibbonScrollPx, 0.0f, maxScrollPx);
+            sWeatherVelPxPerMs = 0.0f;
+        }
+        else
+        {
+            sWeatherVelPxPerMs *= powf(0.945f, (float)dt / 8.0f);
+        }
+
+        if (fabsf(sWeatherVelPxPerMs) < 0.05f)
+        {
+            sWeatherVelPxPerMs = 0.0f;
+            int nearest = (int)roundf(gWeatherRibbonScrollPx / (float)stepPx);
+            sWeatherSnapTargetPx = constrain((float)(nearest * stepPx), 0.0f, maxScrollPx);
+        }
+        drawHourlyForecastBar();
+        return true;
+    }
+
+    if (sWeatherSnapTargetPx >= 0.0f)
+    {
+        float diff = sWeatherSnapTargetPx - gWeatherRibbonScrollPx;
+        if (fabsf(diff) <= 0.6f)
+        {
+            gWeatherRibbonScrollPx = sWeatherSnapTargetPx;
+            sWeatherSnapTargetPx = -1.0f;
+            drawHourlyForecastBar();
+            return false;
+        }
+        gWeatherRibbonScrollPx += diff * min(1.0f, 0.24f * ((float)dt / 8.0f));
+        drawHourlyForecastBar();
+        return true;
+    }
+
+    return false;
 }
 
 void drawWeatherDetailPopup()
@@ -9572,6 +9950,9 @@ void restoreForecastPillBackground()
 
 void hideForecastPill()
 {
+#ifdef BOARD_WAVESHARE_43C
+    return;
+#endif
     if (!isForecastPillVisible)
         return;
 
@@ -11038,7 +11419,7 @@ void stopF1Audio();
 void updateF1Audio();
 ===== FILE: include\fw_version.h =====
 #pragma once
-#define FW_VERSION "2027.01.01.1344"
+#define FW_VERSION "2027.01.01.1435"
 ===== FILE: include\gpiopins.h =====
 #pragma once
 #include <stdint.h>
