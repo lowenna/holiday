@@ -1,4 +1,4 @@
-﻿extern volatile bool gAbortActiveSubScreen;
+extern volatile bool gAbortActiveSubScreen;
 #include "display_config.h"
 #include <WiFiManager.h>
 #include <WiFiMulti.h>
@@ -148,11 +148,40 @@ time_t utcTmToEpoch(const struct tm &t)
 
 
 // Configures ILI9341 display registers to eliminate dark-slate panel shimmer
+#ifdef BOARD_WAVESHARE_43C
+#include <Wire.h>
+#include <esp_system.h>
+static void ws43cPulseLcdReset(bool keepBacklightOn) {
+  Wire.begin(8, 9, 100000);
+  // Set CH422G to output mode (register 0x24 = 0x01)
+  Wire.beginTransmission(0x24);
+  Wire.write((uint8_t)0x01);
+  Wire.endTransmission();
+
+  // EXIO1 = TP_RST, EXIO2 = DISP/BL, EXIO3 = LCD_RST, EXIO4 = SD_CS
+  uint8_t baseMask = (1 << 1) | (1 << 4) | (keepBacklightOn ? (1 << 2) : 0);
+
+  // Pull LCD_RST (EXIO3) LOW to exit ST7262 self-test BIST mode
+  Wire.beginTransmission(0x38);
+  Wire.write((uint8_t)(baseMask & ~(1 << 3)));
+  Wire.endTransmission();
+  delay(40);
+
+  // Release LCD_RST (EXIO3) HIGH and wait for ST7262 charge-pump stabilization
+  Wire.beginTransmission(0x38);
+  Wire.write((uint8_t)(baseMask | (1 << 3)));
+  Wire.endTransmission();
+  delay(120);
+}
+#endif
 static void initDisplayHardware()
 {
   tft.init();
+#ifdef BOARD_WAVESHARE_43C
+  ws43cSetBacklight(true);
+#endif
   initBacklightPWM();
-  #ifdef BOARD_WAVESHARE_43C
+#ifdef BOARD_WAVESHARE_43C
   tft.setRotation(0);
 #else
   tft.setRotation(1);
@@ -672,7 +701,7 @@ void loop()
   {
     lastInteractionMillis = millis();
     lastBacklightBoostMs = millis();
-    if (swipeDir == 1) { gWsTopMenuOpen = true; renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
+    if (swipeDir == 1) { gWsTopMenuOpen = true; extern void drawWaveshareTopAndBottomChrome(); drawWaveshareTopAndBottomChrome(); lastRenderedSec = 0; }
     else if (swipeDir == 2) { gWsTopMenuOpen = false; wakeWaveshareDock(); renderActiveHomeScreen(isArrived); lastRenderedSec = 0; }
     else if (swipeDir == 3 || swipeDir == 4)
     {

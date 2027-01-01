@@ -1,4 +1,4 @@
-﻿extern volatile bool gAbortActiveSubScreen;
+extern volatile bool gAbortActiveSubScreen;
 #include "nvs_config.h"
 #ifdef BOARD_WAVESHARE_43C
 #include "waveshare_43c_hal.h"
@@ -722,11 +722,25 @@ void scrollWeatherRibbonByPx(float deltaPx, bool snapToSlot)
     const int16_t stepPx = slotW + gapW;
     float maxScrollPx = (float)((totalSlots - 8) * stepPx);
 
-    gWeatherRibbonScrollPx = constrain(gWeatherRibbonScrollPx + deltaPx, 0.0f, maxScrollPx);
-    if (snapToSlot)
-    {
-        int nearest = (int)roundf(gWeatherRibbonScrollPx / (float)stepPx);
-        sWeatherSnapTargetPx = constrain((float)(nearest * stepPx), 0.0f, maxScrollPx);
+    const float maxRubberPx = 52.0f;
+    float nextPx = gWeatherRibbonScrollPx + deltaPx;
+    if (nextPx < 0.0f) {
+        nextPx = gWeatherRibbonScrollPx + (deltaPx * 0.55f);
+        if (nextPx < -maxRubberPx) nextPx = -maxRubberPx;
+    } else if (nextPx > maxScrollPx) {
+        nextPx = gWeatherRibbonScrollPx + (deltaPx * 0.55f);
+        if (nextPx > maxScrollPx + maxRubberPx) nextPx = maxScrollPx + maxRubberPx;
+    }
+    gWeatherRibbonScrollPx = nextPx;
+    if (snapToSlot) {
+        if (gWeatherRibbonScrollPx < 0.0f) {
+            sWeatherSnapTargetPx = 0.0f;
+        } else if (gWeatherRibbonScrollPx > maxScrollPx) {
+            sWeatherSnapTargetPx = maxScrollPx;
+        } else {
+            int nearest = (int)roundf(gWeatherRibbonScrollPx / (float)stepPx);
+            sWeatherSnapTargetPx = constrain((float)(nearest * stepPx), 0.0f, maxScrollPx);
+        }
         sWeatherLastTickMs = millis();
     }
     drawHourlyForecastBar();
